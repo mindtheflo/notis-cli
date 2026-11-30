@@ -1734,7 +1734,7 @@ test('StarMark: a filled amber star labelled Starred (Favori), or decorative bes
   assert.equal(stars[0]!.querySelector('path')!.getAttribute('fill'), 'currentColor');
   assert.equal(STAR_WORDS.starred.fr, 'Favori');
   assert.match(toolkitCss, /\n\.nui-star \{[^}]*color: hsl\(32 95% 40%\)/);
-  assert.match(toolkitCss, /\n\.dark \.nui-star \{ color: hsl\(38 92% 60%\); \}/);
+  assert.match(toolkitCss, /\n:is\(\.dark, \[data-notis-theme="dark"\]\) \.nui-star, :host\(\[data-notis-theme="dark"\]\) \.nui-star \{ color: hsl\(38 92% 60%\); \}/);
 });
 
 test('Switch and Pagination blocks', async () => {
