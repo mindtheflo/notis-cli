@@ -242,11 +242,12 @@ function collectionItems(root: Document | ShadowRoot): Element[] {
   return items;
 }
 
-// Native dialogs make the background inert, but document capture listeners still
-// receive their keyboard events. Leave those events to the dialog and its controls.
-function isDialogEvent(event: KeyboardEvent): boolean {
+// Document capture runs before an open menu's own key handler. Leave its keys alone,
+// including when a menu has just opened and focus is on the menu rather than an item.
+// The composed path includes overlays portaled into a Space's shadow root.
+function isOverlayEvent(event: KeyboardEvent): boolean {
   return event.composedPath().some((target) =>
-    target instanceof HTMLElement && target.matches('dialog.notis-dialog[open]'),
+    target instanceof HTMLElement && target.matches('dialog.notis-dialog[open], [role="menu"], [role="menubar"]'),
   );
 }
 
@@ -315,7 +316,7 @@ function registerFallbackShortcut(input: Omit<ShortcutRegistration, 'id' | 'orde
       registrations,
       nextId: 1,
       dispatch: (event) => {
-        if (event.defaultPrevented || isDialogEvent(event)) return;
+        if (event.defaultPrevented || isOverlayEvent(event)) return;
         const editable = isEditableShortcutEvent(event);
         const token = chordToken(eventChord(event));
         for (const registration of applicableRegistrations(registrations.values())) {
@@ -419,7 +420,7 @@ function ShortcutProviderRoot({ children, isAvailable }: { children: ReactNode; 
         sequenceRef.current = { chords: [], at: 0 };
         return;
       }
-      if (event.defaultPrevented || isDialogEvent(event)) return;
+      if (event.defaultPrevented || isOverlayEvent(event)) return;
       const editable = isEditableShortcutEvent(event);
       if (!editable && !event.repeat && event.key === '?' && !event.metaKey && !event.ctrlKey && !event.altKey) {
         event.preventDefault();
