@@ -653,6 +653,7 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
   const done = () => { if (!notifyReviewRunAction({ kind: 'done', key: root.recordKey })) archiveThenNext(controller, root, cardRef.current); };
 
   const select = () => { if (onSelect) onSelect(thread); else controller.selectThread(thread); };
+  const showsOnPage = Boolean(controller.showOnPage) && !isDraft;
   // A question waiting for a pick: while the card is selected, Enter picks the recommended option and 1 to 9 pick by
   // position (the number after the last option is Other, which opens the reply box), as on a question in a conversation.
   const asking = controller.canWrite ? commentWaitingChoices(thread) : null;
@@ -675,13 +676,17 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
     if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(); }
     // Down and Up move the focus to the next or previous card of this pane, and the selection with it (`onCardFocus`);
     // the page's own arrow keys (a list's rows) never take them while a card holds the focus (SPC-1631).
+    // At the pane's first or last card the key is left alone: a host that lists several panes (a conversation's
+    // Comments, one pane per Space) takes it to the next pane's card.
     if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
-      event.preventDefault();
       const card = event.currentTarget;
       const pane = card.closest('.nui-comment-pane') ?? card.parentElement;
       const cards = pane ? [...pane.querySelectorAll<HTMLElement>('.nui-comment-card[data-thread]')] : [];
       const next = cards[cards.indexOf(card) + (event.key === 'ArrowDown' ? 1 : -1)];
-      next?.focus();
+      if (next) {
+        event.preventDefault();
+        next.focus();
+      }
     }
   };
   // Tabbing between cards moves the selected pin with the focus (the page does not move, nothing else changes).
@@ -735,18 +740,32 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
     canWrite: controller.canWrite, attach: controller.attach === 'on', transcribe: controller.transcribe ?? null, focusToken,
     autoFocus: false, mention: replyMention,
   }, [replyLabel, holder?.to, holder?.outside, holder?.harness, canChange, controller.canWrite, controller.attach, controller.transcribe, focusToken, replyMention]);
-  // The Notis thread a reply goes to, opened in Chat from "..." (never an agent outside Notis: it has none here).
-  const goesTo = holder && !holder.outside ? controller.routing.goesTo(root.recordKey) : null;
-  const openThreadId = goesTo?.threadId ?? null;
-  const openThread = controller.routing.open;
   // The thread an agent's comment came from, for its quieter line: the one it declared (an agent outside Notis), else
   // the title of the linked thread it ran in.
   const linkTitles = new Map(controller.routing.links ? controller.routing.linksOf(root.recordKey).map(link => [link.threadId, link.title]) : []);
   const threadNameOf = (comment: CommentRecord) => comment.agent?.threadName
     || (comment.agent?.threadId ? linkTitles.get(comment.agent.threadId) : '') || '';
+  // The Notis thread opened in Chat from the card's own button and from "..." (never an agent outside Notis: it has
+  // none here): where a reply goes, else the latest one an agent wrote this comment thread from. Only its owner gets
+  // that one, and an archived conversation takes no reply yet is where the work is (Flo, 2026-12-01: "we need a way
+  // to open the thread from the comment").
+  const goesTo = holder && !holder.outside ? controller.routing.goesTo(root.recordKey) : null;
+  const wroteFrom = [...replies].reverse().concat(root)
+    .find(comment => comment.status !== 'Deleted' && comment.agent?.threadId) ?? null;
+  const openThreadId = goesTo?.threadId ?? wroteFrom?.agent?.threadId ?? null;
+  const openTitle = goesTo?.threadId ? goesTo.title : wroteFrom ? threadNameOf(wroteFrom) : '';
+  const openThread = controller.routing.open;
+  const openLabel = openTitle ? controller.say('openLinkedThread', { title: openTitle }) : controller.say('openThread');
 
   const threadActions = (
     <div className="nui-comment-actions" ref={actionsRef} onClick={stop} onKeyDown={stop}>
+      {openThreadId && openThread ? (
+        <Tooltip label={openLabel}>
+          <button type="button" className="nui-comment-act" data-part="open-thread"
+            aria-label={namedAction(controller, 'openThreadNamed', openLabel, root, { open: openLabel })}
+            onClick={() => openThread(openThreadId)}><Icon name="chat-circle-text" /></button>
+        </Tooltip>
+      ) : null}
       {resolved ? (
         <Tooltip label={controller.say('reopen')} keys="shift+e">
           <button type="button" className="nui-comment-act" disabled={busy} data-part="reopen"
@@ -779,7 +798,7 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
         ) : null}
         {openThreadId && openThread ? (
           <Menu.Item icon="chat-circle-text" onSelect={() => openThread(openThreadId)}>
-            <span data-thread-action="open-thread">{controller.say('openLinkedThread', { title: goesTo?.title || controller.say('goesToNew') })}</span>
+            <span data-thread-action="open-thread">{openLabel}</span>
           </Menu.Item>
         ) : null}
         {canChange ? (
@@ -933,13 +952,19 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
       {/* Where it sits, first, so every comments list reads the same (SPC-489), then the thread's two buttons. */}
       <div className="nui-comment-top">
         <div className="nui-comment-anchor" data-changed={gone ? '' : undefined}>
-          {quoteText ? (
-            <>
-              <p className="nui-comment-quote" data-part="quote">{quoteText}</p>
-              {/* Passage changed: the words are gone from the page. The old quote stays and the thread stays open. */}
-              {gone ? <span className="nui-comment-changed" data-part="passage-changed" title={controller.say('textChangedHint')}>{controller.say('textChanged')}</span> : null}
-            </>
-          ) : <span className="nui-comment-place" data-part="place">{place}</span>}
+          {/* Where the host draws the card away from its page, a press on where it sits opens the page there: no
+              separate "Open the page" link (Flo, 2026-11-26). */}
+          {showsOnPage ? (
+            <button type="button" className="nui-comment-anchor-open" data-part="open-on-page"
+              aria-label={controller.say('showOnPageOf', { place: quoteText || place })}
+              onClick={event => { event.stopPropagation(); controller.showOnPage?.(root.recordKey); }}>
+              {quoteText ? <span className="nui-comment-quote" data-part="quote">{quoteText}</span>
+                : <span className="nui-comment-place" data-part="place">{place}</span>}
+            </button>
+          ) : quoteText ? <p className="nui-comment-quote" data-part="quote">{quoteText}</p>
+            : <span className="nui-comment-place" data-part="place">{place}</span>}
+          {/* Passage changed: the words are gone from the page. The old quote stays and the thread stays open. */}
+          {quoteText && gone ? <span className="nui-comment-changed" data-part="passage-changed" title={controller.say('textChangedHint')}>{controller.say('textChanged')}</span> : null}
         </div>
         {threadActions}
       </div>

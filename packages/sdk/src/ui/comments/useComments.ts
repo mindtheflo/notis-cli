@@ -200,8 +200,8 @@ export interface CommentController extends CommentActions {
   filter: CommentAnchorFilter;
   setFilter(filter: CommentAnchorFilter): void;
   /**
-   * Where the pane lists from on a record page: 'page' (its own comments, the usual) or 'space' (the whole Space,
-   * grouped by page). Null where the pane already shows the whole Space. A new comment stays on the page either way.
+   * Where the pane lists from: 'page' on a record page (its own comments), null elsewhere. The pane never widens to
+   * the whole Space any more (Flo, 2026-11-26); 'space' and `setPageFilter` stay for the code that still names them.
    */
   pageFilter: CommentPageFilter | null;
   setPageFilter(filter: CommentPageFilter): void;
@@ -226,7 +226,7 @@ export interface CommentController extends CommentActions {
   waits(thread: CommentThread): boolean;
   /** The open threads that wait for the viewer, for the current anchor filter: the one number the filter shows. */
   waitingCount: number;
-  /** True when the controller covers the whole Space (no scope record): the pane groups threads by page. */
+  /** True when the controller covers the whole Space (`scope: null`, not the Space home): the pane groups threads by page. */
   wholeSpace: boolean;
   /** The page a thread sits on, for grouping on the Space home: its page, else its anchor, else the Space. */
   groupOf(thread: CommentThread): CommentGroup | null;
@@ -639,12 +639,14 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
     ? { id: hostPage.recordKey, recordKey: hostPage.recordKey, name: hostPage.name ?? '', checkpoint: null } : null,
   [hostPage?.recordKey, hostPage?.name]);
   const scope = options.scope === undefined ? hostScope : options.scope;
+  // The Comments panel shows the comments of the page on screen only (Flo, 2026-11-26: "Side bar only show the comments
+  // from the page your looking through"): a record page its own, the Space home those on no page. The next page that
+  // waits is a button at the end of the list, never a wider list. Only a pane given `scope: null` itself (a
+  // conversation's Comments, its threads across the Space) lists the whole Space, grouped by page.
   const pageKey = scope?.recordKey ?? null;
-  // The Filter widens a record page's list to the whole Space; another page puts it back to that page's own.
-  const [wideOn, setWideOn] = useState<string | null>(null);
-  const spaceWide = Boolean(pageKey) && wideOn === pageKey;
-  const readScope = spaceWide ? null : scope;
-  const setPageFilter = useCallback((next: CommentPageFilter) => { setWideOn(next === 'space' ? pageKey : null); }, [pageKey]);
+  const homeOnly = options.scope === undefined && !hostScope;
+  const readScope = scope;
+  const setPageFilter = useCallback((_next: CommentPageFilter) => undefined, []);
   const view = hostPage?.view ?? null;
   const me = viewer?.name ?? '';
   const canWrite = Boolean(host) && Boolean(viewer);
@@ -674,10 +676,11 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   const onlyThreads = options.only ?? null;
   const onlyKey = onlyThreads ? onlyThreads.join('\n') : null;
   const readPage = readScope ? readScope.recordKey : null;
-  const wanted = useMemo<CommentWindow | null>(() => ({ page: readPage, done: doneWanted,
+  // The Space home's own comments are few and the read by thread has no home of its own: they come as one list.
+  const wanted = useMemo<CommentWindow | null>(() => homeOnly ? null : ({ page: readPage, done: doneWanted,
     only: onlyKey === null ? null : onlyKey ? onlyKey.split('\n') : [], include: linkKey }),
-  [readPage, doneWanted, onlyKey, linkKey]);
-  const store = useCommentRows(host, readScope ? readScope.recordKey : 'all', live, wanted);
+  [homeOnly, readPage, doneWanted, onlyKey, linkKey]);
+  const store = useCommentRows(host, readScope ? readScope.recordKey : homeOnly ? null : 'all', live, wanted);
   const facts = store.facts;
   const refetch = store.relist;
   const refetchRef = useRef(refetch);
@@ -723,10 +726,10 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
 
   const scopeKey = scope ? `${scope.id}|${scope.recordKey}` : null;
   const readScopeKey = readScope ? scopeKey : null;
-  const inScope = useMemo(() => comments.filter(comment => inCommentScope(comment, readScope)),
+  const inScope = useMemo(() => comments.filter(comment => homeOnly ? !comment.scopeIds.length : inCommentScope(comment, readScope)),
     // The scope is compared by identity of its record, not of the object a render builds.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [comments, readScopeKey]);
+    [comments, readScopeKey, homeOnly]);
   // `only` is compared by what it lists, not by the array a render builds (`onlyKey`).
   const threads = useMemo(() => {
     const listed = commentThreads(inScope, anchors).filter(thread => thread.root.status !== 'Deleted');
@@ -973,7 +976,7 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   }, [focusKey, threads, anchors, anchorKey, revealThread, doneUnread, readFailed]);
 
   // Grouping on the Space home: the page a thread is on, numbered in the order pages first come.
-  const wholeSpace = readScope == null;
+  const wholeSpace = readScope == null && !homeOnly;
   const pageNumbers = useMemo(() => {
     const numbers = new Map<string, number>();
     for (const thread of threads) {
@@ -1507,7 +1510,7 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   return {
     comments: inScope, threads, visibleThreads, changes, checkpoint, isNew, threadsOn, numberOf,
     scope, anchors, anchorKey, anchor,
-    filter: effectiveFilter, setFilter, pageFilter: pageKey ? (spaceWide ? 'space' : 'page') : null, setPageFilter, statusFilter, setStatusFilter, counts, scopeCounts, waitingFilter, setWaitingFilter, waits, waitingCount,
+    filter: effectiveFilter, setFilter, pageFilter: pageKey ? 'page' : null, setPageFilter, statusFilter, setStatusFilter, counts, scopeCounts, waitingFilter, setWaitingFilter, waits, waitingCount,
     wholeSpace, groupOf,
     threadKey, setThreadKey, selectThread, revealThread, revealRequest, linkKey,
     ...actions, actions, viewer, canEdit, canDelete, canWrite, routing,

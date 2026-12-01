@@ -239,7 +239,7 @@ function watchListEnd() {
 test('the same cards in the same order under Open, Done and All, read by thread or as the whole Space', async () => {
   const rows = spaceRows(30);
   const whole = wholeHost(rows);
-  await mount(<Harness />, whole.runtime);
+  await mount(<Harness scope={null} />, whole.runtime);
   const before: Record<string, ReturnType<typeof shown>> = { open: shown() };
   for (const filter of ['done', 'all'] as const) { await pickFilter(filter); before[filter] = shown(); }
   await pickFilter('open');
@@ -250,7 +250,7 @@ test('the same cards in the same order under Open, Done and All, read by thread 
   assert.ok(before.open.headings.length > 1, 'grouped by page');
 
   const bounded = boundedHost(rows);
-  await mount(<Harness />, bounded.runtime);
+  await mount(<Harness scope={null} />, bounded.runtime);
   assert.deepEqual(shown(), before.open, 'Open: the same cards, order and headings');
   assert.deepEqual(bounded.asked.at(-1), { done: 0, only: null, include: [] }, 'the open threads alone are asked for');
   assert.equal(entries('t8'), replies, 'a card still shows its replies, and the line of a deleted one');
@@ -269,7 +269,7 @@ test('Done threads come a page at a time as the end of the list comes into view,
   try {
     const rows = spaceRows(40, n => (n === 40 ? 'open' : 'archived'));
     const bounded = boundedHost(rows, { page: 15 });
-    await mount(<Harness />, bounded.runtime);
+    await mount(<Harness scope={null} />, bounded.runtime);
     assert.deepEqual(cards(), ['t40']);
     assert.equal(more(), null, 'nothing more to read while the Filter shows open threads');
     const held = bounded.hold();
@@ -308,7 +308,7 @@ test('a link to one comment opens its card, also a Done one far down the list an
   for (const link of ['t2', 'r2']) {
     const bounded = boundedHost(rows, { page: 10, params: { comment: link } });
     revealedWith.length = 0;
-    await mount(<Harness />, bounded.runtime);
+    await mount(<Harness scope={null} />, bounded.runtime);
     await settle(6);
     assert.deepEqual(bounded.asked[0].include, [link], 'the linked comment\'s thread is asked for with the first read');
     assert.equal(controller!.threadKey, 't2', 'its thread is selected');
@@ -328,7 +328,7 @@ test('every open thread has its card, and "Waiting for you" lists every one that
   const rows = spaceRows(96, n => (n % 9 === 0 ? 'deleted' : n <= 80 ? 'open' : 'archived'));
   const open = rows.filter(row => !row.thread_root_id && row.status === 'open').map(row => row.id);
   const bounded = boundedHost(rows);
-  await mount(<Harness />, bounded.runtime);
+  await mount(<Harness scope={null} />, bounded.runtime);
   // What the list that follows the page reads (the cards drawn) and what the run through the waiting comments walks
   // (the controller's threads): every open thread, the oldest too.
   assert.equal(cards().length, open.length);
@@ -348,7 +348,7 @@ test('the totals, a pin\'s number and the Copy changes number are the Space\'s, 
   const pin = rows.find(row => row.id === 't28')!;
   Object.assign(pin, { mode: 'point', x: 0.4, y: 0.6 });
   const whole = wholeHost(rows);
-  await mount(<Harness />, whole.runtime);
+  await mount(<Harness scope={null} />, whole.runtime);
   const pinOf = () => controller!.numberOf(controller!.threads.find(thread => thread.root.recordKey === 't28')!);
   const number = pinOf();
   const counts = { ...controller!.counts };
@@ -356,7 +356,7 @@ test('the totals, a pin\'s number and the Copy changes number are the Space\'s, 
   assert.deepEqual(counts, { open: 7, done: 20, all: 27 });
 
   const bounded = boundedHost(rows, { changes: 23 });
-  await mount(<Harness />, bounded.runtime);
+  await mount(<Harness scope={null} />, bounded.runtime);
   assert.equal(controller!.comments.some(comment => comment.status === 'Resolved'), false, 'no Done thread was read');
   assert.deepEqual({ ...controller!.counts }, counts, 'the same totals');
   assert.equal(pinOf(), number, 'the same pin number');
@@ -375,7 +375,7 @@ test('the totals, a pin\'s number and the Copy changes number are the Space\'s, 
 test('a pane given some threads reads those alone', async () => {
   const rows = spaceRows(30);
   const bounded = boundedHost(rows);
-  await mount(<Harness only={['t4', 't7']} focusKey={null} />, bounded.runtime);
+  await mount(<Harness scope={null} only={['t4', 't7']} focusKey={null} />, bounded.runtime);
   assert.deepEqual(bounded.asked.at(-1), { done: 0, only: ['t4', 't7'], include: [] });
   assert.deepEqual(cards(), ['t4'], 'the open one shows under Open');
   assert.deepEqual([...new Set(controller!.comments.map(comment => comment.thread || comment.recordKey))].sort(), ['t4', 't7']);
@@ -388,7 +388,7 @@ test('a pane given some threads reads those alone', async () => {
 test('a host whose server cannot read by thread answers the whole Space, as before', async () => {
   const rows = spaceRows(30);
   const bounded = boundedHost(rows, { answer: () => null });
-  await mount(<Harness />, bounded.runtime);
+  await mount(<Harness scope={null} />, bounded.runtime);
   assert.equal(cards().length, 7, 'the open threads show');
   assert.equal(bounded.asked.length, 1, 'the bounded read is tried once');
   assert.ok(bounded.store.reads() >= 1, 'then the whole Space is listed');
@@ -414,20 +414,17 @@ test('a record page reads its own threads by thread too: its open ones, its Done
   assert.equal(bounded.store.reads(), 0);
 });
 
-test('widening a record page\'s list to the whole Space reads the Space\'s threads, still by thread', async () => {
+test('the Space home lists its own comments only, those on no page, in one read (Flo, 2026-11-26)', async () => {
   const rows = spaceRows(30);
   const bounded = boundedHost(rows);
-  let controller: CommentController | null = null;
-  function Wide() {
-    controller = useComments({ scope: { id: PAGE_A, recordKey: PAGE_A, name: 'A', checkpoint: null } });
-    return <CommentPane controller={controller} />;
-  }
-  await mount(<Wide />, bounded.runtime);
-  await act(async () => { controller!.setPageFilter('space'); });
+  await mount(<Harness />, bounded.runtime);
   await settle();
-  assert.equal(bounded.store.reads(), 0);
-  assert.ok(bounded.asked.some(input => !input.page), 'the whole Space is read by thread');
-  assert.equal(cards().length, rows.filter(row => !row.thread_root_id && row.status === 'open').length);
+  const home = rows.filter(row => !row.thread_root_id && row.page_key == null && row.status === 'open');
+  assert.ok(home.length > 0 && home.length < rows.filter(row => !row.thread_root_id && row.status === 'open').length);
+  assert.deepEqual(cards().sort(), home.map(row => row.id).sort(), 'the home\'s open threads, none of a page\'s');
+  assert.equal(bounded.asked.length, 0, 'the read by thread has no home of its own: the home is listed');
+  assert.equal(controller!.wholeSpace, false, 'nothing is grouped by page');
+  assert.equal(controller!.pageFilter, null);
 });
 
 test('with comments off for the person the host gives no comment store: no pane is drawn and nothing is read', async () => {
@@ -451,7 +448,7 @@ test('the end of the list staying in view never reads page after page by itself:
     const rows = spaceRows(80, n => (n >= 79 ? 'open' : 'archived'));
     // A link to the oldest Done thread: its card sits at the end of the list, beside the list's end, and stays there.
     const bounded = boundedHost(rows, { page: 10, params: { comment: 't1' } });
-    await mount(<Harness />, bounded.runtime);
+    await mount(<Harness scope={null} />, bounded.runtime);
     await settle(6);
     const box = scrollingList();
     const pages = () => bounded.asked.map(input => input.done).filter((done, index, all) => all.indexOf(done) === index);
@@ -483,7 +480,7 @@ test('a list too short to scroll reads the next page by itself, until it can scr
   try {
     const rows = spaceRows(40, n => (n === 40 ? 'open' : 'archived'));
     const bounded = boundedHost(rows, { page: 15 });
-    await mount(<Harness />, bounded.runtime);
+    await mount(<Harness scope={null} />, bounded.runtime);
     await pickFilter('done');
     assert.equal(cards().length, 15);
     // Nothing scrolls the list (its first page fits): the end in view reads the next page with no hand on it.

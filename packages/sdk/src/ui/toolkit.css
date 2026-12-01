@@ -1307,8 +1307,10 @@ tr.nui-row[data-drop="after"] > td { box-shadow: inset 0 -2px 0 hsl(var(--nui-bl
 /* The pane's one header row: the host's Chat | Comments switch (the `lead` slot), New comment, Filter, "...", then the
    host's close button (the `trail` slot). It stays on top of the list with the pane's background, so a scrolled card
    never shows through it. The same row on a phone and a computer; a phone's buttons are 44px tall. */
-.nui-comment-bar { position: relative; z-index: 2; display: flex; flex: none; align-items: center; gap: 2px; box-sizing: border-box;
+.nui-comment-bar { position: relative; z-index: 2; display: flex; flex-wrap: wrap; justify-content: flex-end; flex: none; align-items: center; gap: 2px; box-sizing: border-box;
   min-height: 57px; padding: 12px 12px 12px 16px; border-bottom: 1px solid hsl(var(--border) / .4); background: hsl(var(--background)); }
+/* A row that cannot hold every control (a phone in a review run, whose place "‹ 2/5 ›" adds about 100px) puts its last
+   ones on a second line at the right edge, the size button last, rather than past the panel's edge. */
 .nui-comment-bar-gap { flex: 1 1 0; min-width: 4px; }
 .nui-comment-bar ::slotted(*) { flex: none; }
 .nui-comment-bar-btn { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center;
@@ -1341,6 +1343,12 @@ tr.nui-row[data-drop="after"] > td { box-shadow: inset 0 -2px 0 hsl(var(--nui-bl
   .nui-comment-chip { height: 36px; padding: 0 8px 0 14px; border-radius: 18px; font-size: 14px; }
   .nui-comment-chip .nui-icon { width: 16px; height: 16px; }
 }
+@media (max-width: 575px) {
+  /* On a phone the toggle keeps only its icon: the Comments side of the switch beside it shows the same number, and the
+     row then fits 390px in French (Chat | Commentaires, +, the toggle, "...", the size button). */
+  .nui-comment-bar-btn[data-part="waiting-toggle"][data-count] { width: 36px; min-width: 36px; padding: 0; }
+  .nui-comment-bar-btn[data-part="waiting-toggle"] .nui-comment-count { display: none; }
+}
 .nui-comment-pane-scroll { display: flex; flex: 1 1 auto; flex-direction: column; gap: 12px; min-height: 0;
   overflow-y: auto; overscroll-behavior: contain; padding: 12px 16px 16px; }
 .nui-comment-pane > .nui-toast-wrap { position: static; flex: none; left: auto; right: auto; bottom: auto;
@@ -1353,8 +1361,9 @@ tr.nui-row[data-drop="after"] > td { box-shadow: inset 0 -2px 0 hsl(var(--nui-bl
 :where(.nui-comment-pane) .nui-toast-x { color: hsl(var(--muted-foreground)); }
 .nui-comment-count { min-width: 20px; padding: 0 6px; border-radius: 999px; background: hsl(var(--foreground) / .08);
   font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
-/* What waits for you is the one number that stands out, in the green that means "waits for you" on conversations. */
-.nui-comment-count[data-waiting] { background: hsl(var(--nui-st-active, 142 71% 45%) / .14); color: hsl(var(--nui-pill-success, 142 76% 24%)); }
+/* What waits for you is the one number that stands out, in the blue of every comment count (Flo, 2026-11-26: "comments
+   are shown in blue"; green is the conversations' "waits for you"). */
+.nui-comment-count[data-waiting] { background: hsl(var(--nui-blue, 217 91% 60%) / .14); color: hsl(var(--nui-pill-info, 221 83% 40%)); }
 .nui-comment-list { display: flex; flex-direction: column; gap: 8px; }
 .nui-comment-empty { padding: 24px 8px; }
 .nui-comment-loading { display: flex; flex-direction: column; gap: 8px; padding: 4px 0; }
@@ -1381,7 +1390,8 @@ tr.nui-row[data-drop="after"] > td { box-shadow: inset 0 -2px 0 hsl(var(--nui-bl
 .nui-comment-pane > slot[name="run-bar"]::slotted(*) { flex: none; border-top: 1px solid hsl(var(--border) / .4) !important; }
 slot[name="run-bar"]::slotted(:empty) { display: none !important; }
 /* A phone's comments sheet over the page: the host says the height it rests at (`data-sheet`). Low: the host draws its
-   one line and the pane nothing. Half: the selected card alone, flat on the sheet (`data-sheet-card`), or the box of
+   one line and the pane nothing. Half: the selected card alone, drawn as in the list (the same tint, ring and corners
+   at every height, Flo 2026-11-26; `data-sheet-card`), or the box of
    the comment being written (`data-sheet-drafting`); with neither, what the list holds. Full: the list, its header row
    under the sheet's grabber. */
 .nui-comment-pane[data-sheet="low"] { display: none; }
@@ -1390,17 +1400,19 @@ slot[name="run-bar"]::slotted(:empty) { display: none !important; }
 .nui-comment-pane[data-sheet="half"][data-sheet-card] .nui-comment-card:not([data-selected]),
 .nui-comment-pane[data-sheet="half"][data-sheet-card] slot[name="after-list"],
 .nui-comment-pane[data-sheet="half"][data-sheet-drafting] :is(.nui-comment-card, slot[name="after-list"]) { display: none; }
-.nui-comment-pane[data-sheet="half"] > .nui-comment-pane-scroll { gap: 0; padding: 0 16px calc(12px + env(safe-area-inset-bottom, 0px)); }
+.nui-comment-pane[data-sheet="half"] > .nui-comment-pane-scroll { gap: 0; padding: 4px 16px calc(12px + env(safe-area-inset-bottom, 0px)); }
 .nui-comment-pane[data-sheet="half"] .nui-comment-list { gap: 0; }
-.nui-comment-pane[data-sheet="half"][data-sheet-card] .nui-comment-card { padding: 0; border-radius: 0; background: none; box-shadow: none; }
-.nui-comment-pane[data-sheet="half"][data-sheet-card] .nui-comment-card > slot[name="run-bar"]::slotted(*) { margin: 0 -8px -2px !important; }
-/* The reply box sits right under a question's options: no "Other" row at half. */
-.nui-comment-pane[data-sheet="half"] .nui-comment-option[data-other] { display: none; }
 /* While the reply is written (the host marks itself `data-writing`) the sheet is the quoted words and the box, so the
    keyboard leaves the page's words in view above it. */
 :host([data-writing]) .nui-comment-pane[data-sheet="half"] :is(.nui-comment-entries, .nui-comment-actions) { display: none; }
 .nui-comment-pane[data-sheet="full"] > .nui-comment-bar { padding-top: 16px; }
 .nui-comment-anchor { flex: 1 1 auto; min-width: 0; padding-top: 3px; }
+/* Away from its page (a conversation's Comments, the Spaces root) where it sits is a press that opens the page there. */
+.nui-comment-anchor-open { display: block; width: 100%; margin: 0; padding: 0; border: 0; background: none; color: inherit;
+  font: inherit; text-align: start; cursor: pointer; border-radius: 4px; }
+.nui-comment-anchor-open:hover :is(.nui-comment-quote, .nui-comment-place),
+.nui-comment-anchor-open:focus-visible :is(.nui-comment-quote, .nui-comment-place) { color: hsl(var(--foreground)); }
+.nui-comment-anchor-open:focus-visible { outline: none; background: hsl(var(--foreground) / .06); }
 .nui-comment-quote { display: -webkit-box; margin: 0; padding: 0 0 0 10px; overflow: hidden; -webkit-box-orient: vertical;
   -webkit-line-clamp: 2; border-inline-start: 2px solid hsl(var(--foreground) / .22); color: hsl(var(--muted-foreground));
   font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }

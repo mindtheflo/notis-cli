@@ -84,12 +84,11 @@ export function CommentPaneBar({ controller, rootRef, showCopy = true, waitingCo
   const statusLabel = (value: CommentStatusView) => controller.say(value === 'open' ? 'open' : value === 'done' ? 'resolvedFilter' : 'all');
   const scoped = anchors.length > 0;
   const widened = scoped && filter !== 'anchor';
-  const spaceWide = controller.pageFilter === 'space';
   // Waiting for you shows on its own toggle only, in a review run too (Flo, 2026-11-25: "I don't like the filter
   // displayed like this"): the run's count is on its bar. A chip says only a choice of "...".
   const runWaiting = waitingFilter && runCount != null;
   const statusChip = !waitingFilter && statusFilter !== 'open';
-  const filtered = statusChip || (widened && !runWaiting) || spaceWide;
+  const filtered = statusChip || (widened && !runWaiting);
   const shownStatus = statusLabel(statusFilter);
   const newLabel = controller.say('newCommentMenu');
   const wholeAnchor = scoped && controller.anchor ? controller.anchor : null;
@@ -125,14 +124,15 @@ export function CommentPaneBar({ controller, rootRef, showCopy = true, waitingCo
           </Menu>
         )}
         {/* Waiting for you is a toggle on the row, as Focus mode in the Manager: on, the list is what waits for you; off,
-            the open comment threads. It is the only number: no totals. */}
+            the open comment threads. It is the only number: no totals. In a review run the run's place on the same row
+            ("‹ 2 of 5 ›") already says how many wait, so the toggle drops its number and the row fits a 420 px panel. */}
         <Tooltip label={controller.say('waitingForYou')}>
           <button type="button" className="nui-comment-bar-btn" data-part="waiting-toggle" aria-pressed={waitingFilter}
-            data-count={waitingCount > 0 ? '' : undefined}
+            data-count={waitingCount > 0 && runCount == null ? '' : undefined}
             aria-label={waitingCount > 0 ? `${controller.say('waitingForYou')}, ${controller.say('waitingCount', { n: waitingCount })}` : controller.say('waitingForYou')}
             onClick={() => controller.setWaitingFilter(!waitingFilter)}>
             <Icon name="chat-circle-dots" />
-            {waitingCount > 0 ? <span className="nui-comment-count" data-waiting="" aria-hidden="true">{waitingCount}</span> : null}
+            {waitingCount > 0 && runCount == null ? <span className="nui-comment-count" data-waiting="" aria-hidden="true">{waitingCount}</span> : null}
           </button>
         </Tooltip>
         {/* The rarer choices sit in "...": Open, Done or All, where (this page or the whole Space, this item or all
@@ -150,14 +150,6 @@ export function CommentPaneBar({ controller, rootRef, showCopy = true, waitingCo
               <span className="nui-comment-filter-item" data-filter={value}><span>{statusLabel(value)}</span></span>
             </Menu.Item>
           ))}
-          {controller.pageFilter ? <Menu.Separator /> : null}
-          {controller.pageFilter ? (['page', 'space'] as const).map(value => (
-            <Menu.Item key={`page-${value}`} checked={controller.pageFilter === value} onSelect={() => controller.setPageFilter(value)}>
-              <span className="nui-comment-filter-item" data-scope={value}>
-                <span>{controller.say(value === 'page' ? 'thisPage' : 'wholeSpace')}</span>
-              </span>
-            </Menu.Item>
-          )) : null}
           {scoped ? <Menu.Separator /> : null}
           {scoped ? (['anchor', 'all'] as const).map(value => (
             <Menu.Item key={`scope-${value}`} checked={filter === value} onSelect={() => controller.setFilter(value)}>
@@ -187,13 +179,6 @@ export function CommentPaneBar({ controller, rootRef, showCopy = true, waitingCo
               onClick={() => controller.setStatusFilter('open')}>
               <span data-part="chip-label">{shownStatus}</span>
               <Icon name="x" />
-            </button>
-          ) : null}
-          {spaceWide ? (
-            <button type="button" className="nui-comment-chip" data-chip="whole-space"
-              aria-label={controller.say('removeFilter', { filter: controller.say('wholeSpace') })}
-              onClick={() => controller.setPageFilter('page')}>
-              <span>{controller.say('wholeSpace')}</span><Icon name="x" />
             </button>
           ) : null}
           {widened && !runWaiting ? (

@@ -520,7 +520,7 @@ test('CommentPane: threads of this anchor, pins, replies and the asks', async ()
   assert.ok(!controller!.isNew(rootOf('c2')), 'an answered ask is no longer new');
 });
 
-test('CommentPane: one header row; Waiting for you is a toggle on it (the only number); "..." holds Open, Done, All and the scope; a chip says an unusual choice', async () => {
+test('CommentPane: one header row; Waiting for you is a toggle on it (the only number); "..." holds Open, Done, All and the items; a chip says an unusual choice', async () => {
   await mount(<Harness {...base} />, fakeRuntime(ROWS, []));
   // The one row: the host's switch (lead slot), New comment, the Waiting for you toggle, "...", then the host's close
   // button (trail slot). No funnel menu (Flo, 2026-11-25: a toggle that fits on the button line).
@@ -534,9 +534,8 @@ test('CommentPane: one header row; Waiting for you is a toggle on it (the only n
   assert.equal(toggle.querySelector('.nui-comment-count')!.textContent, '1', 'the only number: what waits for you');
   assert.equal(toggle.getAttribute('aria-label'), 'Waiting for you, 1 waiting');
   assert.deepEqual(await filterEntries(),
-    [['open', null], ['done', null], ['all', null], ['scope:page', null], ['scope:space', null],
-      ['scope:anchor', null], ['scope:all', null]],
-    'no totals in "..."');
+    [['open', null], ['done', null], ['all', null], ['scope:anchor', null], ['scope:all', null]],
+    'no totals in "...", and no "This Space": the pane shows its page\'s comments only (Flo, 2026-11-26)');
   assert.equal(controller!.waitingCount, 1, 'the open question of slide 1');
 
   // Where: all items.
@@ -821,6 +820,41 @@ test('Where a reply goes is said once, by the reply box; "..." opens that thread
   await mount(<Harness {...base} />, fakeRuntime(ROWS, []));
   assert.equal(box('c1').getAttribute('placeholder'), 'Reply', 'a host without links names nobody');
   assert.deepEqual(await threadActions('c1'), ['copy-link', 'edit', 'delete'], 'and offers no thread to open or change');
+});
+
+test('The card opens its thread from a button beside Done: where a reply goes, else the conversation an agent wrote it from (Flo, 2026-12-01)', async () => {
+  const opened: string[] = [];
+  const rows = [
+    row('c1', { body: 'Which provider?', slide: 'slide-1', createdAt: '2026-10-21T09:00:00.000Z' }),
+    { ...row('a1', { body: 'LoopMessage fits best', author: 'spec-writer', slide: 'slide-1', thread: 'c1', createdAt: '2026-10-21T10:00:00.000Z' }),
+      agent: { name: 'spec-writer', thread_id: 't-archived' } },
+  ];
+  // The conversation the agent wrote from is archived: it is no link (no reply goes to it), yet it opens.
+  const comments = (links: Record<string, { threadId: string; title: string }[]>): Partial<SpaceCommentsTransport> => ({
+    links: async ({ rootIds }) => Object.fromEntries(rootIds.filter(key => links[key]).map(key => [key, links[key]!])),
+    bestMatch: async () => null,
+    openThread: threadId => { opened.push(threadId); },
+  });
+  await mount(<Harness {...base} />, fakeRuntime(rows, [], { comments: comments({}) }));
+  const open = () => doc.querySelector('[data-thread="c1"] .nui-comment-actions [data-part="open-thread"]') as HTMLButtonElement | null;
+  assert.ok(open(), 'on the card, beside Done');
+  assert.equal(open()!.getAttribute('aria-label'), 'Open the thread in the chat, for the comment: Which provider?');
+  await click(open()!);
+  assert.deepEqual(opened, ['t-archived']);
+  assert.match((await threadMenu('c1'))['open-thread']!.textContent!, /Open the thread in the chat/, '"..." opens the same one');
+  await closeMenu();
+
+  // A linked thread is where a reply goes: the button opens it, named.
+  await mount(<Harness {...base} />, fakeRuntime(rows, [], { comments: comments({ c1: [{ threadId: 't-1', title: 'Messaging research' }] }) }));
+  assert.equal(open()!.getAttribute('aria-label'), 'Open Messaging research in the chat, for the comment: Which provider?');
+  await click(open()!);
+  assert.deepEqual(opened, ['t-archived', 't-1']);
+
+  // No thread at all, or a host that opens none: no button.
+  await mount(<Harness {...base} />, fakeRuntime([rows[0]!], [], { comments: comments({}) }));
+  assert.equal(open(), null);
+  await mount(<Harness {...base} />, fakeRuntime(rows, []));
+  assert.equal(open(), null);
 });
 
 test('The card: where it sits first with Done and "..." at its top right, two lines beside each avatar, the words on its full width', async () => {
@@ -1141,59 +1175,47 @@ test('Where the host draws the comment boxes, words that @mention only people sa
   }
 });
 
-test('The Space home (no scope) groups threads by page; a scoped pane lists them flat', async () => {
+test('The Space home lists its own comments only; a whole-Space pane (scope null) groups threads by page; a scoped pane lists them flat', async () => {
   const rows = [
     row('g1', { body: 'On deck one', createdAt: '2026-10-21T09:00:00.000Z' }),
     row('g2', { body: 'On deck two', createdAt: '2026-10-21T12:00:00.000Z', page: 'deck-2' }),
     row('g3', { body: 'Deck one again', createdAt: '2026-10-21T10:00:00.000Z' }),
+    row('h1', { body: 'On the home', createdAt: '2026-10-21T11:00:00.000Z', page: null }),
   ];
+  // Flo, 2026-11-26: "Side bar only show the comments from the page your looking through".
   await mount(<Harness pins={false} scopeNames={{ 'deck-2': 'Launch deck' }} />, fakeRuntime(rows, []));
-  assert.equal(controller!.wholeSpace, true);
-  assert.deepEqual([...doc.querySelectorAll('.nui-comment-group')].map(el => el.textContent), ['Launch deck', 'Page 1']);
-  assert.deepEqual(cards(), ['g2', 'g3', 'g1'], 'newest first inside the groups, groups in order of their newest');
+  assert.equal(controller!.wholeSpace, false);
+  assert.deepEqual(cards(), ['h1'], 'the home\'s own comment, none of its pages\'');
+  assert.equal(doc.querySelectorAll('.nui-comment-group').length, 0);
 
-  await mount(<Harness pins={false} groupBy={false} order="oldest" />, fakeRuntime(rows, []));
+  await mount(<Harness pins={false} scope={null} scopeNames={{ 'deck-2': 'Launch deck' }} />, fakeRuntime(rows, []));
+  assert.equal(controller!.wholeSpace, true);
+  assert.deepEqual([...doc.querySelectorAll('.nui-comment-group')].map(el => el.textContent), ['Launch deck', 'This Space', 'Page 1']);
+  assert.deepEqual(cards(), ['g2', 'h1', 'g3', 'g1'], 'newest first inside the groups, groups in order of their newest');
+
+  await mount(<Harness pins={false} scope={null} groupBy={false} order="oldest" />, fakeRuntime(rows, []));
   assert.equal(doc.querySelectorAll('.nui-comment-group').length, 0, 'groupBy false: flat');
-  assert.deepEqual(cards(), ['g1', 'g3', 'g2']);
+  assert.deepEqual(cards(), ['g1', 'g3', 'h1', 'g2']);
 
   await mount(<Harness {...base} />, fakeRuntime(ROWS, []));
   assert.equal(doc.querySelectorAll('.nui-comment-group').length, 0, 'a scoped pane is flat');
 });
 
-test('On a record page the Filter widens to the whole Space, grouped by page; a chip says so and puts the page back', async () => {
+test('A record page lists its own comments only: the Filter has no "This Space" and no chip widens the list (Flo, 2026-11-26)', async () => {
   const rows = [
     row('p1', { body: 'On this page', createdAt: '2026-10-21T09:00:00.000Z' }),
     row('p2', { body: 'On the launch deck', createdAt: '2026-10-21T12:00:00.000Z', page: 'deck-2' }),
   ];
-  const calls: Call[] = [];
-  await mount(<Harness pins={false} scope={scope} scopeNames={{ 'deck-2': 'Launch deck', [PAGE]: 'Q4 review' }} />, fakeRuntime(rows, calls));
-  assert.equal(controller!.pageFilter, 'page', 'a record page lists its own comments first');
-  assert.deepEqual(cards(), ['p1']);
-  assert.equal(doc.querySelector('.nui-comment-chips'), null);
-  await pickScope('space');
-  assert.equal(controller!.pageFilter, 'space');
-  assert.equal(controller!.wholeSpace, true);
-  assert.deepEqual(cards(), ['p2', 'p1'], 'every page of the Space, newest first');
-  assert.deepEqual([...doc.querySelectorAll('.nui-comment-group')].map(el => el.textContent), ['Launch deck', 'Q4 review']);
-  assert.deepEqual([...doc.querySelectorAll('.nui-comment-chip')].map(el => [el.getAttribute('data-chip'), el.textContent]),
-    [['whole-space', 'This Space']]);
-  assert.ok(barButton('more-button')!.hasAttribute('data-active'));
-  await click(doc.querySelector('.nui-comment-chip[data-chip="whole-space"]')!);
+  await mount(<Harness pins={false} scope={scope} scopeNames={{ 'deck-2': 'Launch deck', [PAGE]: 'Q4 review' }} />, fakeRuntime(rows, []));
   assert.equal(controller!.pageFilter, 'page');
   assert.deepEqual(cards(), ['p1']);
-  assert.equal(doc.querySelector('.nui-comment-chips'), null, 'the usual filter again');
-
-  // The Space home already lists the whole Space: no page choice there.
-  await mount(<Harness pins={false} />, fakeRuntime(rows, []));
-  assert.equal(controller!.pageFilter, null);
-  assert.deepEqual((await filterEntries()).map(entry => entry[0]), ['open', 'done', 'all']);
-
-  // French words.
-  await mount(<Harness pins={false} scope={scope} />, fakeRuntime(rows, [], { locale: 'fr' }), 'fr');
+  await act(async () => { controller!.setPageFilter('space'); });
+  assert.equal(controller!.pageFilter, 'page', 'nothing widens the list');
+  assert.deepEqual(cards(), ['p1']);
+  assert.equal(controller!.wholeSpace, false);
   await openFilterMenu();
-  assert.deepEqual([...doc.querySelectorAll('.nui-comment-filter-item[data-scope]')].map(el => el.textContent), ['Cette page', 'Ce Space']);
+  assert.equal(doc.querySelectorAll('.nui-comment-filter-item[data-scope="page"], .nui-comment-filter-item[data-scope="space"]').length, 0);
 });
-
 test('A part of a Space\'s comments: only the threads named are listed, counted and walked, each page under a heading with the host\'s slot', async () => {
   const rows = [
     row('g1', { body: 'On deck one', createdAt: '2026-10-21T09:00:00.000Z' }),
@@ -1203,7 +1225,7 @@ test('A part of a Space\'s comments: only the threads named are listed, counted 
     row('g5', { body: 'Done, of another conversation', status: 'Resolved', createdAt: '2026-10-21T07:00:00.000Z' }),
   ];
   // A host that lists one conversation's comments names their first comments (`only`).
-  await mount(<Harness pins={false} only={['g1', 'g4']} groupHeadings="always" scopeNames={{ [PAGE]: 'Q4 review' }} />, fakeRuntime(rows, []));
+  await mount(<Harness pins={false} scope={null} only={['g1', 'g4']} groupHeadings="always" scopeNames={{ [PAGE]: 'Q4 review' }} />, fakeRuntime(rows, []));
   assert.deepEqual(cards(), ['g1'], 'the other threads of the Space are not listed');
   assert.deepEqual(controller!.threads.map(thread => thread.root.recordKey).sort(), ['g1', 'g4']);
   assert.deepEqual({ ...controller!.counts }, { open: 1, done: 1, all: 2 }, 'nor counted');
@@ -1216,9 +1238,9 @@ test('A part of a Space\'s comments: only the threads named are listed, counted 
   await act(async () => { controller!.setStatusFilter('done'); });
   assert.deepEqual(cards(), ['g4'], 'Done lists the named thread only');
   // An empty list names nothing; with no `only` every thread is back, and one page alone has no heading.
-  await mount(<Harness pins={false} only={[]} groupHeadings="always" />, fakeRuntime(rows, []));
+  await mount(<Harness pins={false} scope={null} only={[]} groupHeadings="always" />, fakeRuntime(rows, []));
   assert.deepEqual(cards(), []);
-  await mount(<Harness pins={false} />, fakeRuntime(rows.filter(item => item.page_key === PAGE), []));
+  await mount(<Harness pins={false} scope={null} />, fakeRuntime(rows.filter(item => item.page_key === PAGE), []));
   assert.deepEqual(cards(), ['g3', 'g1']);
   assert.equal(doc.querySelectorAll('.nui-comment-group').length, 0, 'the usual pane: no heading over a single page');
 });
@@ -1226,15 +1248,15 @@ test('A part of a Space\'s comments: only the threads named are listed, counted 
 test('Show on page: a card drawn away from its page offers it when the host can open the page, and passes the thread', async () => {
   const shown: string[] = [];
   const rows = [row('g1', { body: 'On deck one' })];
-  await mount(<Harness pins={false} />, fakeRuntime(rows, [], { comments: { showOnPage: ({ rootId }) => { shown.push(rootId); } } }));
+  await mount(<Harness pins={false} scope={null} />, fakeRuntime(rows, [], { comments: { showOnPage: ({ rootId }) => { shown.push(rootId); } } }));
   await threadAction('g1', 'show-on-page');
   assert.deepEqual(shown, ['g1']);
   assert.equal(doc.querySelector('[role="menu"]'), null, 'the menu closed');
   // Beside the page itself the host gives no such call: a tap on the card already shows its place.
-  await mount(<Harness pins={false} />, fakeRuntime(rows, []));
+  await mount(<Harness pins={false} scope={null} />, fakeRuntime(rows, []));
   assert.ok(!(await threadActions('g1')).includes('show-on-page'));
   // In French.
-  await mount(<Harness pins={false} />, fakeRuntime(rows, [], { locale: 'fr', comments: { showOnPage: () => {} } }), 'fr');
+  await mount(<Harness pins={false} scope={null} />, fakeRuntime(rows, [], { locale: 'fr', comments: { showOnPage: () => {} } }), 'fr');
   assert.equal((await threadMenu('g1'))['show-on-page']!.textContent, 'Voir sur la page');
   await closeMenu();
 });
@@ -3137,6 +3159,18 @@ test('At 390 px the overlay tool bar draws in the layer root, so a card that cli
   }
 });
 
+test('CommentPane header on a phone: the toggle keeps only its icon, and a row too full wraps to the right edge, never past it', () => {
+  const css = readFileSync(new URL('../toolkit.css', import.meta.url), 'utf8');
+  const bar = /\n\.nui-comment-bar \{([^}]*)\}/.exec(css)?.[1] ?? '';
+  assert.match(bar, /flex-wrap: wrap; justify-content: flex-end;/, 'a run\'s place on a 390px phone sends the last controls to a second line at the right');
+  assert.doesNotMatch(bar, /overflow/, 'nothing is cut at the panel\'s edge');
+  const phone = css.split('@media (max-width: 575px) {').slice(1).map(part => part.slice(0, part.indexOf('\n}\n')))
+    .find(part => part.includes('waiting-toggle')) ?? '';
+  assert.match(phone, /\.nui-comment-bar-btn\[data-part="waiting-toggle"\]\[data-count\] \{ width: 36px; min-width: 36px; padding: 0; \}/);
+  assert.match(phone, /\.nui-comment-bar-btn\[data-part="waiting-toggle"\] \.nui-comment-count \{ display: none; \}/,
+    'the switch beside it shows the same number');
+});
+
 test('On a touch screen a card\'s Done and "..." take a finger: 36px by 44px around the 24px button, the card no taller', () => {
   const css = readFileSync(new URL('../toolkit.css', import.meta.url), 'utf8');
   const button = /\n\.nui-comment-act \{([^}]*)\}/.exec(css)?.[1] ?? '';
@@ -4051,23 +4085,6 @@ async function withRun(options: { waiting: string[]; advance: boolean; hasNext?:
   }
 }
 
-test('Review run on a page where nothing waits: widening the list to the whole Space never selects a card of another page by itself', async () => {
-  const rows = [
-    row('h1', { body: 'Done here', status: 'Resolved', createdAt: '2026-10-21T08:00:00.000Z' }),
-    row('o1', { body: 'Waits on the deck', createdAt: '2026-10-21T09:00:00.000Z', page: 'deck-2', needs: 'check', author: 'Claude' }),
-  ];
-  await withRun({ waiting: ['o1'], advance: false, hasNext: true, rows }, async (events) => {
-    assert.equal(controller!.threadKey, null, 'nothing waits on this page: nothing selected');
-    await act(async () => { controller!.setPageFilter('space'); });
-    await settle();
-    await settle();
-    assert.equal(controller!.pageFilter, 'space');
-    assert.ok(runCards().includes('o1'), 'the other page\'s waiting card is listed');
-    assert.equal(controller!.threadKey, null, 'the person widened the list: the run does not cross to the other page');
-    assert.equal(events.filter(event => event.type === 'selected').length, 0);
-  });
-});
-
 test('Review run: it opens on what waits with the first card selected, and J, K and the bar step through the cards', async () => {
   await withRun({ waiting: ['c1', 'c2', 'c3'], advance: false, hasNext: true }, async (events) => {
     assert.equal(controller!.waitingFilter, true, 'the run turns "Waiting for you" on');
@@ -4083,10 +4100,14 @@ test('Review run: it opens on what waits with the first card selected, and J, K 
     assert.equal(runRoot().querySelector('.nui-comment-chips, .nui-comment-chip'), null,
       'no chip repeats the pressed toggle: the run\'s count is on its bar');
     assert.equal(runRoot().querySelector('.nui-comment-bar [data-part="waiting-toggle"]')!.getAttribute('aria-pressed'), 'true');
-    // The Waiting for you toggle shows the host's own number (what waits in the Space), the same as on its switch.
+    // In a run the toggle drops its number: the run's place on the same row says how many wait, and the row fits a
+    // 420 px panel. Its name still says the host's own number (what waits in the Space), the one on its switch.
     await act(async () => { setWaitingCommentCount(7); });
     await settle();
-    assert.equal(runRoot().querySelector('.nui-comment-bar [data-part="waiting-toggle"] .nui-comment-count')!.textContent, '7',
+    const runToggle = runRoot().querySelector('.nui-comment-bar [data-part="waiting-toggle"]')!;
+    assert.equal(runToggle.querySelector('.nui-comment-count'), null, 'no number beside the run\'s place');
+    assert.equal(runToggle.hasAttribute('data-count'), false);
+    assert.equal(runToggle.getAttribute('aria-label'), 'Waiting for you, 7 waiting',
       'one meaning: the number on the switch, never the count of this page alone');
     await act(async () => { setWaitingCommentCount(null); });
 
@@ -4165,12 +4186,13 @@ test('A phone\'s comments sheet: the host says its height, and at half the pane 
     assert.equal(pane().hasAttribute('data-sheet'), false);
   });
   const css = readFileSync(new URL('../toolkit.css', import.meta.url), 'utf8');
-  // Low: the host draws its one line. Half: only the selected card, flat, no header row, no Other row.
+  // Low: the host draws its one line. Half: only the selected card, no header row, drawn as in the list: the same tint,
+  // ring, corners and rows at every height (Flo, 2026-11-26).
   assert.match(css, /\.nui-comment-pane\[data-sheet="low"\] \{ display: none; \}/);
   assert.match(css, /\.nui-comment-pane\[data-sheet="half"\] > :is\(\.nui-comment-bar, \.nui-comment-chips\),[\s\S]*?\.nui-comment-pane\[data-sheet="half"\]\[data-sheet-card\] \.nui-comment-card:not\(\[data-selected\]\),[\s\S]*?\{ display: none; \}/);
-  assert.match(css, /\.nui-comment-pane\[data-sheet="half"\]\[data-sheet-card\] \.nui-comment-card \{ padding: 0; border-radius: 0; background: none; box-shadow: none; \}/,
-    'the card at half is the sheet itself: no tint and no selection ring');
-  assert.match(css, /\.nui-comment-pane\[data-sheet="half"\] \.nui-comment-option\[data-other\] \{ display: none; \}/);
+  assert.doesNotMatch(css, /\[data-sheet="half"\][^{]*\.nui-comment-card \{[^}]*(background|box-shadow|padding|border-radius)/,
+    'the card at half keeps the look it has in the list');
+  assert.doesNotMatch(css, /\[data-sheet="half"\][^{]*\.nui-comment-option\[data-other\]/, 'a question keeps its Other row at half');
   // While the reply is written: the quoted words and the box.
   assert.match(css, /:host\(\[data-writing\]\) \.nui-comment-pane\[data-sheet="half"\] :is\(\.nui-comment-entries, \.nui-comment-actions\) \{ display: none; \}/);
 });
@@ -4446,6 +4468,27 @@ test('Review run: a list that fills in after the start still starts on its first
     await act(async () => { setWaitingCommentThreads(['c1', 'c2', 'c3']); });
     await settle();
     assert.equal(controller!.threadKey, 'c1');
+  });
+});
+
+test('Review run: a crossing to a comment on the whole page widens a list that shows one item\'s comments', async () => {
+  // A comment on the page itself, on no item (Flo, 2026-11-30: the next conversation's comment on Launch deck).
+  const rows = [...ROWS, row('p1', { body: 'Review the next page', author: 'Claude', needs: 'check', createdAt: '2026-10-21T13:00:00.000Z' })];
+  await withRun({ waiting: ['c2', 'p1'], advance: false, rows }, async (events) => {
+    assert.equal(controller!.filter, 'all');
+    // The page the run crosses to opens on one item's comments, the filter kept on from the page before.
+    await act(async () => { controller!.setFilter('anchor'); });
+    await settle();
+    assert.equal(controller!.waitingFilter, true);
+    assert.ok(!runCards().includes('p1'), 'one item\'s comments: the whole-page comment is not listed');
+    events.length = 0;
+    await act(async () => { setReviewRunHost({ startToken: reviewRunHost().startToken + 1, startKey: 'p1' }); });
+    await settle();
+    await settle();
+    assert.equal(controller!.filter, 'all', 'the list widens to every item of the page');
+    assert.ok(runCards().includes('p1'));
+    assert.equal(controller!.threadKey, 'p1', 'and the crossing\'s comment is selected');
+    assert.ok(!events.some(event => event.type === 'leave'), 'the run goes on');
   });
 });
 

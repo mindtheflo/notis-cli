@@ -123,8 +123,9 @@ export type ReviewRunEvent =
   | { type: 'answered'; key: string }
   /** A card waits again: Undo brought it back, or the server refused its answer. */
   | { type: 'restored'; key: string }
-  /** The list's last card was passed. `advance`: an answer did it (the setting is on), not next or J. */
-  | { type: 'end'; advance: boolean }
+  /** The list's last card was passed. `advance`: an answer did it (the setting is on), not next or J. `start`: the run
+   * began on a page whose list has no card at all, so nothing was passed: the host offers the next page, never opens it. */
+  | { type: 'end'; advance: boolean; start?: true }
   /** The run is left: Escape (the panel stays as it is), or "Waiting for you" turned off (its chip, another filter). */
   | { type: 'leave' };
 
@@ -527,6 +528,14 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
       if (controller.anchors.length) controller.setFilter('all');
       return undefined;
     }
+    // A crossing that names its comment, with the filter kept on from the page before: when the list shows one item's
+    // comments and hides that one (a comment on the whole page), it widens to every item of the page, as above.
+    if (run.startKey && controller.filter === 'anchor' && controller.anchors.length
+      && controller.threads.some(thread => thread.root.recordKey === run.startKey)
+      && !controller.visibleThreads.some(thread => thread.root.recordKey === run.startKey)) {
+      controller.setFilter('all');
+      return undefined;
+    }
     // The filtered list is drawn by now: its first card, read from the list itself, never from the threads' order.
     const view = rootRef.current?.ownerDocument.defaultView;
     const start = () => {
@@ -538,7 +547,7 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
       const key = run.startKey && keys.includes(run.startKey) ? run.startKey : keys[0];
       startPick.current = { key: key ?? null, at: Date.now(), scope: live.current.controller.pageFilter };
       if (key) select(key, 'next', 'start');
-      else { live.current.controller.setThreadKey(null); emitReviewRunEvent({ type: 'end', advance: false }); }
+      else { live.current.controller.setThreadKey(null); emitReviewRunEvent({ type: 'end', advance: false, start: true }); }
     };
     if (!view) { start(); return undefined; }
     return nextFrame(view, start);
