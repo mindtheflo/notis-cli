@@ -13,8 +13,9 @@ looking for one only delays the page link. Only the page's Share button publishe
 the places there: anyone with the link, their team's Store or the public Store.
 Asking you to share or publish means: prepare the submission and send the page
 link. A link or team listing goes live as soon as the user presses Share; a
-public listing goes to the sandbox reviewer, and Notis messages the user with
-its result.
+public listing goes to the sandbox reviewer. The Store operator reads the
+recommendation and approves the version or confirms the feedback before
+rejecting it. Notis messages the publisher with the final decision.
 
 ## List what ships first
 
