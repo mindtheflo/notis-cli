@@ -17,6 +17,7 @@ import { gunzipSync } from 'node:zlib';
 
 import { usageError } from './errors.js';
 import { validateArtifactBoundary } from './app-boundary-validator.js';
+import { CSS_ENCODING_MESSAGE, decodeArtifactCss } from './artifact-css-imports.js';
 import { HOST_ONLY_SDK_FILES, RETIRED_SDK_FILES } from './retired-sdk-files.js';
 import { assertSourceRoot } from './source-root.js';
 
@@ -170,7 +171,16 @@ function normalizeBundleStylesheets(projectDir) {
       continue;
     }
     const cssPath = join(bundleDir, entry);
-    const normalizedCss = normalizeShadowScopedCss(readFileSync(cssPath, 'utf-8'));
+    const cssBytes = readFileSync(cssPath);
+    // Validate the bundler's bytes before a forgiving decoder can erase an
+    // invalid encoding. Keep the original UTF-8 BOM during selector rewriting:
+    // browsers give it precedence over a legacy @charset declaration.
+    try {
+      decodeArtifactCss(cssBytes);
+    } catch {
+      throw usageError(`Built app violates the Notis app portal boundary:\n  - bundle/${entry}: ${CSS_ENCODING_MESSAGE}`);
+    }
+    const normalizedCss = normalizeShadowScopedCss(cssBytes.toString('utf-8'));
     writeFileSync(cssPath, normalizedCss);
   }
 }

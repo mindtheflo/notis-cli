@@ -1,0 +1,242 @@
+[
+  {
+    "name": "remote-url",
+    "css": "@import url(\"https://example.invalid/a.css\");",
+    "reject": true
+  },
+  {
+    "name": "remote-string",
+    "css": "@import 'https://example.invalid/a.css';",
+    "reject": true
+  },
+  {
+    "name": "mixed-case",
+    "css": "@ImPoRt url(https://example.invalid/a.css);",
+    "reject": true
+  },
+  {
+    "name": "hex-leading",
+    "css": "@\\69mport \"https://example.invalid/a.css\";",
+    "reject": true
+  },
+  {
+    "name": "hex-six-leading",
+    "css": "@\\000069mport \"https://example.invalid/a.css\";",
+    "reject": true
+  },
+  {
+    "name": "hex-terminator-space",
+    "css": "@\\69 mport \"https://example.invalid/a.css\";",
+    "reject": true
+  },
+  {
+    "name": "hex-middle",
+    "css": "@im\\70ort \"https://example.invalid/a.css\";",
+    "reject": true
+  },
+  {
+    "name": "simple-escaped-letter",
+    "css": "@\\import \"https://example.invalid/a.css\";",
+    "reject": true
+  },
+  {
+    "name": "escaped-uppercase",
+    "css": "@\\49mport \"https://example.invalid/a.css\";",
+    "reject": true
+  },
+  {
+    "name": "comment-after-keyword",
+    "css": "@import/**/url(https://example.invalid/a.css);",
+    "reject": true
+  },
+  {
+    "name": "newline-before-url",
+    "css": "@import\n url(https://example.invalid/a.css);",
+    "reject": true
+  },
+  {
+    "name": "layer-supports-media",
+    "css": "@import \"https://example.invalid/a.css\" layer(theme) supports(display:grid) screen;",
+    "reject": true
+  },
+  {
+    "name": "charset-layer-prefix",
+    "css": "@charset \"UTF-8\"; @layer reset; @import \"https://example.invalid/a.css\";",
+    "reject": true
+  },
+  {
+    "name": "bom-prefix",
+    "css": "﻿@import \"https://example.invalid/a.css\";",
+    "reject": true
+  },
+  {
+    "name": "protocol-relative",
+    "css": "@import \"//example.invalid/a.css\";",
+    "reject": true
+  },
+  {
+    "name": "residual-relative",
+    "css": "@import \"./theme.css\";",
+    "reject": true
+  },
+  {
+    "name": "residual-tailwind",
+    "css": "@import \"tailwindcss\";",
+    "reject": true
+  },
+  {
+    "name": "residual-data",
+    "css": "@import url(data:text/css,.x%7Bcolor:red%7D);",
+    "reject": true
+  },
+  {
+    "name": "import-after-rule",
+    "css": ".x{color:inherit}@import \"https://example.invalid/a.css\";",
+    "reject": true
+  },
+  {
+    "name": "comment-literal",
+    "css": "/* @import url(https://example.invalid/a.css); */ .x{color:inherit}",
+    "reject": false
+  },
+  {
+    "name": "unterminated-comment",
+    "css": "/* @import \"https://example.invalid/a.css\";",
+    "reject": false
+  },
+  {
+    "name": "string-literal",
+    "css": ".x::after{content:\"@import url(https://example.invalid/a.css)\"}",
+    "reject": false
+  },
+  {
+    "name": "escaped-string-quote",
+    "css": ".x::after{content:\"a\\\" @import url(x)\"}",
+    "reject": false
+  },
+  {
+    "name": "string-line-continuation",
+    "css": ".x::after{content:\"before\\\n@import after\"}",
+    "reject": false
+  },
+  {
+    "name": "bad-string-newline",
+    "css": "\"bad string\n@import \"https://example.invalid/a.css\";",
+    "reject": true
+  },
+  {
+    "name": "unquoted-data-url",
+    "css": ".x{background:url(data:text/plain,@import-not-an-at-rule)}",
+    "reject": false
+  },
+  {
+    "name": "quoted-data-url",
+    "css": ".x{background:url(\"data:text/plain,@import\")}",
+    "reject": false
+  },
+  {
+    "name": "escaped-close-in-url",
+    "css": ".x{background:url(data:text/plain,x\\)@import)}",
+    "reject": false
+  },
+  {
+    "name": "escaped-url-name",
+    "css": ".x{background:u\\72l(data:text/plain,@import)}",
+    "reject": false
+  },
+  {
+    "name": "name-suffix-alpha",
+    "css": "@imported \"x\";",
+    "reject": false
+  },
+  {
+    "name": "name-suffix-hyphen",
+    "css": "@import-foo \"x\";",
+    "reject": false
+  },
+  {
+    "name": "name-suffix-underscore",
+    "css": "@import_foo \"x\";",
+    "reject": false
+  },
+  {
+    "name": "name-suffix-digit",
+    "css": "@import1 \"x\";",
+    "reject": false
+  },
+  {
+    "name": "name-suffix-nonascii",
+    "css": "@importé \"x\";",
+    "reject": false
+  },
+  {
+    "name": "name-suffix-escape",
+    "css": "@import\\61nt \"x\";",
+    "reject": false
+  },
+  {
+    "name": "comment-splits-name",
+    "css": "@im/**/port \"x\";",
+    "reject": false
+  },
+  {
+    "name": "whitespace-after-at",
+    "css": "@ import \"x\";",
+    "reject": false
+  },
+  {
+    "name": "escaped-at",
+    "css": "\\@import \"x\";",
+    "reject": false
+  },
+  {
+    "name": "hex-escaped-at",
+    "css": "\\40 import \"x\";",
+    "reject": false
+  },
+  {
+    "name": "escaped-newline-in-name",
+    "css": "@im\\\nport \"x\";",
+    "reject": false
+  },
+  {
+    "name": "custom-property-at-token",
+    "css": ".x{--label:@import}",
+    "reject": false
+  },
+  {
+    "name": "attribute-string",
+    "css": "[data-name=\"@import\"]{color:inherit}",
+    "reject": false
+  },
+  {
+    "name": "nested-invalid-import",
+    "css": "@media screen{@import \"https://example.invalid/a.css\";}",
+    "reject": false
+  },
+  {
+    "name": "clean-css",
+    "css": ".x{color:inherit;margin:0}",
+    "reject": false
+  },
+  {
+    "name": "bad-url-double-quote-recovery",
+    "css": "@layer url(x\"); @import \"data:text/css,.x%7Bcolor:red%7D\";",
+    "reject": true
+  },
+  {
+    "name": "bad-url-single-quote-recovery",
+    "css": "@layer url(x'a); @import \"data:text/css,.x%7Bcolor:red%7D\";",
+    "reject": true
+  },
+  {
+    "name": "bad-url-following-url-import",
+    "css": "@layer url(x\"a); @import url(data:text/css,.x%7Bcolor:red%7D);",
+    "reject": true
+  },
+  {
+    "name": "quoted-url-with-close-character",
+    "css": ".x{background:url(\"data:text/plain,)@import\")}",
+    "reject": false
+  }
+]

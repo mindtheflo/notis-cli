@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 import { usageError } from './errors.js';
 import { maskSerializedJsonData, maskSerializedJsonDataOrNull } from './app-data-literals.js';
+import { CSS_ENCODING_MESSAGE, CSS_IMPORT_MESSAGE, decodeArtifactCss, hasArtifactCssImport } from './artifact-css-imports.js';
 
 const moduleDir = dirname(fileURLToPath(import.meta.url));
 
@@ -157,13 +158,20 @@ export function collectArtifactBoundaryViolations(files) {
       return [];
     }
 
-    const content = Buffer.isBuffer(rawContent)
-      ? rawContent.toString('utf-8')
-      : typeof rawContent === 'string'
-        ? rawContent
-        : String(rawContent ?? '');
+    const isCss = ['.css', '.scss', '.sass', '.pcss'].includes(extension);
+    let content;
+    try {
+      content = isCss ? decodeArtifactCss(rawContent)
+        : Buffer.isBuffer(rawContent) ? rawContent.toString('utf-8') : String(rawContent ?? '');
+    } catch {
+      return [`${relPath}: ${CSS_ENCODING_MESSAGE}`];
+    }
 
-    return validateTextFile(relPath, content);
+    const errors = validateTextFile(relPath, content);
+    if (isCss && hasArtifactCssImport(content)) {
+      errors.push(`${relPath}: ${CSS_IMPORT_MESSAGE}`);
+    }
+    return errors;
   });
 }
 

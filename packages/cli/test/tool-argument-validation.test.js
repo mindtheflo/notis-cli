@@ -56,3 +56,47 @@ test('every editable tool schema compiles with supported native annotations', ()
   }
   assert.ok(checked > 0, 'No editable tool schemas were checked');
 });
+
+// Captured public GitHub PR tool schema: optional head_repo uses repo.nwo.
+const githubPullRequest = JSON.parse(readFileSync(new URL('./fixtures/github-create-pull-request-schema.json', import.meta.url)));
+const githubPullRequestArgs = { owner: 'octocat', repo: 'Hello-World', head: 'fix', base: 'beta', title: 'Fixture only', draft: true };
+
+test('GitHub PR dry run validates its current schema when head_repo is omitted or supplied', () => {
+  for (const headRepo of [undefined, 'octocat/Hello-World', 'Owner.Name/repo_name-1.2', 'a/b', '..owner/repo..']) {
+    const args = { ...githubPullRequestArgs, ...(headRepo === undefined ? {} : { head_repo: headRepo }) };
+    const snapshot = structuredClone(args);
+    assert.deepEqual(validateArguments(githubPullRequest, args), [], String(headRepo));
+    assert.deepEqual(args, snapshot);
+  }
+});
+
+test('GitHub PR dry run refuses malformed repository locators and wrong value types', () => {
+  for (const headRepo of ['', 'owner', '/repo', 'owner/', 'owner/repo/extra', './repo', '../repo', 'owner/.', 'owner/..',
+    'owner/repo ', ' owner/repo', 'owner/repo\n', 'owner/repo\r', 'owner/repo\t', 'owner/repo\0',
+    'owner\\repo', 'https://github.com/owner/repo', 'owner/répo', 'owner/repo?ref=main', null, 123, [], {}]) {
+    const args = { ...githubPullRequestArgs, head_repo: headRepo };
+    const snapshot = structuredClone(args);
+    const errors = validateArguments(githubPullRequest, args);
+    assert.ok(errors.some((error) => error.includes('/head_repo')), JSON.stringify({ headRepo, errors }));
+    assert.ok(!errors.some((error) => error.includes('Tool schema could not be validated')));
+    assert.deepEqual(args, snapshot);
+  }
+});
+
+test('supporting repo.nwo preserves other PR schema constraints without coercing arguments', () => {
+  for (const change of [{ draft: 'true' }, { issue: '42' }, { owner: 1 }]) {
+    const args = { ...githubPullRequestArgs, ...change };
+    const snapshot = structuredClone(args);
+    assert.ok(validateArguments(githubPullRequest, args).length, JSON.stringify(change));
+    assert.deepEqual(args, snapshot);
+  }
+  const { base, ...missingBase } = githubPullRequestArgs;
+  assert.ok(validateArguments(githubPullRequest, missingBase).some((error) => error.includes('base')));
+});
+
+test('unsupported optional schema constraints still fail compilation even when omitted', () => {
+  for (const constraint of [{ $ref: '#/$defs/absent' }, { type: 'string', format: 'unregistered-format' }, { type: 'string', inventedKeyword: true }]) {
+    assert.deepEqual(validateArguments({ type: 'object', properties: { value: constraint } }, {}),
+      ['Tool schema could not be validated; inspect the current schema.']);
+  }
+});

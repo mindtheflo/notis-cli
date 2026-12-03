@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { buildSpaceArtifact, prepareSpaceRelease } from '../src/runtime/space-platform.js';
+import { saveSelectedBuild } from '../src/runtime/app-platform.js';
 
 const cliRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const repo = resolve(cliRoot, '../..');
@@ -19,7 +20,7 @@ const fs = require('node:fs');
 ${expectedArgs ? `require('node:assert/strict').deepEqual(process.argv.slice(2), ${JSON.stringify(expectedArgs)});\n` : ''}console.log(${JSON.stringify(BUNDLER_OUTPUT)});
 fs.mkdirSync('.notis/output/bundle', { recursive: true });
 fs.writeFileSync('.notis/output/bundle/app.js', ${JSON.stringify(js)});
-fs.writeFileSync('.notis/output/bundle/app.css', ${JSON.stringify(css)});
+fs.writeFileSync('.notis/output/bundle/app.css', ${Buffer.isBuffer(css) ? `Buffer.from(${JSON.stringify(css.toString('base64'))}, 'base64')` : JSON.stringify(css)});
 `;
 }
 
@@ -140,3 +141,58 @@ test('a Space build rejects bundle JS that reaches for the portal runtime global
     await assert.rejects(prepareSpaceRelease(root, 'board'), /missing or stale/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('a Space build refuses residual CSS imports before saving a selected receipt', async () => {
+  const root = fixture({ css: '@import "https://example.invalid/private.css";' });
+  try {
+    await assert.rejects(buildSpaceArtifact(root, 'board', { stdio: 'pipe', refreshSdk: false }), /CSS imports/);
+    await assert.rejects(prepareSpaceRelease(root, 'board'), /missing or stale/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('saved pre-fix CSS imports are refused when preparing verify or deploy bytes', async () => {
+  const root = fixture();
+  try {
+    await buildSpaceArtifact(root, 'board', { stdio: 'pipe', refreshSdk: false });
+    const original = await prepareSpaceRelease(root, 'board');
+    try {
+      // Model an otherwise valid immutable receipt produced by an older CLI.
+      saveSelectedBuild(root, 'board', { ...original, files: { ...original.files,
+        'bundle/app.css': Buffer.from('@\\69mport "https://example.invalid/private.css";').toString('base64') } });
+    } finally { original.close(); }
+    await assert.rejects(prepareSpaceRelease(root, 'board'), /CSS imports/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('source Tailwind and local imports stay unchanged when their build output is bundled', async () => {
+  const sourceCss = '@import "tailwindcss";\n@import "./local.css";\n';
+  const root = fixture({ sourceCss, css: '.x{color:inherit}' });
+  try {
+    writeFileSync(join(root, 'spaces/board/local.css'), '.local{color:inherit}');
+    await buildSpaceArtifact(root, 'board', { stdio: 'pipe', refreshSdk: false });
+    assert.equal(readFileSync(join(root, 'spaces/board/view.css'), 'utf8'), sourceCss);
+    assert.equal(await builtFile(root, 'bundle/app.css'), '.x{color:inherit}');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+const rawCssCases = JSON.parse(readFileSync(new URL('./fixtures/artifact-css-encoding.json', import.meta.url), 'utf8'));
+for (const entry of rawCssCases) {
+  test(`a Space build validates raw CSS bytes before normalization: ${entry.name}`, async () => {
+    const bytes = Buffer.from(entry.base64, 'base64');
+    const root = fixture({ css: bytes });
+    try {
+      if (entry.encoding_error || entry.import_error) {
+        await assert.rejects(buildSpaceArtifact(root, 'board', { stdio: 'pipe', refreshSdk: false }),
+          entry.encoding_error ? /UTF-8 encoding/ : /CSS imports/);
+        await assert.rejects(prepareSpaceRelease(root, 'board'), /missing or stale/);
+      } else {
+        await buildSpaceArtifact(root, 'board', { stdio: 'pipe', refreshSdk: false });
+        const release = await prepareSpaceRelease(root, 'board');
+        try {
+          assert.deepEqual(Buffer.from(release.files['bundle/app.css'], 'base64'), bytes,
+            'safe bytes, including a UTF-8 BOM overriding a legacy declaration, survive unchanged');
+        } finally { release.close(); }
+      }
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+}

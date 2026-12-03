@@ -1,0 +1,146 @@
+[
+  {
+    "name": "utf16le-import",
+    "base64": "//5AAGkAbQBwAG8AcgB0ACAAIgBkAGEAdABhADoAdABlAHgAdAAvAGMAcwBzACwALgB4ACUANwBCAGMAbwBsAG8AcgA6AHIAZQBkACUANwBEACIAOwA=",
+    "encoding_error": true,
+    "import_error": false
+  },
+  {
+    "name": "utf16le-inert",
+    "base64": "//4uAHgAewBjAG8AbABvAHIAOgBpAG4AaABlAHIAaQB0AH0A",
+    "encoding_error": true,
+    "import_error": false
+  },
+  {
+    "name": "utf16be-import",
+    "base64": "/v8AQABpAG0AcABvAHIAdAAgACIAZABhAHQAYQA6AHQAZQB4AHQALwBjAHMAcwAsAC4AeAAlADcAQgBjAG8AbABvAHIAOgByAGUAZAAlADcARAAiADs=",
+    "encoding_error": true,
+    "import_error": false
+  },
+  {
+    "name": "utf16be-inert",
+    "base64": "/v8ALgB4AHsAYwBvAGwAbwByADoAaQBuAGgAZQByAGkAdAB9",
+    "encoding_error": true,
+    "import_error": false
+  },
+  {
+    "name": "invalid-utf8",
+    "base64": "/y54e2NvbG9yOmluaGVyaXR9",
+    "encoding_error": true,
+    "import_error": false
+  },
+  {
+    "name": "utf8-bom-inert",
+    "base64": "77u/Lnh7LS1sYWJlbDoiw6kifQ==",
+    "encoding_error": false,
+    "import_error": false
+  },
+  {
+    "name": "utf8-bom-import",
+    "base64": "77u/QGltcG9ydCAiZGF0YTp0ZXh0L2NzcywueCU3QmNvbG9yOnJlZCU3RCI7",
+    "encoding_error": false,
+    "import_error": true
+  },
+  {
+    "name": "UTF-8-inert",
+    "base64": "QGNoYXJzZXQgIlVURi04IjsgLnh7Y29sb3I6aW5oZXJpdH0=",
+    "encoding_error": false,
+    "import_error": false
+  },
+  {
+    "name": "UTF-8-import",
+    "base64": "QGNoYXJzZXQgIlVURi04IjsgQGltcG9ydCAiZGF0YTp0ZXh0L2NzcywueCU3QmNvbG9yOnJlZCU3RCI7",
+    "encoding_error": false,
+    "import_error": true
+  },
+  {
+    "name": "utf8-inert",
+    "base64": "QGNoYXJzZXQgInV0ZjgiOyAueHtjb2xvcjppbmhlcml0fQ==",
+    "encoding_error": false,
+    "import_error": false
+  },
+  {
+    "name": "utf8-import",
+    "base64": "QGNoYXJzZXQgInV0ZjgiOyBAaW1wb3J0ICJkYXRhOnRleHQvY3NzLC54JTdCY29sb3I6cmVkJTdEIjs=",
+    "encoding_error": false,
+    "import_error": true
+  },
+  {
+    "name": "unicode-1-1-utf-8-inert",
+    "base64": "QGNoYXJzZXQgInVuaWNvZGUtMS0xLXV0Zi04IjsgLnh7Y29sb3I6aW5oZXJpdH0=",
+    "encoding_error": false,
+    "import_error": false
+  },
+  {
+    "name": "unicode-1-1-utf-8-import",
+    "base64": "QGNoYXJzZXQgInVuaWNvZGUtMS0xLXV0Zi04IjsgQGltcG9ydCAiZGF0YTp0ZXh0L2NzcywueCU3QmNvbG9yOnJlZCU3RCI7",
+    "encoding_error": false,
+    "import_error": true
+  },
+  {
+    "name": "unicode11utf8-inert",
+    "base64": "QGNoYXJzZXQgInVuaWNvZGUxMXV0ZjgiOyAueHtjb2xvcjppbmhlcml0fQ==",
+    "encoding_error": false,
+    "import_error": false
+  },
+  {
+    "name": "unicode11utf8-import",
+    "base64": "QGNoYXJzZXQgInVuaWNvZGUxMXV0ZjgiOyBAaW1wb3J0ICJkYXRhOnRleHQvY3NzLC54JTdCY29sb3I6cmVkJTdEIjs=",
+    "encoding_error": false,
+    "import_error": true
+  },
+  {
+    "name": "unicode20utf8-inert",
+    "base64": "QGNoYXJzZXQgInVuaWNvZGUyMHV0ZjgiOyAueHtjb2xvcjppbmhlcml0fQ==",
+    "encoding_error": false,
+    "import_error": false
+  },
+  {
+    "name": "unicode20utf8-import",
+    "base64": "QGNoYXJzZXQgInVuaWNvZGUyMHV0ZjgiOyBAaW1wb3J0ICJkYXRhOnRleHQvY3NzLC54JTdCY29sb3I6cmVkJTdEIjs=",
+    "encoding_error": false,
+    "import_error": true
+  },
+  {
+    "name": "x-unicode20utf8-inert",
+    "base64": "QGNoYXJzZXQgIngtdW5pY29kZTIwdXRmOCI7IC54e2NvbG9yOmluaGVyaXR9",
+    "encoding_error": false,
+    "import_error": false
+  },
+  {
+    "name": "x-unicode20utf8-import",
+    "base64": "QGNoYXJzZXQgIngtdW5pY29kZTIwdXRmOCI7IEBpbXBvcnQgImRhdGE6dGV4dC9jc3MsLnglN0Jjb2xvcjpyZWQlN0QiOw==",
+    "encoding_error": false,
+    "import_error": true
+  },
+  {
+    "name": "iso2022jp-leading-shift",
+    "base64": "QGNoYXJzZXQgIklTTy0yMDIyLUpQIjsbKEJAaW1wb3J0ICJkYXRhOnRleHQvY3NzLC54JTdCY29sb3I6cmVkJTdEIjs=",
+    "encoding_error": true,
+    "import_error": false
+  },
+  {
+    "name": "iso2022jp-keyword-shift",
+    "base64": "QGNoYXJzZXQgIklTTy0yMDIyLUpQIjtAGyhCaW1wb3J0ICJkYXRhOnRleHQvY3NzLC54JTdCY29sb3I6cmVkJTdEIjs=",
+    "encoding_error": true,
+    "import_error": false
+  },
+  {
+    "name": "legacy-declaration-inert",
+    "base64": "QGNoYXJzZXQgIndpbmRvd3MtMTI1MiI7IC54e2NvbG9yOmluaGVyaXR9",
+    "encoding_error": true,
+    "import_error": false
+  },
+  {
+    "name": "utf8-bom-overrides-legacy",
+    "base64": "77u/QGNoYXJzZXQgIklTTy0yMDIyLUpQIjsgLnh7Y29sb3I6aW5oZXJpdH0=",
+    "encoding_error": false,
+    "import_error": false
+  },
+  {
+    "name": "inert-charset-text",
+    "base64": "Lnh7LS1sYWJlbDonQGNoYXJzZXQgIklTTy0yMDIyLUpQIjsnfQ==",
+    "encoding_error": false,
+    "import_error": false
+  }
+]

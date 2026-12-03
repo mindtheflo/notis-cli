@@ -169,6 +169,16 @@ const toolArgumentsAjv = new Ajv({
   coerceTypes: false, useDefaults: false, removeAdditional: false,
 });
 addFormats(toolArgumentsAjv);
+// Composio's GitHub schemas use this owner/repository locator format.
+// Only its lexical shape is checked here; GitHub owns repository existence.
+toolArgumentsAjv.addFormat('repo.nwo', {
+  type: 'string',
+  validate(value) {
+    const parts = value.split('/');
+    return parts.length === 2 && parts.every((part) => part.length > 0
+      && part !== '.' && part !== '..' && !/[^A-Za-z0-9_.-]/.test(part));
+  },
+});
 // Native tool schemas mark uploadable fields with this annotation.
 toolArgumentsAjv.addKeyword({ keyword: 'file_uploadable', schemaType: 'boolean', valid: true });
 

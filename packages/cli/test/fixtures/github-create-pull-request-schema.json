@@ -1,0 +1,89 @@
+{
+  "type": "object",
+  "required": [
+    "owner",
+    "repo",
+    "head",
+    "base"
+  ],
+  "properties": {
+    "base": {
+      "type": "string",
+      "examples": [
+        "main",
+        "develop"
+      ],
+      "description": "The name of the branch you want the changes pulled into. This must be an existing branch on the current (target) repository. You cannot submit a pull request to one repository that requests a merge to a base branch of another repository. "
+    },
+    "body": {
+      "type": "string",
+      "examples": [
+        "This PR introduces a new feature that does X, Y, and Z.",
+        "Fixes #42 by addressing the off-by-one error."
+      ],
+      "description": "The detailed description or contents of the pull request."
+    },
+    "head": {
+      "type": "string",
+      "examples": [
+        "feature-branch",
+        "octocat:my-feature-branch"
+      ],
+      "description": "The name of the branch where your changes are implemented. IMPORTANT: This branch must already exist in the repository (or fork) before calling this action. You must first create the branch and push commits to it (using git or the 'Create a reference' action), then create the PR. For cross-repository pull requests, namespace `head` with the source owner and branch, like `username:branch`."
+    },
+    "repo": {
+      "type": "string",
+      "examples": [
+        "Spoon-Knife"
+      ],
+      "description": "The name of the repository, without the `.git` extension. This name is not case-sensitive."
+    },
+    "draft": {
+      "type": "boolean",
+      "examples": [
+        true,
+        false
+      ],
+      "description": "Indicates whether the pull request should be created as a draft. Draft pull requests cannot be merged until marked as ready for review."
+    },
+    "issue": {
+      "type": "integer",
+      "examples": [
+        "123",
+        "456"
+      ],
+      "description": "The number of an existing issue in the repository to convert into a pull request. If provided, the issue's title and body may be used for the pull request. Required if `title` is not specified."
+    },
+    "owner": {
+      "type": "string",
+      "examples": [
+        "octocat"
+      ],
+      "description": "The account owner of the repository. This name is not case-sensitive."
+    },
+    "title": {
+      "type": "string",
+      "examples": [
+        "Amazing new feature",
+        "Fix for critical bug #123"
+      ],
+      "description": "The title of the new pull request. Required unless `issue` is specified."
+    },
+    "head_repo": {
+      "type": "string",
+      "format": "repo.nwo",
+      "examples": [
+        "octocat/my-forked-repo"
+      ],
+      "description": "The name of the repository (e.g., 'octocat/Hello-World') where the changes in the pull request were made. This field is required for cross-repository pull requests if both the source and target repositories are owned by the same organization but are different repositories."
+    },
+    "maintainer_can_modify": {
+      "type": "boolean",
+      "examples": [
+        true,
+        false
+      ],
+      "description": "Indicates whether maintainers of the upstream repository can modify the pull request. This is primarily relevant for pull requests originating from forks."
+    }
+  }
+}
