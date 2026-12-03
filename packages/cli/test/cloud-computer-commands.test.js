@@ -295,6 +295,22 @@ test('computer restart --yes previews under the caller key and confirms under th
   assert.deepEqual(calls.slice(2).map(sent), calls.slice(0, 2).map(sent));
 });
 
+test('computer restart --yes never carries the user yes, and a restart refused over other work applies nothing', async t => {
+  // --yes may be an agent's: the server refuses it over an answering machine or other conversations' work (CC-501).
+  const refused = { status: 'refused', code: 'machine_busy', changed: false, requires_user_confirmation: true,
+    working: { agents: 26, commands: 0 },
+    message: 'Not restarted: working on your Cloud Computer right now: 26 agents of other conversations.' };
+  const calls = mockTools(t, [RESTART_PREVIEW, refused]);
+  const ctx = context(computerCommandSpecs, 'computer restart', { options: { yes: true } });
+  const result = await ctx.spec.handler(ctx);
+  assert.deepEqual(calls[1].body.arguments, RESTART_PREVIEW.confirm_arguments);
+  assert.equal(calls[1].body.arguments.user_confirmed, undefined);
+  assert.equal(result.meta.applied, false);
+  assert.equal(result.meta.confirmation, 'refused');
+  assert.match(result.humanSummary, /26 agents of other conversations/);
+  assert.deepEqual(result.hints.map(hint => hint.command), ['notis computer restart']);
+});
+
 test('a refused restart or recover is an error with its code, and nothing is applied', async t => {
   const calls = mockTools(t, [{ status: 'error', code: 'nothing_to_recover',
     message: 'Your Cloud Computer is answering, so there is nothing to bring back.' }]);

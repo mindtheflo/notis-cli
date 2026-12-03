@@ -200,6 +200,8 @@ function statusText(computer) {
   return `Your Cloud Computer is not responding.${reason}${saved} Restart it with: notis computer restart`;
 }
 
+const USER_CONFIRMED_ACTIONS = new Set(['restart', 'stop']);
+
 async function machineAction(ctx, action) {
   const command = `computer ${action}`;
   // As in notis tools exec: a key the caller chose takes the preview, and the confirming call
@@ -232,8 +234,20 @@ async function machineAction(ctx, action) {
       renderHuman: () => (interactive && !yes ? reason : `${previewText}\n\n${reason}`),
     });
   }
-  const applied = await callComputer(ctx, MANAGE_TOOL, decision.arguments,
+  // A person who answered yes at the prompt is the user's own yes (CC-501); --yes may be an agent's, so the server
+  // still refuses it over an answering machine or other conversations' work.
+  const userConfirmed = interactive && !yes && USER_CONFIRMED_ACTIONS.has(action);
+  const applied = await callComputer(ctx, MANAGE_TOOL,
+    userConfirmed ? { ...decision.arguments, user_confirmed: true } : decision.arguments,
     callerKey ? `${callerKey}.confirm` : randomUUID());
+  if (applied.payload?.status === 'refused') {
+    return ctx.output.emitSuccess({
+      command, data: applied.payload, requestId: applied.result.requestId,
+      humanSummary: applied.payload.message || 'Nothing changed.',
+      hints: [{ command: `notis computer ${action}`, reason: 'Run it in a terminal and answer yes to go ahead anyway' }],
+      meta: { mutating: false, confirmation: 'refused', applied: false },
+    });
+  }
   return ctx.output.emitSuccess({
     command, data: applied.payload, requestId: applied.result.requestId,
     humanSummary: applied.payload.message || 'Done.', meta: { mutating: true, confirmation: 'confirmed', applied: true },
