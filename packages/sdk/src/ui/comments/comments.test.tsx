@@ -23,7 +23,8 @@ import {
 import { clearCommentDrafts } from './commentDrafts';
 import { listHostComposers, registerHostComposerHost, setWaitingCommentCount, setWaitingCommentThreads } from './hostPanel';
 import {
-  REVIEW_RUN_TRAVEL_MS, cardThatTookThePlace, reviewRunCommands, reviewRunHost, reviewRunPane, resetReviewRunAnswered, setReviewRunHost,
+  REVIEW_RUN_TRAVEL_MS, cardThatTookThePlace, markReviewRunRevisit, registerReviewRunBack, reviewRunCommands, reviewRunHost, reviewRunPane,
+  resetReviewRunAnswered, resetReviewRunRevisits, setReviewRunHost,
   subscribeReviewRunEvents, type ReviewRunEvent,
 } from './reviewRun';
 import { clearCommentRoutingCache } from './useCommentRouting';
@@ -4450,6 +4451,37 @@ test('Review run, setting on: an answer and a sent reply move to the next card, 
     assert.deepEqual(events.at(-2), { type: 'end', advance: true }, 'the host takes over: the next page, or the end');
     assert.equal(controller!.threadKey, null);
     assert.equal(runRoot().querySelector('.nui-comment-empty'), null, 'the host says how the run ends, the pane adds no empty state');
+  });
+});
+
+test('Review run: Previous goes back to a card whatever happened to it: answered and gone, it is listed and selected again (SPC-2073)', async () => {
+  const calls: Call[] = [];
+  await withRun({ waiting: ['c1', 'c3'], advance: true, calls }, async () => {
+    assert.equal(controller!.threadKey, 'c3');
+    await key(doc.body, '1');
+    assert.deepEqual(runCards(), ['c1'], 'the answered card left the list');
+    // The host's way back answers first: it lists the answered card again and selects it.
+    const asked: string[] = [];
+    const off = registerReviewRunBack(() => {
+      asked.push('back');
+      markReviewRunRevisit('c3');
+      return reviewRunCommands()!.select('c3');
+    });
+    try {
+      await key(doc.body, 'k');
+      await settle();
+      assert.deepEqual(asked, ['back'], 'K asks the host first');
+      assert.deepEqual(runCards(), ['c3', 'c1'], 'the answered card is listed again');
+      assert.equal(controller!.threadKey, 'c3', 'and selected');
+      assert.equal(controller!.waitingFilter, true, 'the run goes on: "Waiting for you" stays on');
+      assert.deepEqual(reviewRunPane()!.waitingKeys, ['c1'], 'it no longer counts as waiting');
+      await key(doc.body, 'j');
+      assert.equal(controller!.threadKey, 'c1', 'Next goes on from there');
+    } finally {
+      off();
+      resetReviewRunRevisits();
+    }
+    assert.equal(reviewRunCommands()!.select('nowhere'), false, 'a card the page does not hold');
   });
 });
 

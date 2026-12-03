@@ -27,7 +27,8 @@ export {
 // The review run, shared between the pane and its host: what the host tells the pane, what the pane shows and reports.
 export {
   REVIEW_RUN_TRAVEL_MS, cardComesIntoPlace, cardThatTookThePlace, emitReviewRunEvent, markReviewRunAnswered, publishReviewRunPane, reviewRunAnswered, reviewRunCommands,
-  reviewRunHost, reviewRunPane, resetReviewRunAnswered, setReviewRunHost, subscribeReviewRunAnswered, subscribeReviewRunEvents,
+  markReviewRunRevisit, registerReviewRunBack, reviewRunHost, reviewRunPane, reviewRunRevisited, resetReviewRunAnswered, resetReviewRunRevisits, setReviewRunHost,
+  subscribeReviewRunAnswered, subscribeReviewRunEvents,
   subscribeReviewRunHost, subscribeReviewRunPane, unmarkReviewRunAnswered,
   type ReviewRunEvent, type ReviewRunHost, type ReviewRunPaneState, type ReviewRunSheet,
 } from './reviewRun';

@@ -141,8 +141,12 @@ export function subscribeReviewRunEvents(listener: (event: ReviewRunEvent) => vo
 // ---------- What the host asks of the pane ----------
 
 export interface ReviewRunCommands {
-  /** Selects the next (1) or previous (-1) card. False at the list's end. */
+  /** Selects the next (1) or previous (-1) card. False at the list's end. Previous asks the host's way back first
+   * (`registerReviewRunBack`). */
   step(delta: 1 | -1): boolean;
+  /** Selects this card, as Previous does: a card the run shows again (`markReviewRunRevisit`) is listed a frame later.
+   * False when the page has no such thread. */
+  select(key: string): boolean;
   /** Selects the list's last card. */
   last(): boolean;
   /** Turns "Waiting for you" on or off. */
@@ -155,6 +159,17 @@ export function registerReviewRunCommands(next: ReviewRunCommands): () => void {
   return () => { if (commands === next) commands = null; };
 }
 export function reviewRunCommands(): ReviewRunCommands | null { return commands; }
+
+/**
+ * The host's way back (SPC-2073): the comment the run showed before this one, on this page or another, whatever happened
+ * to it since. Previous (the bar, K) asks it first; it answers false when it has none, and the list's previous card is
+ * selected as before.
+ */
+let back: (() => boolean) | null = null;
+export function registerReviewRunBack(next: () => boolean): () => void {
+  back = next;
+  return () => { if (back === next) back = null; };
+}
 
 // ---------- Answered here, before the server counts again ----------
 
@@ -184,6 +199,26 @@ export function unmarkReviewRunAnswered(key: string): void {
 export function resetReviewRunAnswered(): void {
   if (!answered.size) return;
   answered.clear();
+  emitAnswered();
+}
+
+/**
+ * The cards Previous went back to (SPC-2073): listed under "Waiting for you" whatever happened to them (answered, Done),
+ * until the run ends or starts over (`resetReviewRunRevisits`).
+ */
+const revisits = new Set<string>();
+export function markReviewRunRevisit(key: string): void {
+  if (revisits.has(key)) return;
+  revisits.add(key);
+  emitAnswered();
+}
+export function reviewRunRevisited(key: string): boolean {
+  return revisits.has(key);
+}
+/** The run ended or started over: no card is shown again any more. */
+export function resetReviewRunRevisits(): void {
+  if (!revisits.size) return;
+  revisits.clear();
   emitAnswered();
 }
 /** Whether the thread was answered here a moment ago: it no longer waits, whatever the host's list says. */
@@ -293,6 +328,8 @@ export function useNextCardComesIntoPlace(rootRef: RefObject<HTMLElement | null>
 
 /** How long after a run starts a list that fills in may still change which card is first. */
 export const START_SETTLE_MS = 6000;
+/** How long a run's start waits for the comment it asked for to be listed (a page changing in place, SPC-2072). */
+export const START_KEY_WAIT_MS = 1500;
 
 export interface ReviewRunPaneOptions {
   controller: CommentController;
@@ -386,6 +423,12 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
   const startPick = useRef<{ key: string | null; at: number; scope: string | null } | null>(null);
   const waitingIds = useWaitingCommentThreads();
   const waitingOn = controller.waitingFilter;
+  // When the run last asked for a card here, and a render once the wait for that card is over.
+  const tokenAt = useRef({ token: run.startToken, at: Date.now() });
+  if (tokenAt.current.token !== run.startToken) tokenAt.current = { token: run.startToken, at: Date.now() };
+  const [late, setLate] = useState(0);
+  const lateTimer = useRef<{ id: number; view: Window } | null>(null);
+  useEffect(() => () => { lateTimer.current?.view.clearTimeout(lateTimer.current.id); }, []);
 
   const cardKeys = () => [...(rootRef.current?.querySelectorAll<HTMLElement>('[data-thread]') ?? [])]
     .map(card => card.dataset.thread ?? '').filter(Boolean);
@@ -415,6 +458,7 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
   };
 
   const step = (delta: 1 | -1): boolean => {
+    if (delta < 0 && back?.()) return true;
     const keys = cardKeys();
     const current = live.current.controller.threadKey;
     const index = current ? keys.indexOf(current) : -1;
@@ -504,13 +548,24 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
     if (!mainPane(rootRef.current)) return undefined;
     return registerReviewRunCommands({
       step,
+      select: (key) => {
+        if (!threadOf(key)) return false;
+        // A card shown again is listed once the pane draws the list again.
+        const view = rootRef.current?.ownerDocument.defaultView;
+        const attempt = (tries: number) => {
+          if (cardOf(key) || tries <= 0 || !view) { select(key, 'previous', 'step'); return; }
+          nextFrame(view, () => attempt(tries - 1));
+        };
+        attempt(8);
+        return true;
+      },
       last: () => {
         const keys = cardKeys();
         const key = keys[keys.length - 1];
         return key ? select(key, 'previous', 'step') : false;
       },
       setWaiting: next => {
-        if (!next) resetReviewRunAnswered();
+        if (!next) { resetReviewRunAnswered(); resetReviewRunRevisits(); }
         live.current.controller.setWaitingFilter(next);
       },
     });
@@ -543,6 +598,19 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
       const keys = cardKeys();
       // Nothing listed while the host has not said what waits: the list is not known yet, so this is not the end.
       if (!keys.length && waitingIds === null) return;
+      // The comment the run opened this page for is not listed yet while it still waits: a page that changed in place
+      // (SPC-2072) still lists the page before for a moment. It is waited for briefly; one that comes later still is
+      // taken by the start's pick below, while the person has not moved.
+      const asked = run.startKey ? threadOf(run.startKey) : undefined;
+      const waited = Date.now() - tokenAt.current.at;
+      if (run.startKey && !keys.includes(run.startKey) && (!asked || live.current.controller.waits(asked))
+        && waited < START_KEY_WAIT_MS) {
+        if (view && !lateTimer.current) {
+          const id = view.setTimeout(() => { lateTimer.current = null; setLate(value => value + 1); }, START_KEY_WAIT_MS - waited);
+          lateTimer.current = { id, view };
+        }
+        return;
+      }
       consumed.current = run.startToken;
       const key = run.startKey && keys.includes(run.startKey) ? run.startKey : keys[0];
       startPick.current = { key: key ?? null, at: Date.now(), scope: live.current.controller.pageFilter };
@@ -552,7 +620,7 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
     if (!view) { start(); return undefined; }
     return nextFrame(view, start);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [run.active, run.startToken, run.startKey, ready, waitingOn, waitingIds]);
+  }, [run.active, run.startToken, run.startKey, ready, waitingOn, waitingIds, threads, late]);
 
   // The list filled in after the start and the person has not moved: the start's pick is taken again.
   useEffect(() => {

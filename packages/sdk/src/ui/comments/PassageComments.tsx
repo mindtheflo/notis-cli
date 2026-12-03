@@ -23,7 +23,7 @@ import { ESCAPE_PRIORITY } from '../engine/core';
 import { useEscapeLayer } from '../engine/hooks';
 import { cx } from '../util';
 import { CommentThreadCard, NewCommentBox, NewCommentFrame, commentWaitingChoices } from './CommentPane';
-import { reviewRunKept, useNextCardComesIntoPlace, useReviewRunPane } from './reviewRun';
+import { reviewRunKept, reviewRunRevisited, useNextCardComesIntoPlace, useReviewRunPane } from './reviewRun';
 import { commentDraftKey, useCommentDraftText } from './commentDrafts';
 import { useCommentFiles } from './commentFiles';
 import type { CommentOrder, CommentThread } from './commentModel';
@@ -586,7 +586,8 @@ function PassageCommentPaneBody({ comments, title, groups, onGroup, className, o
   const status = controller.statusFilter;
   const waiting = open.filter(controller.waits);
   // Under "Waiting for you" a card answered while nothing moves by itself stays listed, showing its answer.
-  const shown = controller.waitingFilter ? open.filter(thread => controller.waits(thread) || reviewRunKept(thread.root.recordKey))
+  const shown = controller.waitingFilter ? threads.filter(thread => (thread.root.status === 'Open' && (controller.waits(thread)
+    || reviewRunKept(thread.root.recordKey))) || reviewRunRevisited(thread.root.recordKey))
     : status === 'all' ? threads : status === 'done' ? resolved : open;
   const draftGroup = draft ? comments.field(draft.field)?.group ?? null : null;
   const draftHere = draft && (comments.group == null || draftGroup == null || draftGroup === comments.group) ? draft : null;

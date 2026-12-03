@@ -34,7 +34,7 @@ import { commentCopiedWords, commentWords, type CommentWordKey, type CommentWord
 import { inheritedCommentState, useCommentHandover } from './handover';
 import { COMMENT_FOCUS_PARAM, useCommentFocusParam } from './hostComments';
 import { useWaitingCommentThreads } from './hostPanel';
-import { reviewRunAnswered, reviewRunKept, useReviewRunAnswered } from './reviewRun';
+import { reviewRunAnswered, reviewRunKept, reviewRunRevisited, useReviewRunAnswered } from './reviewRun';
 import { useCommentRouting, type CommentRouting } from './useCommentRouting';
 
 /** Which threads the pane lists: the current anchor's, or every thread in the scope. */
@@ -915,9 +915,11 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
     if (on) setStatusFilterState('open');
   }, []);
   const waitingCount = useMemo(() => scoped.filter(waits).length, [scoped, waits]);
-  // Under "Waiting for you" a card answered while nothing moves by itself stays listed, showing its answer.
+  // Under "Waiting for you" a card answered while nothing moves by itself stays listed, showing its answer, and a card
+  // Previous went back to is listed whatever happened to it (SPC-2073).
   const visibleThreads = useMemo(() => waitingFilter
-    ? scoped.filter(thread => waits(thread) || (thread.root.status === 'Open' && reviewRunKept(thread.root.recordKey)))
+    ? scoped.filter(thread => waits(thread) || (thread.root.status === 'Open' && reviewRunKept(thread.root.recordKey))
+      || reviewRunRevisited(thread.root.recordKey))
     : statusFilter === 'all' ? scoped
       : scoped.filter(thread => thread.root.status === (statusFilter === 'done' ? 'Resolved' : 'Open')),
   [waitingFilter, waits, statusFilter, scoped]);
@@ -943,7 +945,9 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
     setStatusFilterState(current => current === 'all' ? current : thread.root.status === 'Resolved' ? 'done' : 'open');
     // A thread picked from the page that does not wait for the viewer shows: "Waiting for you" would hide it (a card
     // kept in view after its answer is still listed there).
-    if (!waitsRef.current(thread) && !reviewRunKept(thread.root.recordKey)) setWaitingFilterState(false);
+    if (!waitsRef.current(thread) && !reviewRunKept(thread.root.recordKey) && !reviewRunRevisited(thread.root.recordKey)) {
+      setWaitingFilterState(false);
+    }
     latest.current.onSelectThread?.(thread);
   }, []);
   const revealThread = useCallback((thread: CommentThread) => {
