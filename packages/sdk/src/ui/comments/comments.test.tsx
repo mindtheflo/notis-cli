@@ -3166,9 +3166,9 @@ test('CommentPane header on a phone: the toggle keeps only its icon, and a row t
   assert.doesNotMatch(bar, /overflow/, 'nothing is cut at the panel\'s edge');
   const phone = css.split('@media (max-width: 575px) {').slice(1).map(part => part.slice(0, part.indexOf('\n}\n')))
     .find(part => part.includes('waiting-toggle')) ?? '';
-  assert.match(phone, /\.nui-comment-bar-btn\[data-part="waiting-toggle"\]\[data-count\] \{ width: 36px; min-width: 36px; padding: 0; \}/);
-  assert.match(phone, /\.nui-comment-bar-btn\[data-part="waiting-toggle"\] \.nui-comment-count \{ display: none; \}/,
-    'the switch beside it shows the same number');
+  assert.match(phone, /\.nui-comment-bar-btn\[data-part="waiting-toggle"\] \{ width: 36px; min-width: 36px; padding: 0; \}/);
+  assert.match(phone, /\.nui-comment-bar-btn\[data-part="waiting-toggle"\] :is\(\.nui-comment-count, \.nui-comment-bar-label\) \{ display: none; \}/,
+    'the switch beside it shows the same number, and its words give way to the icon');
 });
 
 test('On a touch screen a card\'s Done and "..." take a finger: 36px by 44px around the 24px button, the card no taller', () => {

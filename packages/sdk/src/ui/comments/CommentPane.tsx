@@ -34,6 +34,7 @@ import React, {
 import type { KeySpec, Words } from '../../words';
 import { ActionToast } from '../actions/ActionToast';
 import { Badge, Button, EmptyState } from '../blocks';
+import { Markdown } from '../../components/Markdown';
 import { AttachmentGallery, ImageViewer } from '../gallery';
 import { ESCAPE_PRIORITY, type KeyboardEngineCore } from '../engine/core';
 import { useEngineCore, useEscapeLayer, useShortcutOwner } from '../engine/hooks';
@@ -48,6 +49,7 @@ import {
 } from './agentRuntime';
 import {
   COMMENT_CHECK_ANSWERS, agentDisplayName, clipCommentAnswer, commentAttachmentFor, commentBodyParts, commentRelativeTime, commentReplyRuns, formatCommentTime,
+  safeCommentUrl,
   commentAnchorsOf, isCommentZone, scrollCommentIntoView, type CommentAnchor, type CommentAttachment, type CommentRecord, type CommentThread,
 } from './commentModel';
 import { commentDraftKey, readHostDraftFiles, useCommentDraftText, writeHostDraftFiles } from './commentDrafts';
@@ -167,21 +169,31 @@ function pictureAskOf(comment: CommentRecord): boolean {
   return choices.some(option => commentAttachmentFor(option, comment.attachments));
 }
 
+/** A link in a comment's text: it opens in a new tab, and a bare address is named by its host and path. */
+function CommentLink({ href, children, node: _node, ...rest }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { node?: unknown }) {
+  const safe = typeof href === 'string' ? safeCommentUrl(href) : null;
+  if (!safe) return <>{children}</>;
+  const text = typeof children === 'string' ? children : Array.isArray(children) && children.length === 1 && typeof children[0] === 'string' ? children[0] : null;
+  const bare = text !== null && (text === href || text === safe);
+  const part = bare ? commentBodyParts(safe).find((item): item is { href: string; label: string } => 'href' in item) : undefined;
+  return (
+    <a {...rest} className="nui-comment-link" href={safe} target="_blank" rel="noopener noreferrer" title={safe} onClick={stop}>
+      {part ? part.label : children}
+    </a>
+  );
+}
+
+const COMMENT_MARKDOWN_COMPONENTS = { a: CommentLink };
+
 /**
- * A comment's text with its links opening in a new tab, each named by its host and path. Blank lines before and after
- * the text are left out (an agent's text often starts with one), so it starts right under its name line.
+ * A comment's text, in the Markdown a conversation's messages use (bold, lists, code, links), each line break kept as
+ * it was typed. Links open in a new tab, a bare address named by its host and path. Blank lines before and after the
+ * text are left out (an agent's text often starts with one), so it starts right under its name line.
  */
 function CommentBody({ body }: { body: string }) {
   const text = body.replace(/^(?:[ \t]*\r?\n)+/, '').trimEnd();
   if (!text) return null;
-  return (
-    <p className="nui-comment-body">
-      {commentBodyParts(text).map((part, index) => 'href' in part ? (
-        <a key={index} className="nui-comment-link" href={part.href} target="_blank" rel="noopener noreferrer"
-          title={part.href} onClick={stop}>{part.label}</a>
-      ) : <React.Fragment key={index}>{part.text}</React.Fragment>)}
-    </p>
-  );
+  return <Markdown value={text} keepLineBreaks className="nui-comment-body" components={COMMENT_MARKDOWN_COMPONENTS} />;
 }
 
 /**

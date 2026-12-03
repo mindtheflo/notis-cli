@@ -21,6 +21,10 @@ export const COMMENT_WORDS = Object.freeze({
   // question, a reply in a comment thread they started or replied to). Never a total.
   waitingForYou: w('Waiting for you', 'En attente de toi'),
   waitingCount: w('{n} waiting', '{n} en attente'),
+  // The toggle's own words on the header row: a lone icon said nothing (Flo, 2026-12-02: "I don't understand what this
+  // button is about"). The hover says what it does.
+  waitingToggle: w('For you', 'Pour toi'),
+  waitingToggleHint: w('Show only the comments waiting for you', 'N’afficher que les commentaires qui t’attendent'),
   emptyWaiting: w('Nothing waits for you here.', 'Rien ne t’attend ici.'),
   removeFilter: w('Remove the filter: {filter}', `Retirer le filtre${NNBSP}: {filter}`),
   // The "..." of the pane's header row: what the Space adds to its panel (Copy changes since last turn).

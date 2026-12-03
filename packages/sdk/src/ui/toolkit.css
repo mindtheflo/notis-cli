@@ -1322,7 +1322,9 @@ tr.nui-row[data-drop="after"] > td { box-shadow: inset 0 -2px 0 hsl(var(--nui-bl
    icon (the button widens for it). */
 .nui-comment-bar-btn[aria-pressed="true"] { background: hsl(var(--foreground) / .07); }
 .nui-comment-bar-btn[aria-pressed="true"]:is(:hover, :focus-visible) { background: hsl(var(--foreground) / .12); }
-.nui-comment-bar-btn[data-part="waiting-toggle"][data-count] { width: auto; min-width: 32px; gap: 4px; padding: 0 6px 0 8px; }
+.nui-comment-bar-btn[data-part="waiting-toggle"] { width: auto; min-width: 32px; gap: 6px; padding: 0 10px 0 8px;
+  color: hsl(var(--muted-foreground)); font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; }
+.nui-comment-bar-btn[data-part="waiting-toggle"]:is([aria-pressed="true"], :hover, :focus-visible) { color: hsl(var(--foreground)); }
 /* A filter that is not the usual one says so on its button (a dot) and on the row under it (a chip per choice). */
 .nui-comment-bar-btn[data-active]::after { content: ""; position: absolute; top: 6px; right: 6px; width: 6px; height: 6px;
   border-radius: 50%; background: hsl(var(--primary)); }
@@ -1338,16 +1340,17 @@ tr.nui-row[data-drop="after"] > td { box-shadow: inset 0 -2px 0 hsl(var(--nui-bl
   .nui-comment-bar-btn { width: 36px; height: 44px; border-radius: 18px; }
   .nui-comment-bar-btn .nui-icon { width: 20px; height: 20px; }
   .nui-comment-bar-btn[data-active]::after { top: 10px; right: 8px; width: 7px; height: 7px; }
-  .nui-comment-bar-btn[data-part="waiting-toggle"][data-count] { min-width: 36px; padding: 0 8px 0 8px; }
+  .nui-comment-bar-btn[data-part="waiting-toggle"] { min-width: 36px; padding: 0 12px 0 10px; font-size: 14px; }
   .nui-comment-chips { gap: 8px; padding: 12px 16px 0; }
   .nui-comment-chip { height: 36px; padding: 0 8px 0 14px; border-radius: 18px; font-size: 14px; }
   .nui-comment-chip .nui-icon { width: 16px; height: 16px; }
 }
 @media (max-width: 575px) {
-  /* On a phone the toggle keeps only its icon: the Comments side of the switch beside it shows the same number, and the
-     row then fits 390px in French (Chat | Commentaires, +, the toggle, "...", the size button). */
-  .nui-comment-bar-btn[data-part="waiting-toggle"][data-count] { width: 36px; min-width: 36px; padding: 0; }
-  .nui-comment-bar-btn[data-part="waiting-toggle"] .nui-comment-count { display: none; }
+  /* On a phone the toggle keeps only its icon (its label still names it): the Comments side of
+     the switch beside it shows the number, and the row then fits 390px in French (Chat | Commentaires, +, the toggle,
+     "...", the size button). */
+  .nui-comment-bar-btn[data-part="waiting-toggle"] { width: 36px; min-width: 36px; padding: 0; }
+  .nui-comment-bar-btn[data-part="waiting-toggle"] :is(.nui-comment-count, .nui-comment-bar-label) { display: none; }
 }
 .nui-comment-pane-scroll { display: flex; flex: 1 1 auto; flex-direction: column; gap: 12px; min-height: 0;
   overflow-y: auto; overscroll-behavior: contain; padding: 12px 16px 16px; }
@@ -1494,6 +1497,14 @@ button.nui-comment-agent:hover { background: hsl(var(--muted)); color: hsl(var(-
 .nui-comment-icon-btn { flex: none; }
 .nui-comment-badges { display: flex; flex-wrap: wrap; gap: 6px; }
 .nui-comment-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A comment's text is Markdown (as a conversation's messages): the card's own size and colour, paragraphs close together. */
+.nui-comment-body.notis-markdown { white-space: normal; font-size: inherit; line-height: inherit; color: inherit; }
+.nui-comment-body.notis-markdown p { margin: 0.5em 0; }
+.nui-comment-body.notis-markdown :is(ul, ol) { margin: 0.5em 0; }
+.nui-comment-body.notis-markdown :is(h1, h2, h3, h4, h5, h6) { margin: 0.75em 0 0.25em; font-size: 1em; }
+/* It starts right under its name line and ends on its last line, as the sheet's own Markdown does. */
+.nui-comment-body.notis-markdown > :first-child { margin-top: 0; }
+.nui-comment-body.notis-markdown > :last-child { margin-bottom: 0; }
 .nui-comment-link { color: hsl(var(--primary)); text-decoration: underline; text-decoration-color: hsl(var(--primary) / .35);
   text-underline-offset: 2px; }
 .nui-comment-link:hover { text-decoration-color: hsl(var(--primary)); }

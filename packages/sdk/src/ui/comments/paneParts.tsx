@@ -124,15 +124,17 @@ export function CommentPaneBar({ controller, rootRef, showCopy = true, waitingCo
           </Menu>
         )}
         {/* Waiting for you is a toggle on the row, as Focus mode in the Manager: on, the list is what waits for you; off,
-            the open comment threads. It is the only number: no totals. In a review run the run's place on the same row
-            ("‹ 2 of 5 ›") already says how many wait, so the toggle drops its number and the row fits a 420 px panel. */}
-        <Tooltip label={controller.say('waitingForYou')}>
+            the open comment threads. It says so in words ("For you"), with what it does on hover: a lone icon said
+            nothing (Flo, 2026-12-02). The number is on the Comments side of the host's switch, not here; a pane with no
+            host switch keeps it beside the words. */}
+        <Tooltip label={controller.say('waitingToggleHint')}>
           <button type="button" className="nui-comment-bar-btn" data-part="waiting-toggle" aria-pressed={waitingFilter}
-            data-count={waitingCount > 0 && runCount == null ? '' : undefined}
+            data-count={!hosted && waitingCount > 0 && runCount == null ? '' : undefined}
             aria-label={waitingCount > 0 ? `${controller.say('waitingForYou')}, ${controller.say('waitingCount', { n: waitingCount })}` : controller.say('waitingForYou')}
             onClick={() => controller.setWaitingFilter(!waitingFilter)}>
             <Icon name="chat-circle-dots" />
-            {waitingCount > 0 && runCount == null ? <span className="nui-comment-count" data-waiting="" aria-hidden="true">{waitingCount}</span> : null}
+            <span className="nui-comment-bar-label" aria-hidden="true">{controller.say('waitingToggle')}</span>
+            {!hosted && waitingCount > 0 && runCount == null ? <span className="nui-comment-count" data-waiting="" aria-hidden="true">{waitingCount}</span> : null}
           </button>
         </Tooltip>
         {/* The rarer choices sit in "...": Open, Done or All, where (this page or the whole Space, this item or all

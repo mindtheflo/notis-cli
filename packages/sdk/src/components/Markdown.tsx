@@ -12,7 +12,40 @@ export interface MarkdownProps {
   className?: string;
   /** Per-element overrides, passed through to react-markdown. */
   components?: Components;
+  /**
+   * Each line break of the text is kept, as a person typed it (a comment, a message), instead of joining the lines of a
+   * paragraph. Code keeps its own text.
+   */
+  keepLineBreaks?: boolean;
 }
+
+interface MarkdownNode {
+  type: string;
+  value?: string;
+  children?: MarkdownNode[];
+}
+
+function splitLineBreaks(node: MarkdownNode): void {
+  if (!node.children) return;
+  node.children = node.children.flatMap((child) => {
+    if (child.type !== 'text' || !child.value?.includes('\n')) {
+      splitLineBreaks(child);
+      return [child];
+    }
+    return child.value.split(/[ \t]*\r?\n[ \t]*/).flatMap((value, index) => [
+      ...(index > 0 ? [{ type: 'break' }] : []),
+      ...(value ? [{ type: 'text', value }] : []),
+    ]);
+  });
+}
+
+/** The remark plugin behind `keepLineBreaks`: each line break in a paragraph's text becomes a real break. */
+export function remarkKeepLineBreaks() {
+  return (tree: MarkdownNode) => splitLineBreaks(tree);
+}
+
+const PLUGINS = [remarkGfm];
+const PLUGINS_WITH_BREAKS = [remarkGfm, remarkKeepLineBreaks];
 
 function MarkdownLink({
   href,
@@ -48,7 +81,7 @@ const defaultComponents: Components = {
  * generated text). Styling comes from `.notis-markdown` rules in the SDK
  * stylesheet and follows the portal theme variables.
  */
-export function Markdown({ value, size = 'base', className, components }: MarkdownProps): ReactElement {
+export function Markdown({ value, size = 'base', className, components, keepLineBreaks = false }: MarkdownProps): ReactElement {
   const classes = ['notis-markdown', size === 'sm' ? 'notis-markdown--sm' : null, className]
     .filter(Boolean)
     .join(' ');
@@ -56,7 +89,7 @@ export function Markdown({ value, size = 'base', className, components }: Markdo
   return (
     <div className={classes}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={keepLineBreaks ? PLUGINS_WITH_BREAKS : PLUGINS}
         components={components ? { ...defaultComponents, ...components } : defaultComponents}
       >
         {value}
