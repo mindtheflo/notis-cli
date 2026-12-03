@@ -14,6 +14,7 @@ import { ActionError, w } from '../../words';
 import { NotisProvider } from '../../provider';
 import type { NotisRuntime } from '../../runtime';
 import { ActionToast } from '../actions/ActionToast';
+import { failedItemsWords } from '../actions/actionWords';
 import { availableActions, resolveActions } from '../actions/useActions';
 import { useToast, type ToastController } from '../actions/useToast';
 import {
@@ -970,7 +971,7 @@ test('toast: toast undefined turns the default off; a run can cancel or report f
   reply = { failed: [TICKETS[2]] };
   await press('s');
   assert.deepEqual(selectedIds(), ['c']);
-  assert.equal(q('.nui-toast')!.textContent, '1 item could not be changed. It stays selected.');
+  assert.equal(q('.nui-toast')!.textContent, '1 item changed. 1 item could not be changed. It stays selected.');
   assert.equal(q('.nui-toast')!.getAttribute('data-tone'), 'danger');
 });
 
@@ -1338,7 +1339,7 @@ test('pending while a run lasts: its items leave the selection, the failed ones 
   assert.deepEqual(selectedIds(), [], 'pending rows are out of the selection while the run lasts');
   await act(async () => { release(); });
   assert.deepEqual(selectedIds(), ['b']);
-  assert.equal(q('.nui-toast')!.textContent, '1 item could not be changed. It stays selected.');
+  assert.equal(q('.nui-toast')!.textContent, '1 item changed. 1 item could not be changed. It stays selected.');
   // The page clears its marks only after the run ended: b is back at once and stays.
   await mount(<Page clearFirst={false} />);
   await selectAB();
@@ -1355,7 +1356,7 @@ test('pending while a run lasts: its items leave the selection, the failed ones 
   assert.deepEqual(selectedIds(), ['a', 'b']);
 });
 
-test('toggle pairs: a mixed selection shows one half (pause or resume), run on the items it fits', async () => {
+test('mixed status selection offers both eligible actions with counts and runs only its matching subset', async () => {
   interface Job { id: string; title: string; paused: boolean }
   const jobs: Job[] = [{ id: 'a', title: 'A', paused: false }, { id: 'b', title: 'B', paused: true }];
   const paused: string[][] = [];
@@ -1370,13 +1371,49 @@ test('toggle pairs: a mixed selection shows one half (pause or resume), run on t
   await press('x');
   await press('j', { shift: true });
   const buttons = [...doc.querySelectorAll('.nui-sb-btn')].map((b) => b.getAttribute('data-action'));
-  assert.deepEqual(buttons, ['pause', 'enable', 'clear'], 'one button per pair');
+  assert.deepEqual(buttons, ['pause', 'resume', 'enable', 'clear'], 'both status halves; Enable and Disable fit every row, so one');
+  assert.equal(q('.nui-sb-btn[data-action="pause"]')!.getAttribute('aria-label'), 'Pause (1)');
+  assert.equal(q('.nui-sb-btn[data-action="resume"]')!.getAttribute('aria-label'), 'Resume (1)');
   await click(q('.nui-sb-btn[data-action="pause"]')!);
   assert.deepEqual(paused, [['a']]);
   // Pure: all paused shows resume.
   const actions = resolveActions<Job>([{ id: 'pause', appliesTo: (j) => !j.paused, run: () => {} },
     { id: 'resume', appliesTo: (j) => j.paused, run: () => {} }]);
   assert.deepEqual(availableActions(actions, [jobs[1]!]).map((a) => a.id), ['resume']);
+});
+
+test('mixed Skills offer Enable and Disable counts and each runs only on eligible rows', async () => {
+  interface Skill { id: string; title: string; enabled: boolean }
+  const skills = [{ id: 'a', title: 'A', enabled: true }, { id: 'b', title: 'B', enabled: false },
+    { id: 'c', title: 'C', enabled: false }];
+  for (const chosen of ['enable', 'disable'] as const) {
+    const changed: string[][] = [];
+    await mount(<ListReader<Skill> items={skills} row={(skill) => <Row title={skill.title} />}
+      actions={[{ id: 'enable', appliesTo: (skill) => !skill.enabled }, { id: 'disable', appliesTo: (skill) => skill.enabled }]}
+      handlers={{ enable: (items) => { changed.push(items.map((item) => item.id)); },
+        disable: (items) => { changed.push(items.map((item) => item.id)); } }} />);
+    await press('j');
+    await press('a', { meta: true });
+    assert.equal(q('.nui-sb-btn[data-action="enable"]')!.getAttribute('aria-label'), 'Enable (2)');
+    assert.equal(q('.nui-sb-btn[data-action="disable"]')!.getAttribute('aria-label'), 'Disable (1)');
+    await click(q(`.nui-sb-btn[data-action="${chosen}"]`)!);
+    assert.deepEqual(changed, [chosen === 'enable' ? ['b', 'c'] : ['a']]);
+  }
+});
+
+test('partial results name exact changed and failed counts in English and French', () => {
+  assert.deepEqual(failedItemsWords(1, 2), {
+    en: '2 items changed. 1 item could not be changed. It stays selected.',
+    fr: '2 éléments modifiés. 1 élément n’a pas pu être modifié. Il reste sélectionné.',
+  });
+  assert.deepEqual(failedItemsWords(3, 1), {
+    en: '1 item changed. 3 items could not be changed. They stay selected.',
+    fr: '1 élément modifié. 3 éléments n’ont pas pu être modifiés. Ils restent sélectionnés.',
+  });
+  assert.deepEqual(failedItemsWords(1), {
+    en: '1 item could not be changed. It stays selected.',
+    fr: '1 élément n’a pas pu être modifié. Il reste sélectionné.',
+  }, 'callers without a changed count keep the failed count alone');
 });
 
 test('busy: a running action shows busy in the bar and ignores a second press', async () => {

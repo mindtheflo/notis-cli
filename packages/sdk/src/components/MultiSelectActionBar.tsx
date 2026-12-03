@@ -10,17 +10,13 @@ import React, {
 } from 'react';
 import type { ResolvedCollectionAction } from '../interactions/actions';
 import { activateShortcutCollection, shortcutDisplay, useShortcuts, type ShortcutDefinition } from '../interactions/shortcuts';
+import { observeBulkActionLayout } from '../interactions/bulkActionLayout';
 import { isInteractionElementVisible } from '../interactions/visibility';
 import type { ShortcutScope } from '../interactions/shortcuts';
 
 export type MultiSelectAction = ResolvedCollectionAction;
 
-/** The Portal owns global launcher positioning; app code only reports its own bar. */
-export const BULK_ACTION_LAYOUT_EVENT = 'notis:bulk-actions-layout';
-export interface BulkActionLayoutDetail {
-  bar: HTMLElement;
-  active: boolean;
-}
+export { BULK_ACTION_LAYOUT_EVENT, type BulkActionLayoutDetail } from '../interactions/bulkActionLayout';
 
 export interface MultiSelectActionBarProps {
   selectedCount: number;
@@ -144,34 +140,7 @@ export function MultiSelectActionBar({
   useEffect(() => {
     const bar = barRef.current;
     if (!visible || !bar) return;
-    // Notify the owning document, including from a shadow root or after unmount.
-    // Only the Portal host may measure this bar and change global layout styles.
-    const report = (active: boolean) => {
-      const owner = bar.ownerDocument;
-      const LayoutEvent = owner.defaultView?.CustomEvent;
-      if (LayoutEvent) {
-        owner.dispatchEvent(new LayoutEvent<BulkActionLayoutDetail>(BULK_ACTION_LAYOUT_EVENT, {
-          detail: { bar, active },
-        }));
-      }
-    };
-    const update = () => report(isAvailable?.() !== false && isInteractionElementVisible(bar));
-    update();
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
-    observer?.observe(bar);
-    const VisibilityObserver = bar.ownerDocument.defaultView?.MutationObserver;
-    const visibilityObserver = VisibilityObserver ? new VisibilityObserver(update) : null;
-    let element: Element | null = bar;
-    while (element) {
-      visibilityObserver?.observe(element, { attributes: true, attributeFilter: element === bar.ownerDocument.documentElement ? ['hidden', 'inert', 'aria-hidden', 'class'] : ['hidden', 'inert', 'aria-hidden', 'style', 'class'] });
-      const root: Node = element.getRootNode();
-      element = element.parentElement ?? ('host' in root ? (root as ShadowRoot).host : null);
-    }
-    return () => {
-      observer?.disconnect();
-      visibilityObserver?.disconnect();
-      report(false);
-    };
+    return observeBulkActionLayout(bar, isAvailable);
   }, [isAvailable, visible]);
 
   const actionShortcuts = useMemo<ShortcutDefinition[]>(() => {

@@ -130,8 +130,11 @@ export function resolveActions<T>(refs: readonly ActionRef<T>[], handlers: Actio
   return out;
 }
 
+const MIXED_STATUS_PAIRS = new Set(['pause|resume', 'resume|pause', 'enable|disable', 'disable|enable']);
+
 /** The actions of `actions` that apply to `items` (see `ActionsController.available`). */
-export function availableActions<T>(actions: readonly ResolvedAction<T>[], items: readonly T[]): ResolvedAction<T>[] {
+export function availableActions<T>(actions: readonly ResolvedAction<T>[], items: readonly T[],
+  options: { mixedStatus?: boolean } = {}): ResolvedAction<T>[] {
   if (!items.length) return [];
   const result: ResolvedAction<T>[] = [];
   const fitsAll = (action: ResolvedAction<T>) => !action.appliesTo || items.every(action.appliesTo);
@@ -146,6 +149,11 @@ export function availableActions<T>(actions: readonly ResolvedAction<T>[], items
       // The pair in list order: the first half that fits every item, else the first that fits some.
       const pair = actions.indexOf(partner) < actions.indexOf(action) ? [partner, action] : [action, partner];
       const pickedAll = pair.find(fitsAll);
+      // A selection bar shows both status halves (Pause and Resume, Enable and Disable) for a mixed selection.
+      if (options.mixedStatus && !pickedAll && MIXED_STATUS_PAIRS.has(`${pair[0]!.id}|${pair[1]!.id}`)) {
+        result.push(...pair.filter(fitsSome));
+        continue;
+      }
       const picked = pickedAll ?? pair.find(fitsSome);
       if (picked) result.push(picked);
       continue;
@@ -253,7 +261,7 @@ export function useActions<T>(refs: readonly ActionRef<T>[], handlers: ActionHan
         return { status: 'failed', done, failed };
       }
       if (failed.length) {
-        notify(failedItemsWords(failed.length), { tone: 'danger', undo, reason });
+        notify(failedItemsWords(failed.length, done.length), { tone: 'danger', undo, reason });
         return { status: 'done', done, failed };
       }
       let words: Words | null;

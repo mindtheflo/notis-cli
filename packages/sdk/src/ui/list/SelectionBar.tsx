@@ -18,7 +18,8 @@ import { Icon, renderIcon } from '../icons';
 import { Menu } from '../overlay/Menu';
 import { Tooltip } from '../overlay/Tooltip';
 import { cx, useIsoLayoutEffect, useLatest, useT } from '../util';
-import type { ActionOutcome, ActionsController, ResolvedAction } from '../actions/useActions';
+import { availableActions, type ActionOutcome, type ActionsController, type ResolvedAction } from '../actions/useActions';
+import { observeBulkActionLayout } from '../../interactions/bulkActionLayout';
 import type { Selection } from './useSelection';
 
 /** Buttons shown in the pill before the rest go into More. */
@@ -67,7 +68,7 @@ export function SelectionBar({ actions, count, onClear, onRun, busy, anchor = 'l
   const inline = actions.slice(0, SELECTION_BAR_MAX_INLINE);
   const overflow = actions.slice(SELECTION_BAR_MAX_INLINE);
   const label = t(selectedCount(count));
-  const signature = `${actions.map((action) => action.id).join(',')}|${count}|${moreNotLoaded}|${locale}`;
+  const signature = `${actions.map((action) => `${action.id}:${t(action.label)}`).join(',')}|${count}|${moreNotLoaded}|${locale}`;
 
   // Step down until the pill fits its slot (24px of air), as the deck's fitPill does.
   const refit = useCallback(() => {
@@ -96,6 +97,11 @@ export function SelectionBar({ actions, count, onClear, onRun, busy, anchor = 'l
     observer.observe(slot);
     return () => observer.disconnect();
   }, [refit]);
+  // The host moves its chat button above the bar while it shows (the Portal's bulk-action layout bridge).
+  useIsoLayoutEffect(() => {
+    const bar = barRef.current;
+    return bar ? observeBulkActionLayout(bar) : undefined;
+  }, []);
 
   // Tooltips only while something is hidden (the deck's wordsShown rule).
   const tipped = (key: string, node: ReactElement, name: Words | string, keys: string[] | undefined) => (
@@ -106,7 +112,7 @@ export function SelectionBar({ actions, count, onClear, onRun, busy, anchor = 'l
     <div className="nui-selbar-slot" data-anchor={anchor === 'page' ? 'page' : undefined}>
       <KeycapSurface on="pill">
         <div ref={barRef} className={cx('nui-selbar', className)} role="toolbar" aria-label={t(BAR_WORDS.label)}
-          data-fit={fit || undefined}>
+          data-fit={fit || undefined} data-notis-bulk-actions>
           <span className="nui-sb-count" aria-live="polite">
             {label}
             {moreNotLoaded && <span className="nui-sb-note"> · {t(SHELL_WORDS.moreNotLoaded)}</span>}
@@ -205,8 +211,20 @@ export function useSelectionBar<T>(options: UseSelectionBarOptions<T>): Selectio
     return out;
   }, [selection.selected, getItem]);
   const bulk = useMemo(() => controller.actions.filter((action) => action.bulk), [controller.actions]);
-  const available = useMemo(() => controller.available(selectedItems).filter((action) => action.bulk),
-    [controller, selectedItems]);
+  const available = useMemo(() => {
+    const actions = availableActions(controller.actions, selectedItems, { mixedStatus: true }).filter((action) => action.bulk);
+    const usedKeys = new Set<string>();
+    return actions.map((action) => {
+      const mixed = !!action.toggle && actions.some((other) => other.id === action.toggle);
+      if (!mixed) return action;
+      // Both halves of a mixed selection say how many rows each changes; a shared key is shown on the first only.
+      const count = selectedItems.filter((item) => !action.appliesTo || action.appliesTo(item)).length;
+      const keys = keyList(action.key).filter((key) => !usedKeys.has(canonicalKey(key, platform)));
+      keys.forEach((key) => usedKeys.add(canonicalKey(key, platform)));
+      return { ...action, key: keys.length ? action.key : undefined,
+        label: { en: `${action.label.en} (${count})`, fr: `${action.label.fr} (${count})` } };
+    });
+  }, [controller, selectedItems, platform]);
 
   const targets = useCallback((): T[] => {
     const { selection: sel, getItem: lookup, fallback } = latest.current;
