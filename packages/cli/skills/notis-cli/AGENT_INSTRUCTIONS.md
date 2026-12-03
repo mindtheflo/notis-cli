@@ -78,6 +78,10 @@ Call these with `notis tools exec <TOOL>` (add `--get-schema` first when you nee
  {
   "name": "LOCAL_NOTIS_GET_INTEGRATIONS_STATUS",
   "description": "Retrieves authentication status for the user's third-party integrations. It does not report Notis native messaging-channel state: an integration missing here is not a native channel disconnect, so never offer a channel reconnect from it. Use LOCAL_NOTIS_GET_CHANNEL_CONNECTION_STATUS for Telegram, WhatsApp, Messages, email, or Slack channel diagnostics."
+ },
+ {
+  "name": "LOCAL_NOTIS_GET_USER_SETTINGS",
+  "description": "Read the user's settings. This is the only source for the memory and self-learning switches: memory_conversations (Notis saves conversations to memory), skill_improvement (improve skills after tasks) and skill_creation (create new skills), with memory_counts: how many conversations memory holds and how many are still being removed. When the user asks what Notis saves to memory or learns on its own, or how to turn memory or self-learning off or on, call this first instead of searching help articles or memories: every switch can be changed with LOCAL_NOTIS_SAVE_USER_SETTINGS. Space memory has no personal switch: each database used in Spaces has its own long_term_memory setting for everyone who can open it, read with LOCAL_NOTIS_DATABASE_GET_DATABASE or LIST_DATABASES and changed with LOCAL_NOTIS_DATABASE_UPSERT_DATABASE. Also reads what Notis already knows about the user: their saved onboarding settings, which of those are still missing, and whether they have finished onboarding. Call this before asking the user anything an earlier session may already have collected, and before running any onboarding flow: onboarding_complete=true means the account is already set up and must not be onboarded again. Reads current account state, including custom_prompt, dictionary, manager_preferences (auto_advance_on_send, manager_focus_mode_default) and channel_runtime_defaults, while retaining onboarding completion and missing settings."
  }
 ]
 ```
