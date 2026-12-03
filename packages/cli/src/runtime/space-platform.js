@@ -32,6 +32,8 @@ export function generateSpaceManifest(selection) {
     ...(definition.viewerReads?.length ? { viewer_reads: [...definition.viewerReads].sort() } : {}),
     // Absent when undeclared, for the same reason.
     ...(definition.cloudComputer ? { cloud_computer: definition.cloudComputer } : {}),
+    // Vault keys this Space declares (SPC-134..139); absent when undeclared.
+    ...(definition.keys && Object.keys(definition.keys).length ? { keys: definition.keys } : {}),
     // Agents its database changes wake; absent when undeclared.
     ...(definition.agents?.length ? { agents: definition.agents } : {}),
     // Live items agents attach to threads; absent when undeclared.

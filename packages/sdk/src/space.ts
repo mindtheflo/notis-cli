@@ -658,6 +658,31 @@ export interface SpaceConnectionsTransport {
 }
 /** A toolkit slug such as `github`. */
 export const SPACE_TOOLKIT_SLUG = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+
+/** One Vault key a Space declares in `defineSpace({ keys })` (SPC-134..139). */
+export interface SpaceVaultKeyDeclaration {
+  /** Short explanation shown in Install check, Vault settings, and `<MissingVaultKey />` (1–200 chars). */
+  description: string;
+  /**
+   * True only when browser code in the Space page reads this key with `useVaultKey(name)` (e.g. a publishable key).
+   * Keep server secrets `page: false` (the default) so they never reach the browser.
+   */
+  page?: boolean;
+}
+/** Valid Vault environment variable name (e.g. `STRIPE_PUBLISHABLE_KEY`). */
+export const SPACE_VAULT_KEY_NAME = /^[A-Z_][A-Z0-9_]{0,127}$/;
+/** Host answer to `spaceVault.readKey(name)` for a key declared `page: true`. */
+export interface SpaceVaultKeyAnswer {
+  status: 'ok' | 'missing' | 'site_disabled';
+  name: string;
+  description: string;
+  value?: string;
+  space_id?: string;
+}
+/** Space-only host transport for reading `page: true` Vault keys declared by this Space. */
+export interface SpaceVaultTransport {
+  readKey(name: string): Promise<SpaceVaultKeyAnswer>;
+}
 export interface SpaceCloudComputerStatus {
   level: SpaceCloudComputerLevel;
   approved: boolean;
@@ -1097,6 +1122,11 @@ export interface SpaceDefinition {
    * `services` the page keeps up while it is on screen.
    */
   cloudComputer?: SpaceCloudComputerLevel | SpaceCloudComputerDeclaration;
+  /**
+   * Vault keys this Space needs (SPC-134..139). Each entry names an environment variable with a short description
+   * and optional `page: true` when browser code reads it via `useVaultKey(name)` (keep server secrets `page: false`).
+   */
+  keys?: Record<string, SpaceVaultKeyDeclaration>;
   /**
    * Agents this Space wakes: `on: 'comments'` for its comments, `on: { database }` for a database's changes. A
    * person's new comment, reply, answer or edit wakes their own thread for the item (or, for a reply to an agent's

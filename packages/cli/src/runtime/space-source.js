@@ -9,7 +9,7 @@ import { VIEW_DEFINITION_FIELDS, viewManifestFields } from './space-view-manifes
 import { editorOnlyColumns, editorsOnlyFlag, withoutMarker } from './space-audience.js';
 import { functionHandlerPaths, validateSpaceFunctions } from './space-functions.js';
 
-const CONFIG_FIELDS = new Set(['name', 'description', 'icon', 'accent', 'entry', 'layout', 'readableContext', 'resources', 'actions', 'navigation', 'viewerReads', 'cloudComputer', 'agents', 'threadItems', 'functions', 'threadHooks', 'commentOptions', 'collection', 'sourceIncludes', 'verificationFixtures', 'editorsOnly', 'store', ...VIEW_DEFINITION_FIELDS]);
+const CONFIG_FIELDS = new Set(['name', 'description', 'icon', 'accent', 'entry', 'layout', 'readableContext', 'resources', 'actions', 'navigation', 'viewerReads', 'cloudComputer', 'keys', 'agents', 'threadItems', 'functions', 'threadHooks', 'commentOptions', 'collection', 'sourceIncludes', 'verificationFixtures', 'editorsOnly', 'store', ...VIEW_DEFINITION_FIELDS]);
 /** Reads with each signed-in viewer's own authority (never an issuer grant); see docs/notis-spaces-platform.md. */
 export const VIEWER_READ_FAMILIES = Object.freeze(['databases', 'skills']);
 const WORKSPACE_INDEXES = new Set(['notis.config.ts', 'notis.config.js', 'notis.config.mjs']);
@@ -227,6 +227,31 @@ export async function loadSelectedSpace(projectDir, selectedKey) {
   if (definition.viewerReads?.length && !entry) throw usageError('A container has no page, so it cannot declare viewerReads.');
   if (definition.cloudComputer != null) validateCloudComputer(definition.cloudComputer);
   if (definition.cloudComputer != null && !entry) throw usageError('A container has no page, so it cannot use the cloud computer.');
+  if (definition.keys != null) {
+    if (typeof definition.keys !== 'object' || Array.isArray(definition.keys)) {
+      throw usageError('Declare keys as an object mapping variable names to { description, page? }.');
+    }
+    const entries = Object.entries(definition.keys);
+    if (entries.length > 20) throw usageError('A Space can declare at most 20 Vault keys.');
+    for (const [kname, spec] of entries) {
+      if (!/^[A-Z_][A-Z0-9_]{0,127}$/.test(kname)) {
+        throw usageError(`Declared key "${kname}" must look like an environment variable name (e.g. STRIPE_PUBLISHABLE_KEY).`);
+      }
+      if (!spec || typeof spec !== 'object' || Array.isArray(spec)
+        || Object.keys(spec).some(f => f !== 'description' && f !== 'page')) {
+        throw usageError(`Declared key "${kname}" takes description and optional page boolean.`);
+      }
+      if (typeof spec.description !== 'string' || !spec.description.trim() || spec.description.trim().length > 200) {
+        throw usageError(`Declared key "${kname}" needs a short description (1 to 200 characters).`);
+      }
+      if (spec.page !== undefined && typeof spec.page !== 'boolean') {
+        throw usageError(`Declared key "${kname}".page must be true or false.`);
+      }
+      if (spec.page === true && !entry) {
+        throw usageError('A container Space has no page and cannot declare page: true keys.');
+      }
+    }
+  }
   if (definition.agents != null) validateSpaceAgents(definition.agents, resources);
   if (definition.threadItems != null) validateThreadItems(definition.threadItems, definition.actions || {}, definition.functions || {});
   validateSpaceFunctions(definition, { entry });

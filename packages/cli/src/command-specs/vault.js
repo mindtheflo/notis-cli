@@ -1,0 +1,546 @@
+// `notis vault`: unified personal, Space and repository secret Vault CLI (TOL-045..053, Vault spec §9).
+//
+// Values are encrypted in Notis (EU backend) and never shown again:
+// - `list` shows names, last_four, scopes and Spaces (never values).
+// - `set` reads values from hidden TTY prompt, --stdin or --file (never CLI arguments).
+// - `link` / `unlink` / `delete` manage Space links and permanent deletion.
+// - `activity` lists the 90-day audit log.
+// - `request` creates a 15-minute single-save link for missing keys.
+// - `run` injects requested Vault keys into a child process's environment and scrubs stdout/stderr.
+// - `env` starts a subshell or prints `export` statements only when explicitly requested (never default).
+// - `check-env` compares a `.env.example` file against stored Vault/repository keys (names only).
+
+import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { constants } from 'node:os';
+import { httpRequest } from '../runtime/transport.js';
+import { usageError } from '../runtime/errors.js';
+
+const PATH = '/vault';
+const KEY_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+const FORWARDED_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+const MIN_SCRUB_LENGTH = 8;
+
+async function call(ctx, body) {
+  return httpRequest({ runtime: ctx.runtime, method: 'POST', path: PATH, body });
+}
+
+function splitCsv(raw) {
+  if (!raw) return [];
+  const items = Array.isArray(raw) ? raw : [raw];
+  return items
+    .flatMap(entry => String(entry).split(','))
+    .map(part => part.trim())
+    .filter(Boolean);
+}
+
+/** Build a single-pass scrubber replacing raw, base64 (std/url, padded/unpadded), URL-encoded and JSON-escaped forms. */
+export function buildScrubber(variables) {
+  const map = new Map();
+  for (const [name, value] of Object.entries(variables || {})) {
+    if (typeof value !== 'string' || value.length < MIN_SCRUB_LENGTH) continue;
+    const replacement = `${name} hidden`;
+    const buf = Buffer.from(value, 'utf8');
+    const b64Std = buf.toString('base64');
+    const b64Url = buf.toString('base64url');
+    const variants = [
+      value,
+      b64Std,
+      b64Std.replace(/=+$/, ''),
+      b64Url,
+      encodeURIComponent(value),
+      encodeURIComponent(value).replace(/%20/g, '+'),
+      JSON.stringify(value).slice(1, -1),
+    ];
+    for (const needle of variants) {
+      if (needle.length >= MIN_SCRUB_LENGTH && !map.has(needle)) {
+        map.set(needle, replacement);
+      }
+    }
+  }
+  if (!map.size) return text => text;
+  const needles = [...map.keys()].sort((a, b) => b.length - a.length);
+  const escaped = needles.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const re = new RegExp(escaped.join('|'), 'g');
+  return text => (typeof text === 'string' && text ? text.replace(re, match => map.get(match) || match) : text);
+}
+
+/** Prompt silently on TTY without echoing characters. */
+function readHiddenPrompt(promptText) {
+  return new Promise((resolve, reject) => {
+    if (!process.stdin.isTTY) {
+      reject(usageError('Pass --stdin or --file <path> when not attached to an interactive terminal.'));
+      return;
+    }
+    process.stderr.write(promptText);
+    const stdin = process.stdin;
+    const wasRaw = stdin.isRaw;
+    stdin.setRawMode?.(true);
+    stdin.resume();
+    stdin.setEncoding('utf8');
+    let value = '';
+    const cleanup = () => {
+      stdin.removeListener('data', onData);
+      stdin.setRawMode?.(Boolean(wasRaw));
+      stdin.pause();
+    };
+    const onData = (chunk) => {
+      for (const ch of chunk) {
+        if (ch === '\u0003') { // Ctrl-C
+          cleanup();
+          process.stderr.write('\n');
+          reject(usageError('Cancelled.'));
+          return;
+        }
+        if (ch === '\r' || ch === '\n') {
+          cleanup();
+          process.stderr.write('\n');
+          resolve(value);
+          return;
+        }
+        if (ch === '\u007f' || ch === '\b') {
+          value = value.slice(0, -1);
+          continue;
+        }
+        value += ch;
+      }
+    };
+    stdin.on('data', onData);
+  });
+}
+
+async function readSecretValue(ctx, name) {
+  if (ctx.options.file && ctx.options.stdin) throw usageError('Choose --file or --stdin, not both.');
+  if (ctx.options.file) {
+    return readFileSync(ctx.options.file, 'utf8').replace(/\r?\n$/, '');
+  }
+  if (ctx.options.stdin) {
+    return readFileSync(0, 'utf8').replace(/\r?\n$/, '');
+  }
+  return readHiddenPrompt(`Enter value for ${name} (input hidden): `);
+}
+
+function makeStreamScrubber(variables, write) {
+  const scrub = buildScrubber(variables);
+  let maxNeedle = 0;
+  for (const rawValue of Object.values(variables || {})) {
+    if (typeof rawValue !== 'string' || rawValue.length < MIN_SCRUB_LENGTH) continue;
+    const len = Math.max(
+      rawValue.length,
+      Buffer.from(rawValue, 'utf8').toString('base64').length,
+      encodeURIComponent(rawValue).length,
+      JSON.stringify(rawValue).length,
+    );
+    if (len > maxNeedle) maxNeedle = len;
+  }
+  const keep = maxNeedle > 1 ? maxNeedle - 1 : 0;
+  let pending = '';
+  return {
+    push(chunk) {
+      if (!chunk) return;
+      const combined = scrub(pending + chunk);
+      if (keep === 0) {
+        write(combined);
+        pending = '';
+        return;
+      }
+      if (combined.length > keep) {
+        write(combined.slice(0, combined.length - keep));
+        pending = combined.slice(combined.length - keep);
+      } else {
+        pending = combined;
+      }
+    },
+    flush() {
+      if (pending) {
+        write(scrub(pending));
+        pending = '';
+      }
+    },
+  };
+}
+
+/** Spawn command with injected env, scrubbing known Vault values from stdout & stderr. */
+export function runScrubbedCommand(argv, env, variables, { stdout = process.stdout, stderr = process.stderr } = {}) {
+  const outScrubber = makeStreamScrubber(variables, s => stdout.write(s));
+  const errScrubber = makeStreamScrubber(variables, s => stderr.write(s));
+  return new Promise((resolve) => {
+    let child;
+    let settled = false;
+    const finish = (code) => {
+      if (settled) return;
+      settled = true;
+      outScrubber.flush();
+      errScrubber.flush();
+      stopForwarding();
+      resolve(code);
+    };
+    const forward = (signal) => {
+      if (signal === 'SIGINT' && process.stdin.isTTY) return;
+      try { child?.kill(signal); } catch { /* already gone */ }
+    };
+    const stopForwarding = () => { for (const signal of FORWARDED_SIGNALS) process.removeListener(signal, forward); };
+    for (const signal of FORWARDED_SIGNALS) process.on(signal, forward);
+    try {
+      child = spawn(argv[0], argv.slice(1), { stdio: ['inherit', 'pipe', 'pipe'], env });
+    } catch (error) {
+      process.stderr.write(`notis vault run: could not start ${argv[0]} (${error?.code || 'error'})\n`);
+      finish(127);
+      return;
+    }
+    child.stdout?.setEncoding('utf8');
+    child.stderr?.setEncoding('utf8');
+    child.stdout?.on('data', chunk => outScrubber.push(chunk));
+    child.stderr?.on('data', chunk => errScrubber.push(chunk));
+    child.stdout?.on('end', () => outScrubber.flush());
+    child.stderr?.on('end', () => errScrubber.flush());
+    child.once('error', (error) => {
+      process.stderr.write(`notis vault run: could not start ${argv[0]} (${error?.code || 'error'})\n`);
+      finish(error?.code === 'ENOENT' ? 127 : 126);
+    });
+    child.once('close', (code, signal) => {
+      finish(typeof code === 'number' ? code : 128 + (constants.signals[signal] || 0));
+    });
+  });
+}
+
+function formatKeyLine(key) {
+  const tail = key.last_four ? `••••${key.last_four}` : '••••';
+  const scope = Array.isArray(key.links) && key.links.length
+    ? key.links.map(l => l.space_name || l.space_id).join(', ')
+    : (key.repository ? `repo:${key.repository}` : 'Only me');
+  return `${key.name}  ${tail}  [${scope}]  ${key.id}`;
+}
+
+async function resolveKeyIdByNameOrId(ctx, keyArg) {
+  const raw = String(keyArg || '').trim();
+  if (!raw) throw usageError('Provide a Vault key name or id.');
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw)) return raw;
+  const { payload } = await call(ctx, { action: 'list' });
+  const keys = Array.isArray(payload?.keys) ? payload.keys : [];
+  const matches = keys.filter(k => k.name === raw);
+  if (!matches.length) throw usageError(`No Vault key named "${raw}" was found.`);
+  if (matches.length > 1) throw usageError(`Multiple Vault keys are named "${raw}". Pass the key id instead.`);
+  return matches[0].id;
+}
+
+export const vaultCommandSpecs = [{
+  command_path: ['vault', 'list'],
+  summary: 'List your Vault keys (personal, Space-linked, and repository secrets). Values are never shown.',
+  when_to_use: 'Inspect stored Vault key names, masked last four characters, and linked Spaces or repositories.',
+  args_schema: {
+    options: [
+      { flags: '--space <space_id>', description: 'Filter to keys linked to this Space.' },
+      { flags: '--repository <name>', description: 'Filter repository secrets to this repository.' },
+    ],
+  },
+  examples: ['notis vault list', 'notis vault list --repository notis'],
+  mutates: false, idempotent: true, require_auth: true,
+  backend_call: { type: 'http', path: PATH },
+  async handler(ctx) {
+    const { payload, requestId } = await call(ctx, {
+      action: 'list',
+      ...(ctx.options.space ? { space_id: ctx.options.space } : {}),
+      ...(ctx.options.repository ? { repository: ctx.options.repository } : {}),
+    });
+    const keys = Array.isArray(payload?.keys) ? payload.keys : [];
+    const repoSecrets = Array.isArray(payload?.repository_secrets) ? payload.repository_secrets : [];
+    const lines = [
+      ...keys.map(formatKeyLine),
+      ...repoSecrets.map(s => `${s.name}  ${s.last_four ? `••••${s.last_four}` : '••••'}  [repo:${s.repository}]`),
+    ];
+    return ctx.output.emitSuccess({
+      command: 'vault list',
+      data: payload,
+      meta: { mutating: false, request_id: requestId },
+      humanSummary: lines.length ? lines.join('\n') : 'No keys in your Vault yet.',
+    });
+  },
+}, {
+  command_path: ['vault', 'set'],
+  summary: 'Store or replace a Vault key, encrypted. Reads from hidden prompt, --stdin or --file (never an argument).',
+  when_to_use: 'Save a personal or Space-linked API key into Notis Vault without putting the secret in shell history.',
+  args_schema: {
+    arguments: [{ token: '<name>', key: 'name', description: 'Variable name, such as STRIPE_SECRET_KEY.' }],
+    options: [
+      { flags: '--space <space_id>', description: 'Link the key to this Space.' },
+      { flags: '--description <text>', description: 'Short note describing what this key is for.' },
+      { flags: '--stdin', description: 'Read the secret value from standard input.' },
+      { flags: '--file <path>', description: 'Read the secret value from a file.' },
+    ],
+  },
+  examples: ['notis vault set STRIPE_SECRET_KEY', 'printf %s "$KEY" | notis vault set STRIPE_SECRET_KEY --stdin'],
+  mutates: true, idempotent: true, require_auth: true,
+  backend_call: { type: 'http', path: PATH },
+  async handler(ctx) {
+    const name = String(ctx.args.name || '').trim();
+    if (!KEY_NAME.test(name)) throw usageError('Key name must look like an environment variable (e.g. STRIPE_SECRET_KEY).');
+    const value = await readSecretValue(ctx, name);
+    if (!value) throw usageError('Key value cannot be empty.');
+    const { payload, requestId } = await call(ctx, {
+      action: 'set',
+      name,
+      value,
+      ...(ctx.options.space ? { space_id: ctx.options.space } : {}),
+      ...(ctx.options.description ? { description: ctx.options.description } : {}),
+      source: 'cli',
+    });
+    const tail = payload?.key?.last_four ? ` (••••${payload.key.last_four})` : '';
+    return ctx.output.emitSuccess({
+      command: 'vault set',
+      data: payload,
+      meta: { mutating: true, request_id: requestId },
+      humanSummary: `${payload?.replaced ? 'Replaced' : 'Saved'} ${name}${tail} in Vault. It is never shown again.`,
+    });
+  },
+}, {
+  command_path: ['vault', 'link'],
+  summary: 'Link an existing Vault key to a Space you edit.',
+  when_to_use: 'Share a stored Vault key with a Space so its commands or functions can use it.',
+  args_schema: {
+    arguments: [
+      { token: '<key>', key: 'key', description: 'Vault key name or UUID.' },
+      { token: '<space_id>', key: 'space_id', description: 'Space UUID to link.' },
+    ],
+    options: [{ flags: '--alias <name>', description: 'Optional variable name inside that Space.' }],
+  },
+  examples: ['notis vault link STRIPE_SECRET_KEY <space_id>'],
+  mutates: true, idempotent: true, require_auth: true,
+  backend_call: { type: 'http', path: PATH },
+  async handler(ctx) {
+    const keyId = await resolveKeyIdByNameOrId(ctx, ctx.args.key);
+    const spaceId = String(ctx.args.space_id || '').trim();
+    if (!spaceId) throw usageError('Provide <space_id>.');
+    const { payload, requestId } = await call(ctx, {
+      action: 'link',
+      key_id: keyId,
+      space_id: spaceId,
+      ...(ctx.options.alias ? { alias: ctx.options.alias } : {}),
+    });
+    return ctx.output.emitSuccess({
+      command: 'vault link',
+      data: payload,
+      meta: { mutating: true, request_id: requestId },
+      humanSummary: `Linked ${ctx.args.key} to Space ${spaceId}.`,
+    });
+  },
+}, {
+  command_path: ['vault', 'unlink'],
+  summary: 'Unlink a Vault key from a Space.',
+  when_to_use: 'Remove a Space’s access to a Vault key without deleting the key itself.',
+  args_schema: {
+    arguments: [
+      { token: '<key>', key: 'key', description: 'Vault key name or UUID.' },
+      { token: '<space_id>', key: 'space_id', description: 'Space UUID to unlink.' },
+    ],
+  },
+  examples: ['notis vault unlink STRIPE_SECRET_KEY <space_id>'],
+  mutates: true, idempotent: true, require_auth: true,
+  backend_call: { type: 'http', path: PATH },
+  async handler(ctx) {
+    const keyId = await resolveKeyIdByNameOrId(ctx, ctx.args.key);
+    const spaceId = String(ctx.args.space_id || '').trim();
+    if (!spaceId) throw usageError('Provide <space_id>.');
+    const { payload, requestId } = await call(ctx, { action: 'unlink', key_id: keyId, space_id: spaceId });
+    return ctx.output.emitSuccess({
+      command: 'vault unlink',
+      data: payload,
+      meta: { mutating: true, request_id: requestId },
+      humanSummary: `Unlinked ${ctx.args.key} from Space ${spaceId}.`,
+    });
+  },
+}, {
+  command_path: ['vault', 'delete'],
+  summary: 'Permanently delete a Vault key (no bin).',
+  when_to_use: 'Delete a key you no longer need. Pass --yes to confirm permanent deletion.',
+  args_schema: {
+    arguments: [{ token: '<key>', key: 'key', description: 'Vault key name or UUID.' }],
+    options: [{ flags: '--yes', description: 'Confirm permanent deletion.' }],
+  },
+  examples: ['notis vault delete STRIPE_SECRET_KEY --yes'],
+  mutates: true, idempotent: false, require_auth: true,
+  backend_call: { type: 'http', path: PATH },
+  async handler(ctx) {
+    if (!ctx.options.yes) throw usageError('Permanent deletion cannot be undone. Re-run with --yes to confirm.');
+    const keyId = await resolveKeyIdByNameOrId(ctx, ctx.args.key);
+    const { payload, requestId } = await call(ctx, { action: 'delete', key_id: keyId });
+    const affected = Array.isArray(payload?.affected_spaces) && payload.affected_spaces.length
+      ? ` (unlinked from: ${payload.affected_spaces.map(s => s.space_name).join(', ')})`
+      : '';
+    return ctx.output.emitSuccess({
+      command: 'vault delete',
+      data: payload,
+      meta: { mutating: true, request_id: requestId },
+      humanSummary: `Deleted ${ctx.args.key} permanently${affected}.`,
+    });
+  },
+}, {
+  command_path: ['vault', 'activity'],
+  summary: 'Show the 90-day activity log for one key or all reachable Vault keys.',
+  when_to_use: 'Audit when, where and by whom Vault keys were used over the past 90 days.',
+  args_schema: {
+    arguments: [{ token: '[key]', key: 'key', description: 'Optional Vault key name or UUID.' }],
+    options: [{ flags: '--days <n>', description: 'Lookback window in days (1–90, default 90).' }],
+  },
+  examples: ['notis vault activity', 'notis vault activity STRIPE_SECRET_KEY --days 30'],
+  mutates: false, idempotent: true, require_auth: true,
+  backend_call: { type: 'http', path: PATH },
+  async handler(ctx) {
+    const keyId = ctx.args.key ? await resolveKeyIdByNameOrId(ctx, ctx.args.key) : undefined;
+    const days = ctx.options.days ? Number(ctx.options.days) : 90;
+    const { payload, requestId } = await call(ctx, {
+      action: 'activity',
+      ...(keyId ? { key_id: keyId } : {}),
+      ...(Number.isFinite(days) ? { days } : {}),
+    });
+    const rows = Array.isArray(payload?.activity) ? payload.activity : [];
+    const lines = rows.map(r => `${r.created_at || ''}  ${r.key_name || ''}  ${r.action || ''}  ${r.machine || ''}  ${r.actor?.name || r.actor_name || ''}  ${r.command_preview || ''}`.trimEnd());
+    return ctx.output.emitSuccess({
+      command: 'vault activity',
+      data: payload,
+      meta: { mutating: false, request_id: requestId },
+      humanSummary: lines.length ? lines.join('\n') : 'No Vault activity in this window.',
+    });
+  },
+}, {
+  command_path: ['vault', 'request'],
+  summary: 'Create a 15-minute single-save link to collect missing Vault keys.',
+  when_to_use: 'Generate a secure Vault entry link for one or more missing keys.',
+  args_schema: {
+    options: [
+      { flags: '--keys <names>', description: 'Comma-separated key names to request (e.g. STRIPE_SECRET_KEY,RESEND_API_KEY).' },
+      { flags: '--reason <text>', description: 'Why these keys are needed.' },
+      { flags: '--scope <scope>', description: 'personal, space or repository (default personal).' },
+      { flags: '--space <space_id>', description: 'Target Space UUID when --scope space.' },
+      { flags: '--repository <name>', description: 'Target repository short name when --scope repository.' },
+    ],
+  },
+  examples: ['notis vault request --keys STRIPE_SECRET_KEY --reason "Deploy billing webhook"'],
+  mutates: true, idempotent: false, require_auth: true,
+  backend_call: { type: 'http', path: PATH },
+  async handler(ctx) {
+    const keyNames = splitCsv(ctx.options.keys);
+    if (!keyNames.length) throw usageError('Pass --keys NAME1,NAME2.');
+    const { payload, requestId } = await call(ctx, {
+      action: 'request_create',
+      keys: keyNames.map(name => ({ name })),
+      reason: ctx.options.reason || 'Add missing Vault keys',
+      scope: ctx.options.scope || (ctx.options.repository ? 'repository' : (ctx.options.space ? 'space' : 'personal')),
+      ...(ctx.options.space ? { space_id: ctx.options.space } : {}),
+      ...(ctx.options.repository ? { repository: ctx.options.repository } : {}),
+    });
+    return ctx.output.emitSuccess({
+      command: 'vault request',
+      data: payload,
+      meta: { mutating: true, request_id: requestId },
+      humanSummary: `Secure link (valid 15 minutes, one save): ${payload?.url || ''}`,
+    });
+  },
+}, {
+  command_path: ['vault', 'run'],
+  summary: 'Run a command with named Vault keys injected into its environment and scrubbed stdout/stderr.',
+  when_to_use: 'Execute any local or Cloud Computer command needing Vault keys without writing secrets to disk or leaking them to output.',
+  args_schema: {
+    arguments: [{ token: '[command...]', key: 'command', description: 'Command and arguments after --.' }],
+    options: [
+      { flags: '--key <names>', description: 'Comma-separated Vault key names to inject (repeatable).', collect: true },
+      { flags: '--space <space_id>', description: 'Resolve Space-linked keys for this Space.' },
+      { flags: '--repository <name>', description: 'Also resolve repository secrets from this repository.' },
+    ],
+  },
+  examples: ['notis vault run --key STRIPE_SECRET_KEY -- python sync.py'],
+  mutates: false, idempotent: true, require_auth: true,
+  backend_call: { type: 'http', path: PATH },
+  async handler(ctx) {
+    const keys = splitCsv(ctx.options.key);
+    if (!keys.length) throw usageError('Pass --key KEY_NAME (or comma-separated names).');
+    const argv = Array.isArray(ctx.args.command) ? ctx.args.command.map(String) : [];
+    if (!argv.length) throw usageError('Give the command after --, e.g. notis vault run --key STRIPE_SECRET_KEY -- python sync.py');
+    const { payload } = await call(ctx, {
+      action: 'resolve',
+      keys,
+      ...(ctx.options.space ? { space_id: ctx.options.space } : {}),
+      ...(ctx.options.repository ? { repository: ctx.options.repository } : {}),
+      machine: 'cli',
+      command_preview: argv.join(' ').slice(0, 80),
+    });
+    const variables = Object.fromEntries(
+      Object.entries(payload?.variables || {}).filter(([k, v]) => k && typeof v === 'string'),
+    );
+    const env = { ...process.env, ...variables, NOTIS_VAULT_KEY_NAMES: Object.keys(variables).sort().join(',') };
+    return runScrubbedCommand(argv, env, variables);
+  },
+}, {
+  command_path: ['vault', 'env'],
+  summary: 'Start an interactive subshell with named Vault keys in its environment (values are never printed).',
+  when_to_use: 'Open a temporary shell session preloaded with specific Vault keys without writing a .env file.',
+  args_schema: {
+    options: [
+      { flags: '--key <names>', description: 'Comma-separated Vault key names to inject (repeatable).', collect: true },
+      { flags: '--space <space_id>', description: 'Resolve Space-linked keys for this Space.' },
+      { flags: '--repository <name>', description: 'Also resolve repository secrets from this repository.' },
+    ],
+  },
+  examples: ['notis vault env --key STRIPE_SECRET_KEY,RESEND_API_KEY'],
+  mutates: false, idempotent: true, require_auth: true,
+  backend_call: { type: 'http', path: PATH },
+  async handler(ctx) {
+    const keys = splitCsv(ctx.options.key);
+    if (!keys.length) throw usageError('Pass --key KEY_NAME (or comma-separated names).');
+    const { payload } = await call(ctx, {
+      action: 'resolve',
+      keys,
+      ...(ctx.options.space ? { space_id: ctx.options.space } : {}),
+      ...(ctx.options.repository ? { repository: ctx.options.repository } : {}),
+      machine: 'cli',
+      command_preview: 'interactive vault subshell',
+    });
+    const variables = Object.fromEntries(
+      Object.entries(payload?.variables || {}).filter(([k, v]) => k && typeof v === 'string'),
+    );
+    const shell = process.env.SHELL || '/bin/sh';
+    process.stderr.write(`notis vault env: loaded ${Object.keys(variables).sort().join(', ')} into ${shell}\n`);
+    const env = { ...process.env, ...variables, NOTIS_VAULT_KEY_NAMES: Object.keys(variables).sort().join(',') };
+    return runScrubbedCommand([shell], env, variables);
+  },
+}, {
+  command_path: ['vault', 'check-env'],
+  summary: 'Compare a .env.example file against stored Vault/repository keys and report missing key names.',
+  when_to_use: 'Check which keys a repository workspace still needs before asking the user for missing keys.',
+  args_schema: {
+    options: [
+      { flags: '--file <path>', description: 'Path to .env.example (default .env.example).' },
+      { flags: '--repository <name>', description: 'Check repository secrets for this repository short name.' },
+      { flags: '--space <space_id>', description: 'Check Space-linked keys for this Space.' },
+    ],
+  },
+  examples: ['notis vault check-env --file .env.example --repository notis'],
+  mutates: false, idempotent: true, require_auth: true,
+  backend_call: { type: 'http', path: PATH },
+  async handler(ctx) {
+    const filePath = ctx.options.file || '.env.example';
+    let envExampleText;
+    try {
+      envExampleText = readFileSync(filePath, 'utf8');
+    } catch {
+      throw usageError(`Could not read ${filePath}. Pass --file <path> to your .env.example.`);
+    }
+    const { payload, requestId } = await call(ctx, {
+      action: 'check_env',
+      env_example: envExampleText,
+      ...(ctx.options.repository ? { repository: ctx.options.repository } : {}),
+      ...(ctx.options.space ? { space_id: ctx.options.space } : {}),
+    });
+    const present = Array.isArray(payload?.present) ? payload.present : [];
+    const missing = Array.isArray(payload?.missing) ? payload.missing : [];
+    const summary = missing.length
+      ? `Present (${present.length}): ${present.map(p => p.name).join(', ') || 'none'}\nMissing (${missing.length}): ${missing.map(m => m.name).join(', ')}`
+      : `All ${present.length} keys from ${filePath} are already in Vault.`;
+    return ctx.output.emitSuccess({
+      command: 'vault check-env',
+      data: payload,
+      meta: { mutating: false, request_id: requestId },
+      humanSummary: summary,
+    });
+  },
+}];

@@ -11,7 +11,7 @@ import type { AgentContextContent, AgentContextItem, AgentContextSource } from '
 import type { ComponentType, ReactNode } from 'react';
 import type { NotisQueryClient } from './queryCache';
 import type { NotisSpaceSkeleton } from './skeleton';
-import type { SpaceRuntimeDescriptor, SpaceActionOptions, SpaceDocumentBodyRequest, SpaceDocumentBodyResult, SpaceViewerReadOperation, SpaceShownOptions, SpaceCloudComputerTransport, SpaceConnectionsTransport, SpaceFilesTransport, SpaceThreadsTransport, SpaceThreadItemTransport, SpaceCommentsTransport } from './space';
+import type { SpaceRuntimeDescriptor, SpaceActionOptions, SpaceDocumentBodyRequest, SpaceDocumentBodyResult, SpaceViewerReadOperation, SpaceShownOptions, SpaceCloudComputerTransport, SpaceConnectionsTransport, SpaceVaultTransport, SpaceFilesTransport, SpaceThreadsTransport, SpaceThreadItemTransport, SpaceCommentsTransport } from './space';
 
 // ---------------------------------------------------------------------------
 // Database types
@@ -627,6 +627,11 @@ export interface NotisRuntime {
    * connect flow from the person's click. Absent on Sites, links, verification harnesses and older hosts.
    */
   spaceConnections?: SpaceConnectionsTransport;
+  /**
+   * Space-only Vault key reader (`useVaultKey`): reads a `page: true` Vault key declared by this Space.
+   * On public Sites, the server returns `site_disabled` unless an Editor explicitly enabled Public Site access.
+   */
+  spaceVault?: SpaceVaultTransport;
   /**
    * Space-only files attached from a view to a database's files column (comment pictures): the signed-in Editor's
    * own upload into Notis's private EU storage. Absent on Sites, previews, verification harnesses and older hosts.
