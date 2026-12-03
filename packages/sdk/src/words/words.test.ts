@@ -291,6 +291,22 @@ test('a known refused document dependency has bilingual safe words; other Space 
   }
 });
 
+test('a rate-limited Space action says so in both languages; an unconfirmed write says it may have gone through', () => {
+  const failure = (code: string) => Object.assign(new Error('private server diagnostic'), {
+    name: 'SpaceActionError', code, status: 'failed', requestId: 'owned-request',
+  });
+  assert.deepEqual(actionErrorReason(failure('rate_limited')), {
+    en: 'Too many requests right now. Wait a few seconds, then retry.',
+    fr: 'Trop de requêtes en ce moment. Attends quelques secondes, puis réessaie.',
+  });
+  assert.deepEqual(actionErrorReason(failure('rate_limited_unconfirmed')), {
+    en: 'Too many requests right now, so this change may or may not have gone through.',
+    fr: 'Trop de requêtes en ce moment : ce changement est peut-être passé, peut-être pas.',
+  });
+  assert.equal(actionErrorReason(Object.assign(failure('rate_limited'), { name: 'Error' })), null,
+    'only the host bridge’s failures carry these words');
+});
+
 test('unarchive reads Move to triage, never a Space\u2019s name; a Space names its own first stop', async () => {
   const { resolveActionRef } = await import('./actions');
   assert.deepEqual(STANDARD_ACTIONS.unarchive.label, { en: 'Move to triage', fr: 'D\u00e9placer vers le tri' });

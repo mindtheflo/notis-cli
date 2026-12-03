@@ -76,6 +76,16 @@ export function actionErrorReason(error: unknown): Words | string | null {
       fr: 'Ce document est utilisé par un Space. Déplace ou mets à la corbeille ses Spaces liés d’abord.',
     };
   }
+  // The provider rate limited the call: `rate_limited` took no effect and may be retried in a moment;
+  // `rate_limited_unconfirmed` is a write that may have gone through (the toast says to check first).
+  if (name === 'SpaceActionError' && code === 'rate_limited') {
+    return { en: 'Too many requests right now. Wait a few seconds, then retry.',
+      fr: 'Trop de requêtes en ce moment. Attends quelques secondes, puis réessaie.' };
+  }
+  if (name === 'SpaceActionError' && code === 'rate_limited_unconfirmed') {
+    return { en: 'Too many requests right now, so this change may or may not have gone through.',
+      fr: 'Trop de requêtes en ce moment : ce changement est peut-être passé, peut-être pas.' };
+  }
   if (name !== 'ActionError' || code !== 'notis_action_error') return null;
   return typeof reason === 'string' || isWords(reason) ? reason : null;
 }

@@ -513,6 +513,16 @@ test('toast: a reason line says why items failed or adds a note; a thrown Action
   await press('s');
   assert.equal(words(), 'That did not work. Try again.');
   assert.equal(reason(), null, 'a plain error keeps its message out of the toast');
+  // A write the provider rate limited may have gone through: check first, never "Try again".
+  error = Object.assign(new Error('server words'), { name: 'SpaceActionError', code: 'rate_limited_unconfirmed', requestId: 'r' });
+  await press('s');
+  assert.equal(words(), 'We could not confirm the result. Check before trying again.');
+  assert.equal(reason(), 'Too many requests right now, so this change may or may not have gone through.');
+  // A rate-limited call that took no effect may be retried in a moment.
+  error = Object.assign(new Error('server words'), { name: 'SpaceActionError', code: 'rate_limited', requestId: 'r' });
+  await press('s');
+  assert.equal(words(), 'That did not work. Try again.');
+  assert.equal(reason(), 'Too many requests right now. Wait a few seconds, then retry.');
 });
 
 test('toast: Undo stays on screen, busy, while it runs and Z does nothing then; a failed Undo says why; Dismiss hides it', async () => {

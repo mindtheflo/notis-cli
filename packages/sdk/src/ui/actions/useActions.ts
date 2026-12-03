@@ -269,7 +269,12 @@ export function useActions<T>(refs: readonly ActionRef<T>[], handlers: ActionHan
       else if (reason) notify(reason, { undo });
       return { status: 'done', done, failed };
     } catch (error) {
-      notify(error instanceof DeleteActionTimeout ? ACTION_WORDS.resultUnknown : ACTION_WORDS.failed,
+      // A result nobody could confirm (a stalled delete, a write the provider rate limited) says to check
+      // before trying again, never "Try again": a second run could repeat a change that went through.
+      const unconfirmed = error instanceof DeleteActionTimeout
+        || (error as { name?: unknown; code?: unknown } | null)?.name === 'SpaceActionError'
+          && (error as { code?: unknown }).code === 'rate_limited_unconfirmed';
+      notify(unconfirmed ? ACTION_WORDS.resultUnknown : ACTION_WORDS.failed,
         { tone: 'danger', reason: actionErrorReason(error) });
       optionsRef.current.onError?.(error, { id: action.id });
       return { status: 'failed', done: [], failed: targets };
