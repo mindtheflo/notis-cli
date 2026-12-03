@@ -73,7 +73,7 @@ export interface CommentRecord {
 
 /**
  * What an agent ran on, as the server recorded it (`agent.runtime`): the harness (`provider`: notis, codex,
- * claude_code, kimi, grok, opencode_go, muse, cursor_agent, kiro or antigravity), its name (`label`), the model, the
+ * claude_code, kimi, grok, copilot, opencode_go, muse, cursor_agent, kiro or antigravity), its name (`label`), the model, the
  * intelligence level or reasoning effort and the speed. Each part is null when it was not recorded.
  */
 export interface CommentAgentRuntime {
