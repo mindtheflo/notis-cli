@@ -20,3 +20,7 @@ export {
 export type { SelectionBarFit, SelectionBarProps, SelectionBarState, UseSelectionBarOptions } from './SelectionBar';
 export { REORDER_DRAG_TYPE, REORDER_WORDS, chainReorderProps, dropIndex, useReorder } from './useReorder';
 export type { Reorder, ReorderChange, ReorderItemProps, ReorderOrientation, UseReorderOptions } from './useReorder';
+export {
+  TOUCH_DRAG_CANCEL_SLOP_PX, TOUCH_DRAG_HOLD_MS, TOUCH_DRAG_LIFT_PX, elementsAtPoint, startTouchDrag, useFinePointerDrag,
+} from './touchDrag';
+export type { TouchDragOptions } from './touchDrag';

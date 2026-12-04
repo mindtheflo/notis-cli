@@ -13,9 +13,10 @@
  */
 
 import { createElement, useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent,
-  type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+  type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react';
 import { w, type Words } from '../../words';
 import { flag, useIsoLayoutEffect, useLatest, useStableId, useT } from '../util';
+import { elementsAtPoint, startTouchDrag, useFinePointerDrag } from './touchDrag';
 
 /** The drag data type a reorder drag carries (the moved id). */
 export const REORDER_DRAG_TYPE = 'application/x-notis-reorder';
@@ -69,6 +70,7 @@ export interface ReorderItemProps {
   onDragLeave?: (event: ReactDragEvent<HTMLElement>) => void;
   onDrop?: (event: ReactDragEvent<HTMLElement>) => void;
   onDragEnd?: (event: ReactDragEvent<HTMLElement>) => void;
+  onTouchStart?: (event: ReactTouchEvent<HTMLElement>) => void;
   onKeyDown?: (event: ReactKeyboardEvent<HTMLElement>) => void;
 }
 
@@ -115,6 +117,7 @@ export function useReorder<T>(options: UseReorderOptions<T>): Reorder<T> {
   const { items: natural, getId, enabled = true, orientation = 'vertical' } = options;
   const t = useT();
   const latest = useLatest(options);
+  const finePointerDrag = useFinePointerDrag();
   const hintId = useStableId('nui-reorder-hint');
 
   const naturalIds = useMemo(() => natural.map(getId), [natural, getId]);
@@ -191,17 +194,31 @@ export function useReorder<T>(options: UseReorderOptions<T>): Reorder<T> {
     setDragState(null);
   }, []);
   /** Where a drop over this item would put the dragged one, or null when it would not move. */
-  const target = (overId: string, event: ReactDragEvent<HTMLElement>) => {
+  const targetAt = (overId: string, element: HTMLElement, clientX: number, clientY: number) => {
     const from = current.current.ids.indexOf(dragging.current ?? '');
     const over = current.current.ids.indexOf(overId);
     if (from < 0 || over < 0) return null;
-    const rect = event.currentTarget.getBoundingClientRect();
+    const rect = element.getBoundingClientRect();
     const horizontal = latest.current.orientation === 'horizontal' || latest.current.orientation === 'both';
-    const before = horizontal && rect.width > 0 ? event.clientX < rect.left + rect.width / 2
-      : rect.height > 0 ? event.clientY < rect.top + rect.height / 2 : over < from;
+    const before = horizontal && rect.width > 0 ? clientX < rect.left + rect.width / 2
+      : rect.height > 0 ? clientY < rect.top + rect.height / 2 : over < from;
     const side: 'before' | 'after' = before ? 'before' : 'after';
     const to = dropIndex(from, over, side);
     return to === from ? null : { side, to };
+  };
+  const target = (overId: string, event: ReactDragEvent<HTMLElement>) =>
+    targetAt(overId, event.currentTarget, event.clientX, event.clientY);
+  const hitReorderTarget = (element: HTMLElement, clientX: number, clientY: number) => {
+    const root = element.getRootNode() as Document | ShadowRoot;
+    const hit = elementsAtPoint(root, clientX, clientY);
+    for (const candidate of hit) {
+      const row = candidate.closest('[data-reorder]') as HTMLElement | null;
+      if (!row) continue;
+      for (const [candidateId, candidateNode] of nodes.current.entries()) {
+        if (candidateNode === row) return { id: candidateId, node: candidateNode };
+      }
+    }
+    return null;
   };
 
   // ---- keyboard: focus follows the moved item ----
@@ -267,7 +284,7 @@ export function useReorder<T>(options: UseReorderOptions<T>): Reorder<T> {
     if (!movable) return props;
     return {
       ...props,
-      draggable: true,
+      ...(finePointerDrag ? { draggable: true } : {}),
       'aria-describedby': hintId,
       'data-dragging': flag(dragState?.id === id),
       onDragStart: (event) => {
@@ -285,6 +302,35 @@ export function useReorder<T>(options: UseReorderOptions<T>): Reorder<T> {
         }
       },
       onDragEnd: endDrag,
+      onTouchStart: (event) => {
+        const element = event.currentTarget;
+        startTouchDrag(event, {
+          scrollContainer: () => element.closest('[data-nui-scroll], [role="list"], [role="listbox"]') as HTMLElement | null,
+          onStart: () => {
+            dragging.current = id;
+            setDragState({ id, over: null, side: 'before' });
+            const label = (element.textContent ?? '').trim().split(/\s+/).slice(0, 8).join(' ');
+            return label || id;
+          },
+          onMove: (x, y) => {
+            if (dragging.current === null) return;
+            const hit = hitReorderTarget(element, x, y);
+            const found = hit ? targetAt(hit.id, hit.node, x, y) : null;
+            const over = found && hit ? hit.id : null;
+            const side = found?.side ?? 'before';
+            setDragState((prev) => (prev && prev.over === over && prev.side === side ? prev
+              : { id: dragging.current!, over, side }));
+          },
+          onDrop: (x, y) => {
+            const moved = dragging.current;
+            const hit = moved !== null ? hitReorderTarget(element, x, y) : null;
+            const found = hit ? targetAt(hit.id, hit.node, x, y) : null;
+            endDrag();
+            if (moved !== null && found) move(moved, found.to);
+          },
+          onCancel: endDrag,
+        });
+      },
       onKeyDown: (event) => {
         if (event.target !== event.currentTarget || event.defaultPrevented) return;
         if (!event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
@@ -325,7 +371,7 @@ type Handler<E> = ((event: E) => void) | undefined;
 export function chainReorderProps<P extends object>(own: P, reorder: ReorderItemProps): P & ReorderItemProps {
   const out = { ...own, ...reorder } as Record<string, unknown>;
   const mine = own as Record<string, unknown>;
-  for (const key of ['onDragStart', 'onDragOver', 'onDragLeave', 'onDrop', 'onDragEnd', 'onKeyDown'] as const) {
+  for (const key of ['onDragStart', 'onDragOver', 'onDragLeave', 'onDrop', 'onDragEnd', 'onTouchStart', 'onKeyDown'] as const) {
     const a = mine[key] as Handler<unknown>;
     const b = reorder[key] as Handler<unknown>;
     if (a && b) out[key] = (event: unknown) => { a(event); b(event); };

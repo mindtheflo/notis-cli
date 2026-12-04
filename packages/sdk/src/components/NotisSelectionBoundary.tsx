@@ -3,7 +3,7 @@ import React, { useCallback } from 'react';
 import { useNotisRuntime } from '../provider';
 import type { ContextResource, ContextSelection, NotisRuntime } from '../runtime';
 import { newSelectionId } from './selectionId';
-import { trimRange } from './selectionRange';
+import { getSelectionRangesIn, trimRange } from './selectionRange';
 
 export const NOTIS_CONTEXT_CLIPBOARD_TYPE = 'application/x-notis-context+json';
 
@@ -47,11 +47,12 @@ export function addCopiedSelectionToClipboard(
   if (!event.clipboardData || target?.closest?.('input,textarea')) return null;
   // An inner boundary already quoted this copy: its resource wins over an outer default.
   if (event.clipboardData.getData(NOTIS_CONTEXT_CLIPBOARD_TYPE)) return null;
-  const scope = boundary.getRootNode() as ShadowRoot & { getSelection?: () => Selection | null };
-  const selection = scope?.getSelection?.() || window.getSelection();
-  if (!selection?.rangeCount) return null;
+  const hit = getSelectionRangesIn(boundary);
+  if (!hit || hit.ranges.length === 0) return null;
+  const { selection, ranges: liveRanges } = hit;
   // A paragraph selected by clicking ends at the next block's start, often past the boundary: its words are still here.
-  const live = selection.getRangeAt(0);
+  const live = liveRanges[0]!;
+  if (live.collapsed) return null;
   const range = trimRange(live);
   if (!boundary.contains(range.startContainer) || !boundary.contains(range.endContainer)) return null;
   const editorWrote = event.nativeEvent?.defaultPrevented ?? event.defaultPrevented;
@@ -59,9 +60,9 @@ export function addCopiedSelectionToClipboard(
   // A handler that cancelled the copy and wrote nothing at all blocked it: quote nothing.
   if (editorWrote && !wrotePlain && !event.clipboardData.getData('text/html')) return null;
   // A paragraph selected by clicking is copied as its words, without the next block it reaches into.
-  const trimmed = range !== live && selection.rangeCount === 1;
-  const ranges = trimmed ? [range] : Array.from({ length: selection.rangeCount }, (_, index) => selection.getRangeAt(index));
-  const text = wrotePlain || (trimmed ? range.toString() : selection.toString());
+  const trimmed = range !== live && liveRanges.length === 1;
+  const ranges = trimmed ? [range] : liveRanges;
+  const text = wrotePlain || (trimmed ? range.toString() : selection.toString() || ranges.map(r => r.toString()).join(''));
   if (!text.trim()) return null;
 
   const payload: ContextSelection = { ...context, id: newSelectionId(), text };

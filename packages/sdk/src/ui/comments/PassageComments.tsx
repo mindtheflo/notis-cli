@@ -35,7 +35,7 @@ import {
   PASSAGE_COMMENT_EVENT, SELECTION_BAR_COMMENTS_ATTR, locatePassage, passageAt, type PassageAnchor,
 } from './passageModel';
 import { createPortal } from 'react-dom';
-import { trimRange } from '../../components/selectionRange';
+import { clearSelectionInTree, getSelectionRangeIn, hasSelectionIn, trimRange } from '../../components/selectionRange';
 import { markHostPane, useHostCommentSource, useHostComments } from './hostComments';
 import { useHandedPaneKey } from './handover';
 import { usePaneOutlet } from './paneOutlet';
@@ -236,12 +236,6 @@ const sameEnds = (a: SelectionEnds, b: SelectionEnds) => a.startContainer === b.
 /** How long a touch selection rests before the Comment button is placed for it again. */
 const TOUCH_SETTLE_MS = 450;
 
-function selectionOf(el: HTMLElement): Selection | null {
-  const root = el.getRootNode() as Document | (ShadowRoot & { getSelection?: () => Selection | null });
-  const own = 'getSelection' in root && typeof root.getSelection === 'function' ? root.getSelection() : null;
-  return own ?? el.ownerDocument.defaultView?.getSelection() ?? null;
-}
-
 export interface CommentableRichTextProps {
   comments: PassageCommentController;
   /** The field's key, as declared in `fields`. */
@@ -342,13 +336,23 @@ function ShownCommentableRichText({ comments, field, children, className }: Comm
   // The selection the Comment button was placed for: it goes as soon as the selection is cleared (a click away, Cite),
   // leaves the text or becomes another one, until that one is read again (MGR-386, SPC-470).
   const readEnds = useRef<SelectionEnds | null>(null);
+  const interactingPick = useRef(false);
+  const interactingPickTimerRef = useRef<{ view: Window; id: number } | null>(null);
+  const clearInteractingPick = () => {
+    interactingPick.current = false;
+    const timer = interactingPickTimerRef.current;
+    if (timer) {
+      timer.view.clearTimeout(timer.id);
+      interactingPickTimerRef.current = null;
+    }
+  };
   const readSelection = () => {
+    if (interactingPick.current) return;
     const box = wrap.current;
     const root = textRoot.current;
     if (!box || !root) return;
     const holder = textHolder(root);
-    const selection = selectionOf(root);
-    const live = selection && selection.rangeCount ? selection.getRangeAt(0) : null;
+    const live = getSelectionRangeIn(root)?.range ?? null;
     // A paragraph selection ends at the next block's start, outside this text: read it up to its last word.
     const range = live && trimRange(live);
     readEnds.current = null;
@@ -402,6 +406,8 @@ function ShownCommentableRichText({ comments, field, children, className }: Comm
   useEffect(() => () => {
     const settle = settleRef.current;
     if (settle) settle.view.clearTimeout(settle.id);
+    const pickTimer = interactingPickTimerRef.current;
+    if (pickTimer) pickTimer.view.clearTimeout(pickTimer.id);
   }, []);
   useEffect(() => {
     const root = textRoot.current;
@@ -410,8 +416,8 @@ function ShownCommentableRichText({ comments, field, children, className }: Comm
     const view = document.defaultView;
     const scope = root.getRootNode() as Document | ShadowRoot;
     const onSelectionChange = () => {
-      const selection = selectionOf(root);
-      const range = selection && selection.rangeCount ? selection.getRangeAt(0) : null;
+      if (interactingPick.current) return;
+      const range = getSelectionRangeIn(root)?.range ?? null;
       const kept = readEnds.current;
       if (range && !range.collapsed && kept && sameEnds(endsOf(range), kept)) return;
       setSelected(null);
@@ -465,8 +471,7 @@ function ShownCommentableRichText({ comments, field, children, className }: Comm
   const onClick = (event: ReactMouseEvent<HTMLDivElement>) => {
     const box = wrap.current;
     if (!box) return;
-    const selection = selectionOf(box);
-    if (selection && !selection.isCollapsed) return;
+    if (hasSelectionIn(box)) return;
     const origin = box.getBoundingClientRect();
     const x = event.clientX - origin.left;
     const y = event.clientY - origin.top;
@@ -493,11 +498,46 @@ function ShownCommentableRichText({ comments, field, children, className }: Comm
       ))}
       {selected ? (
         <div className="nui-passage-pick" data-place={selected.place}
-          style={{ top: selected.top, left: selected.left }}>
+          style={{ top: selected.top, left: selected.left }}
+          onPointerDown={(event) => {
+            event.stopPropagation();
+            const view = wrap.current?.ownerDocument.defaultView;
+            clearInteractingPick();
+            interactingPick.current = true;
+            if (view) {
+              const id = view.setTimeout(() => {
+                interactingPickTimerRef.current = null;
+                interactingPick.current = false;
+                const root = textRoot.current;
+                const live = root ? getSelectionRangeIn(root)?.range ?? null : null;
+                if (!live || live.collapsed) setSelected(null);
+              }, 500);
+              interactingPickTimerRef.current = { view, id };
+            }
+          }}
+          onTouchStart={(event) => {
+            event.stopPropagation();
+            const view = wrap.current?.ownerDocument.defaultView;
+            clearInteractingPick();
+            interactingPick.current = true;
+            if (view) {
+              const id = view.setTimeout(() => {
+                interactingPickTimerRef.current = null;
+                interactingPick.current = false;
+                const root = textRoot.current;
+                const live = root ? getSelectionRangeIn(root)?.range ?? null : null;
+                if (!live || live.collapsed) setSelected(null);
+              }, 500);
+              interactingPickTimerRef.current = { view, id };
+            }
+          }}
+          onTouchEnd={(event) => event.stopPropagation()}
+          onMouseUp={(event) => event.stopPropagation()}>
           <CommentButton comments={comments} onPick={() => {
+            clearInteractingPick();
             comments.startDraft(selected.passage);
             setSelected(null);
-            if (wrap.current) selectionOf(wrap.current)?.removeAllRanges();
+            clearSelectionInTree(wrap.current);
           }} />
         </div>
       ) : null}

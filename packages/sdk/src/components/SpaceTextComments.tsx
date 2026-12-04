@@ -18,6 +18,7 @@ import type { NotisRuntime } from '../runtime';
 import type { SpaceCommentAnchor, SpaceCommentRow, SpaceCommentsTransport } from '../space';
 import { PASSAGE_COMMENT_EVENT, locatePassage, passageAt } from '../ui/comments/passageModel';
 import { setChangedPassages } from '../ui/comments/textHighlights';
+import { hasSelectionIn } from './selectionRange';
 
 /** Text a passage is never read from: styles, scripts and the selection bar. */
 const SKIP_TEXT = 'style, script, noscript, template, [data-notis-selection-ui], [data-notis-comment-skip]';
@@ -229,8 +230,7 @@ export function SpaceTextComments({ root, runtime }: { root: RefObject<HTMLEleme
     if (!element || !transport?.revealComment) return undefined;
     const onClick = (event: MouseEvent) => {
       if (event.button !== 0 || event.defaultPrevented) return;
-      const selection = element.ownerDocument.getSelection?.();
-      if (selection && !selection.isCollapsed) return;
+      if (hasSelectionIn(element)) return;
       for (const [id, range] of located.current) {
         const hit = Array.from(range.getClientRects?.() ?? []).some(rect => event.clientX >= rect.left
           && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom);

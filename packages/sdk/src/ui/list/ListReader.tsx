@@ -30,8 +30,9 @@
 
 import {
   startTransition, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type DragEvent as ReactDragEvent,
-  type ReactNode, type Ref,
+  type ReactNode, type Ref, type TouchEvent as ReactTouchEvent,
 } from 'react';
+import { elementsAtPoint, startTouchDrag, useFinePointerDrag } from './touchDrag';
 import { useNotisRuntime } from '../../provider';
 import { useTopBarSearch } from '../../hooks/useTopBarSearch';
 import { useTopBarTitleLeaf } from '../../hooks/useTopBarTitleLeaf';
@@ -328,6 +329,9 @@ export interface ListReaderProps<T> {
    */
   draggable?: boolean | ((item: T) => boolean);
   onDragStart?: (items: T[], event: ReactDragEvent<HTMLElement>) => void;
+  /** Optional touch drag handler for lists whose rows drag to an outside target (e.g. sidebar Spaces on iPad). */
+  touchDraggable?: boolean | ((item: T) => boolean);
+  onTouchDragStart?: (items: T[], event: ReactTouchEvent<HTMLElement>) => void;
   /**
    * Rows can be put in a new order (off when left out): drag one, or press Alt and an arrow key (all four in tiles),
    * Alt+Home or Alt+End. One item moves at a time. The new order shows at once; `onReorder` saves it, and when its
@@ -423,6 +427,7 @@ export const LIST_READER_WORDS = Object.freeze({
   notFound: w('Item not found', 'Élément introuvable'),
   notFoundBody: w('It may have been deleted, or a search or filter hides it.',
     'Il a peut-être été supprimé, ou une recherche ou un filtre le masque.'),
+  dragCount: w('{n} items', '{n} éléments'),
 }) satisfies Readonly<Record<string, Words>>;
 
 /** The words a refusal from `onOpenChange` shows, or null when it let the change happen. */
@@ -759,7 +764,7 @@ function ListReaderInner<T>({
   columns, groupBy, selectable, dragSelect = true, wrap = true, empty, title, tabs, toolbarActions, create, viewMenu, infoLine, filters, search, footer,
   readerLabel, readerActions, crumbLabel = defaultCrumbLabel, crumbRecordKey, readerLayout = 'read', defaultReaderWidth, autoOpen: autoOpenProp = false, renderTile, tileVariant, look = 'plain',
   openParam = 'open', onOpen, itemHref, open: controlledOpen, onOpenChange, listId = 'list', label, className, openInUrl = true,
-  selected: controlledSelected, onSelectedChange, afterAction = 'clear', draggable, onDragStart, loading = false,
+  selected: controlledSelected, onSelectedChange, afterAction = 'clear', draggable, onDragStart, touchDraggable, onTouchDragStart, loading = false,
   hasMore = false, onLoadMore, loadingMore = false, isPending, isDisabled, collapsible = false,
   collapsed: controlledCollapsed, onCollapsedChange, groupCounts = true, apiRef, items: naturalItems, reorder, board,
   prefetchKey = defaultPrefetchKey,
@@ -1503,17 +1508,18 @@ function ListReaderInner<T>({
   // Drag and drop between columns: the line shows where the tiles land.
   const [drop, setDrop] = useState<{ column: string; before: string | null; index: number } | null>(null);
   const dragIds = useRef<string[]>([]);
-  const dropAt = useCallback((columnId: string, event: ReactDragEvent<HTMLElement>) => {
+  const dropAtPoint = useCallback((columnId: string, container: HTMLElement, clientY: number) => {
     const lane = laneIdsRef.current[boardRef.current?.columns.findIndex((column) => column.id === columnId) ?? -1] ?? [];
-    const container = event.currentTarget;
     const tiles = lane.filter((id) => !dragIds.current.includes(id)).flatMap((id) => {
       const el = findRow(container, id);
       if (!el) return [];
       const rect = el.getBoundingClientRect();
       return [{ id, top: rect.top, height: rect.height }];
     });
-    return { column: columnId, ...dropIndex(tiles, event.clientY) };
+    return { column: columnId, ...dropIndex(tiles, clientY) };
   }, [boardRef, laneIdsRef]);
+  const dropAt = useCallback((columnId: string, event: ReactDragEvent<HTMLElement>) =>
+    dropAtPoint(columnId, event.currentTarget, event.clientY), [dropAtPoint]);
   const isListDrag = (event: ReactDragEvent<HTMLElement>) => Array.from(event.dataTransfer?.types ?? []).includes(LIST_DRAG_TYPE);
   const onColumnDragOver = (columnId: string) => (event: ReactDragEvent<HTMLElement>) => {
     if (!boardMove || !isListDrag(event)) return;
@@ -1528,19 +1534,11 @@ function ListReaderInner<T>({
     if (related && event.currentTarget.contains(related)) return;
     setDrop(null);
   };
-  const onColumnDrop = (columnId: string) => (event: ReactDragEvent<HTMLElement>) => {
-    if (!boardMove || !isListDrag(event)) return;
-    event.preventDefault();
-    const place = dropAt(columnId, event);
+  const commitBoardDrop = useCallback((columnId: string, place: { index: number }, dropped: string[]) => {
     setDrop(null);
-    let dropped: string[] = [];
-    try {
-      const parsed: unknown = JSON.parse(event.dataTransfer.getData(LIST_DRAG_TYPE) || '[]');
-      if (Array.isArray(parsed)) dropped = parsed.filter((id): id is string => typeof id === 'string');
-    } catch { /* another list's data: fall back to this list's own drag */ }
-    if (!dropped.length) dropped = dragIds.current;
+    const idsToMove = dropped.length ? dropped : dragIds.current;
     dragIds.current = [];
-    const targets = dropped.map((id) => getItem(id)).filter((item): item is T => item !== undefined);
+    const targets = idsToMove.map((id) => getItem(id)).filter((item): item is T => item !== undefined);
     const column = boardRef.current?.columns.find((entry) => entry.id === columnId);
     const action = controllerRef.current.actions.find((entry) => entry.id === 'move');
     if (!targets.length || !column || !action) return;
@@ -1548,11 +1546,31 @@ function ListReaderInner<T>({
     void choose(action, targets, { value: columnId, label: column.label });
     // A busy move never read it.
     pendingIndex.current = undefined;
+  }, [boardRef, choose, controllerRef, getItem]);
+  const onColumnDrop = (columnId: string) => (event: ReactDragEvent<HTMLElement>) => {
+    if (!boardMove || !isListDrag(event)) return;
+    event.preventDefault();
+    const place = dropAt(columnId, event);
+    let dropped: string[] = [];
+    try {
+      const parsed: unknown = JSON.parse(event.dataTransfer.getData(LIST_DRAG_TYPE) || '[]');
+      if (Array.isArray(parsed)) dropped = parsed.filter((id): id is string => typeof id === 'string');
+    } catch { /* another list's data: fall back to this list's own drag */ }
+    commitBoardDrop(columnId, place, dropped);
   };
   const onTileDragEnd = () => {
     dragIds.current = [];
     setDrop(null);
   };
+  const boardColumnAtPoint = useCallback((root: Document | ShadowRoot, clientX: number, clientY: number) => {
+    for (const candidate of elementsAtPoint(root, clientX, clientY)) {
+      const section = candidate.closest<HTMLElement>('.nui-board-col[data-column]');
+      const columnId = section?.dataset.column;
+      const bodyEl = section?.querySelector<HTMLElement>('.nui-board-body');
+      if (columnId && bodyEl) return { columnId, bodyEl };
+    }
+    return null;
+  }, []);
 
   const visible = () => {
     const root = rootRef.current;
@@ -1697,15 +1715,23 @@ function ListReaderInner<T>({
   }), [canSelect, controller.actions.length, rowMore, selection.toggle, stateOf]);
 
   // A board that moves tiles drags them unless `draggable` says otherwise.
+  const finePointerDrag = useFinePointerDrag();
   const dragOn = draggable ?? boardMove;
   const canDrag = (item: T, id: string) => !!dragOn && !blockedIds.has(id)
     && (typeof dragOn === 'function' ? dragOn(item) : true);
-  const dragStart = (id: string, event: ReactDragEvent<HTMLElement>) => {
+  const touchDragOn = touchDraggable ?? (boardMove ? dragOn : Boolean(onTouchDragStart));
+  const canTouchDrag = (item: T, id: string) => !!touchDragOn && !blockedIds.has(id)
+    && (typeof touchDragOn === 'function' ? touchDragOn(item) : true);
+  const carriedItemsFor = (id: string) => {
     const sel = selectionRef.current;
     const carried = canSelect && sel.isSelected(id)
       ? ids.filter((entry) => sel.isSelected(entry) && !blockedIds.has(entry)) : [id];
-    dragIds.current = carried;
     const dragged = carried.map((entry) => byId.get(entry)).filter((entry): entry is T => entry !== undefined);
+    return { carried, dragged };
+  };
+  const dragStart = (id: string, event: ReactDragEvent<HTMLElement>) => {
+    const { carried, dragged } = carriedItemsFor(id);
+    dragIds.current = carried;
     const data = event.dataTransfer;
     if (data) {
       try {
@@ -1717,6 +1743,41 @@ function ListReaderInner<T>({
       }
     }
     onDragStart?.(dragged, event);
+  };
+  const tileTouchStart = (id: string, event: ReactTouchEvent<HTMLElement>) => {
+    if (boardMove) {
+      const element = event.currentTarget;
+      startTouchDrag(event, {
+        scrollContainer: () => scrollRef.current,
+        onStart: () => {
+          const { carried } = carriedItemsFor(id);
+          dragIds.current = carried;
+          const label = (element.textContent ?? '').trim().split(/\s+/).slice(0, 8).join(' ');
+          return carried.length > 1 ? t(LIST_READER_WORDS.dragCount).replace('{n}', String(carried.length)) : (label || id);
+        },
+        onMove: (x, y) => {
+          const root = element.getRootNode() as Document | ShadowRoot;
+          const hit = boardColumnAtPoint(root, x, y);
+          if (!hit) { setDrop(null); return; }
+          const next = dropAtPoint(hit.columnId, hit.bodyEl, y);
+          setDrop((previous) => (previous && previous.column === next.column && previous.before === next.before
+            && previous.index === next.index ? previous : next));
+        },
+        onDrop: (x, y) => {
+          const root = element.getRootNode() as Document | ShadowRoot;
+          const hit = boardColumnAtPoint(root, x, y);
+          if (!hit) { onTileDragEnd(); return; }
+          const place = dropAtPoint(hit.columnId, hit.bodyEl, y);
+          commitBoardDrop(hit.columnId, place, dragIds.current);
+        },
+        onCancel: onTileDragEnd,
+      });
+      return;
+    }
+    if (onTouchDragStart) {
+      const { dragged } = carriedItemsFor(id);
+      if (dragged.length) onTouchDragStart(dragged, event);
+    }
   };
 
   // Only a list whose open id lives in a URL has a page per item unless the caller names it.
@@ -1736,8 +1797,12 @@ function ListReaderInner<T>({
       ...(pending ? { 'data-pending': '', 'aria-busy': true } : {}),
       ...(disabled ? { 'data-disabled': '', 'aria-disabled': true } : {}),
       ...(canDrag(item, id) ? {
-        draggable: true, onDragStart: (event: ReactDragEvent<HTMLElement>) => dragStart(id, event),
+        ...(finePointerDrag ? { draggable: true } : {}),
+        onDragStart: (event: ReactDragEvent<HTMLElement>) => dragStart(id, event),
         ...(boardOn ? { onDragEnd: onTileDragEnd } : {}),
+      } : {}),
+      ...(canTouchDrag(item, id) && (boardMove || Boolean(onTouchDragStart)) ? {
+        onTouchStart: (event: ReactTouchEvent<HTMLElement>) => tileTouchStart(id, event),
       } : {}),
       ...(boardOn && drop?.before === id ? { 'data-drop-before': '' } : {}),
     };

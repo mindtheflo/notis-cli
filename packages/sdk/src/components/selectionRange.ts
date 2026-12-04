@@ -63,3 +63,102 @@ export function trimRange(range: Range): Range {
   if (!endsOnWords) trimmed.setEnd(last.node, last.offset);
   return trimmed;
 }
+
+type ShadowSelectionHost = ShadowRoot & { getSelection?: () => Selection | null };
+type ComposedRangeSelection = Selection & {
+  getComposedRanges?: (optionsOrRoot?: { shadowRoots?: ShadowRoot[] } | ShadowRoot, ...moreRoots: ShadowRoot[]) => StaticRange[];
+};
+
+function isShadowRootNode(node: Node | null | undefined): node is ShadowRoot {
+  return Boolean(node && node.nodeType === 11 && 'host' in node && (node as ShadowRoot).host != null);
+}
+
+/** Collects every ShadowRoot ancestor of `node`, innermost first (empty in light DOM). */
+export function shadowRootsOf(node: Node): ShadowRoot[] {
+  const roots: ShadowRoot[] = [];
+  let root = node.getRootNode?.();
+  while (isShadowRootNode(root)) {
+    roots.push(root);
+    root = root.host.getRootNode?.();
+  }
+  return roots;
+}
+
+function composedRangesFrom(selection: ComposedRangeSelection, shadowRoots: ShadowRoot[], doc: Document): Range[] {
+  if (typeof selection.getComposedRanges !== 'function') return [];
+  let statics: StaticRange[] = [];
+  try {
+    statics = selection.getComposedRanges({ shadowRoots });
+  } catch {
+    // Safari 17 shipped an earlier positional signature: getComposedRanges(shadowRoot, ...).
+    try { statics = selection.getComposedRanges(...shadowRoots); } catch { return []; }
+  }
+  const ranges: Range[] = [];
+  for (const sr of statics) {
+    if (!sr || !sr.startContainer || !sr.endContainer || sr.collapsed) continue;
+    // Range.prototype.setEnd silently collapses cross-root boundaries instead of throwing; skip them explicitly.
+    if (sr.startContainer.getRootNode?.() !== sr.endContainer.getRootNode?.()) continue;
+    try {
+      const range = doc.createRange();
+      range.setStart(sr.startContainer, sr.startOffset);
+      range.setEnd(sr.endContainer, sr.endOffset);
+      if (!range.collapsed) ranges.push(range);
+    } catch {
+      // Static ranges with invalid offsets cannot form a single live Range.
+    }
+  }
+  return ranges;
+}
+
+/**
+ * Reads the live selection ranges in `node`'s tree, working across both Chromium (`ShadowRoot.getSelection`)
+ * and WebKit/Safari/iPadOS (`Selection.getComposedRanges({ shadowRoots })`, which Safari uses because
+ * `ShadowRoot.prototype.getSelection` does not exist in WebKit).
+ */
+export function getSelectionRangesIn(node: Node): { selection: Selection; ranges: Range[] } | null {
+  const doc = node.nodeType === 9 ? (node as Document) : node.ownerDocument;
+  if (!doc) return null;
+  const shadowRoots = shadowRootsOf(node);
+  if (shadowRoots.length > 0) {
+    const own = (shadowRoots[0] as ShadowSelectionHost).getSelection?.() ?? null;
+    if (own && own.rangeCount > 0) {
+      const ranges = Array.from({ length: own.rangeCount }, (_, i) => own.getRangeAt(i));
+      return { selection: own, ranges };
+    }
+    const winSel = doc.defaultView?.getSelection?.() as ComposedRangeSelection | null | undefined;
+    if (!winSel) return null;
+    const composed = composedRangesFrom(winSel, shadowRoots, doc);
+    if (composed.length > 0) return { selection: winSel, ranges: composed };
+    if (winSel.rangeCount > 0) {
+      return { selection: winSel, ranges: Array.from({ length: winSel.rangeCount }, (_, i) => winSel.getRangeAt(i)) };
+    }
+    return null;
+  }
+  const winSel = doc.defaultView?.getSelection?.() ?? null;
+  if (!winSel || winSel.rangeCount === 0) return null;
+  return { selection: winSel, ranges: Array.from({ length: winSel.rangeCount }, (_, i) => winSel.getRangeAt(i)) };
+}
+
+/** Reads the primary live Range in `node`'s tree (including Shadow DOM on Safari/iPadOS). */
+export function getSelectionRangeIn(node: Node): { selection: Selection; range: Range } | null {
+  const hit = getSelectionRangesIn(node);
+  return hit && hit.ranges.length > 0 ? { selection: hit.selection, range: hit.ranges[0]! } : null;
+}
+
+/** True when a non-collapsed selection currently exists in `node`'s tree. */
+export function hasSelectionIn(node: Node | null | undefined): boolean {
+  if (!node) return false;
+  const hit = getSelectionRangeIn(node);
+  return Boolean(hit && !hit.range.collapsed);
+}
+
+/** Clears both ShadowRoot (Chromium) and Window (WebKit/light DOM) selections for `node`. */
+export function clearSelectionInTree(node: Node | null | undefined): void {
+  if (!node) return;
+  const shadowRoots = shadowRootsOf(node);
+  if (shadowRoots.length > 0) {
+    (shadowRoots[0] as ShadowSelectionHost).getSelection?.()?.removeAllRanges();
+  }
+  const doc = node.nodeType === 9 ? (node as Document) : node.ownerDocument;
+  doc?.defaultView?.getSelection?.()?.removeAllRanges();
+}

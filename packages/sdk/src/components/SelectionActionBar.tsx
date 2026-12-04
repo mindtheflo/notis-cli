@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useToolkitLocale } from '../ui/engine/hooks';
 import type { Words } from '../words/types';
-import { trimRange } from './selectionRange';
+import { clearSelectionInTree, getSelectionRangeIn, trimRange } from './selectionRange';
 
 /**
  * The floating bar on selected text (truths PRT-087, PRT-090, PRT-094): one dark labelled pill at the end of the
@@ -42,8 +42,9 @@ const TOUCH_GAP = 14;
 
 /**
  * Where the bar goes: after the last selected line when it fits there and no text follows on that line, otherwise
- * just below where the selection ends (above it near the bottom of the viewport). On a touch screen it always goes
- * below, so the system's own Copy menu keeps the space above the selection.
+ * just below where the selection ends (above it near the bottom of the viewport). On a touch phone it goes below
+ * (opposite iOS's Copy menu above); on a touch tablet (viewport >= 700px) iPadOS places its Copy/Find Selection
+ * menu below the selection unless near the bottom edge, so the bar goes above (and flips below near the bottom).
  */
 export function getSelectionBarPosition(
   rects: Rect[],
@@ -51,6 +52,7 @@ export function getSelectionBarPosition(
   bar: { width: number; height: number },
   options: { rightBoundary?: number; trailing?: Rect[]; coarse?: boolean } = {},
 ): { top: number; left: number } {
+  const first = rects[0];
   const last = rects[rects.length - 1];
   const { width, height } = bar;
   const rightBoundary = options.rightBoundary ?? viewport.width;
@@ -64,8 +66,17 @@ export function getSelectionBarPosition(
   }
   const gap = options.coarse ? TOUCH_GAP : GAP;
   const below = last.bottom + gap;
+  const above = last.top - height - gap;
   const left = clampX(options.coarse ? (last.left + last.right - width) / 2 : last.right - width);
-  return { left, top: clampY(below + height <= viewport.height - GAP ? below : last.top - height - gap) };
+  // iPadOS places its system Copy/Find Selection callout below non-editable selections unless within ~80px of the bottom.
+  if (options.coarse && viewport.width >= 700) {
+    const iPadMenuBelow = last.bottom + 80 <= viewport.height;
+    const iPadAbove = first.top - height - gap;
+    const iPadAboveLeft = clampX((first.left + first.right - width) / 2);
+    if (iPadMenuBelow && iPadAbove >= GAP) return { left: iPadAboveLeft, top: clampY(iPadAbove) };
+    return { left, top: clampY(below + height <= viewport.height - GAP ? below : above) };
+  }
+  return { left, top: clampY(below + height <= viewport.height - GAP ? below : above) };
 }
 
 function isCoarsePointer(view: Window | null): boolean {
@@ -87,11 +98,6 @@ function sameEnds(a: Ends, b: Ends): boolean {
 
 function elementOf(node: Node): Element | null {
   return node.nodeType === Node.ELEMENT_NODE ? node as Element : node.parentElement;
-}
-
-function selectionIn(node: Node): Selection | null {
-  const scope = node.getRootNode() as ShadowRoot & { getSelection?: () => Selection | null };
-  return scope.getSelection?.() || node.ownerDocument?.defaultView?.getSelection() || null;
 }
 
 /**
@@ -142,14 +148,26 @@ export function useSelectionAnchor(root: RefObject<HTMLElement | null>, options:
   const pending = useRef<number | undefined>(undefined);
   // The live selection the shown bar was read from: a different one hides the bar until it is read again.
   const shownEnds = useRef<Ends | null>(null);
+  // On iPad with a trackpad/mouse attached, `(pointer: coarse)` stays true; track the active input kind so mouse
+  // selections behave immediately while touch selections use touch positioning and settle timing.
+  const lastPointerType = useRef<string | null>(null);
+  // Guard against iOS/iPadOS collapsing the selection when tapping a button inside the selection bar before click fires.
+  const interactingUi = useRef(false);
+  const interactingTimer = useRef<number | undefined>(undefined);
+
+  const isTouchInput = useCallback((view: Window | null) => {
+    if (lastPointerType.current === 'mouse') return false;
+    if (lastPointerType.current === 'touch' || lastPointerType.current === 'pen') return true;
+    return isCoarsePointer(view);
+  }, []);
 
   const read = useCallback((): SelectionAnchor | null => {
     const node = root.current;
     if (!node) return null;
     const view = node.ownerDocument.defaultView;
-    const selection = selectionIn(node);
-    if (!selection?.rangeCount || selection.isCollapsed || !selection.toString().trim()) return null;
-    const live = selection.getRangeAt(0);
+    const hit = getSelectionRangeIn(node);
+    if (!hit || hit.range.collapsed) return null;
+    const live = hit.range;
     // A paragraph selection ends at the next block's start, often outside the surface: read it up to its last word.
     let range: Range | null = trimRange(live.cloneRange());
     const clipped = !node.contains(range.startContainer) || !node.contains(range.endContainer);
@@ -180,12 +198,18 @@ export function useSelectionAnchor(root: RefObject<HTMLElement | null>, options:
     const position = getSelectionBarPosition(lines.length ? lines : [rect],
       { width: view?.innerWidth ?? 1024, height: view?.innerHeight ?? 768 },
       optionsRef.current.barSize ?? { width: 80, height: 32 },
-      { rightBoundary: bounds.width ? bounds.right : undefined, trailing, coarse: isCoarsePointer(view) });
+      { rightBoundary: bounds.width ? bounds.right : undefined, trailing, coarse: isTouchInput(view) });
     shownEnds.current = endsOf(live);
     return { ...position, text, range };
-  }, [root]);
+  }, [isTouchInput, root]);
 
-  const dismiss = useCallback(() => setAnchor(null), []);
+  const dismiss = useCallback(() => {
+    interactingUi.current = false;
+    const view = root.current?.ownerDocument.defaultView;
+    view?.clearTimeout(interactingTimer.current);
+    interactingTimer.current = undefined;
+    setAnchor(null);
+  }, [root]);
 
   // The bar measured itself: place it again with its real width, so its edge lines up with the selection.
   const barWidth = options.barSize?.width;
@@ -205,10 +229,29 @@ export function useSelectionAnchor(root: RefObject<HTMLElement | null>, options:
     const scope = node.getRootNode() as ShadowRoot | Document;
     // Cheap checks only while the selection moves: no layout until it is read again.
     const liveSelection = () => {
-      const selection = selectionIn(node);
+      const hit = getSelectionRangeIn(node);
+      if (!hit || hit.range.collapsed) return null;
       const inside = (point: Node | null | undefined) => Boolean(point && node.contains(point));
-      if (!selection?.rangeCount || selection.isCollapsed || !(inside(selection.anchorNode) || inside(selection.focusNode))) return null;
-      return selection;
+      if (!(inside(hit.range.startContainer) || inside(hit.range.endContainer))) return null;
+      return hit;
+    };
+    const markUiInteraction = (event: Event) => {
+      const path = typeof event.composedPath === 'function' ? event.composedPath() : [event.target];
+      const inBar = path.some(item => item instanceof Element && Boolean(item.closest('[data-notis-selection-ui]')));
+      if (!inBar) return;
+      interactingUi.current = true;
+      view?.clearTimeout(interactingTimer.current);
+      interactingTimer.current = view?.setTimeout(() => {
+        interactingUi.current = false;
+        interactingTimer.current = undefined;
+        // Re-check live selection in case the touch tap on the bar was cancelled after WebKit collapsed it.
+        if (!liveSelection()) setAnchor(current => current ? null : current);
+      }, 500);
+    };
+    const onPointerDown = (event: Event) => {
+      const pointerType = (event as PointerEvent).pointerType;
+      if (pointerType) lastPointerType.current = pointerType;
+      markUiInteraction(event);
     };
     const capture = (event: Event) => {
       if (event.target instanceof Element && event.target.closest('[data-notis-selection-ui]')) return;
@@ -224,20 +267,22 @@ export function useSelectionAnchor(root: RefObject<HTMLElement | null>, options:
       capture(event);
     };
     const onSelectionChange = () => {
-      if (!isCoarsePointer(view)) {
+      if (interactingUi.current) return;
+      if (!isTouchInput(view)) {
         // A mouse or keyboard selection shows the bar when it ends (mouse up, key up). While it moves, the bar hides
         // as soon as the selection is gone or is no longer the one the bar was read from (a clipped one included).
-        const current = selectionIn(node);
-        const moved = !current?.rangeCount || current.isCollapsed || !shownEnds.current
-          || !sameEnds(endsOf(current.getRangeAt(0)), shownEnds.current);
+        const current = getSelectionRangeIn(node);
+        const moved = !current || current.range.collapsed || !shownEnds.current
+          || !sameEnds(endsOf(current.range), shownEnds.current);
         if (moved) setAnchor(shown => shown ? null : shown);
         return;
       }
-      const selection = liveSelection();
+      const hit = liveSelection();
       // A touch selection has no mouse up: show the bar once its handles stop moving.
       view?.clearTimeout(settle.current);
+      if (hit && shownEnds.current && sameEnds(endsOf(hit.range), shownEnds.current) && anchorRef.current) return;
       setAnchor(current => current ? null : current);
-      if (!selection) return;
+      if (!hit) return;
       settle.current = view?.setTimeout(() => setAnchor(read()), 450);
     };
     const onScroll = () => {
@@ -247,30 +292,44 @@ export function useSelectionAnchor(root: RefObject<HTMLElement | null>, options:
     };
     node.addEventListener('mouseup', capture);
     node.addEventListener('dblclick', capture);
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('touchstart', markUiInteraction, true);
     document.addEventListener('keyup', onKeyUp);
     document.addEventListener('selectionchange', onSelectionChange);
-    if (scope !== document) scope.addEventListener('selectionchange', onSelectionChange);
+    if (scope !== document) {
+      scope.addEventListener('pointerdown', onPointerDown, true);
+      scope.addEventListener('touchstart', markUiInteraction, true);
+      scope.addEventListener('selectionchange', onSelectionChange);
+    }
     view?.addEventListener('scroll', onScroll, true);
     view?.addEventListener('resize', onScroll);
     return () => {
       view?.clearTimeout(settle.current);
       view?.clearTimeout(pending.current);
+      view?.clearTimeout(interactingTimer.current);
+      interactingUi.current = false;
       node.removeEventListener('mouseup', capture);
       node.removeEventListener('dblclick', capture);
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('touchstart', markUiInteraction, true);
       document.removeEventListener('keyup', onKeyUp);
       document.removeEventListener('selectionchange', onSelectionChange);
-      if (scope !== document) scope.removeEventListener('selectionchange', onSelectionChange);
+      if (scope !== document) {
+        scope.removeEventListener('pointerdown', onPointerDown, true);
+        scope.removeEventListener('touchstart', markUiInteraction, true);
+        scope.removeEventListener('selectionchange', onSelectionChange);
+      }
       view?.removeEventListener('scroll', onScroll, true);
       view?.removeEventListener('resize', onScroll);
     };
-  }, [enabled, read, root]);
+  }, [enabled, isTouchInput, read, root]);
 
   return { anchor, dismiss, refresh: () => setAnchor(read()) };
 }
 
 /** Clears the page's selection once its text was cited, so the bar does not linger over it. */
 export function clearSelectionIn(node: Node | null | undefined): void {
-  if (node) selectionIn(node)?.removeAllRanges();
+  clearSelectionInTree(node);
 }
 
 /**
@@ -399,7 +458,8 @@ export function SelectionActionBar({ anchor, actions, onSize }: {
     return () => document.removeEventListener(CITE_SELECTION_EVENT, onCite);
   }, []);
   return <div ref={bar} data-notis-selection-ui role="toolbar" style={{ ...BAR_STYLE, top: anchor.top, left }}
-    onMouseDown={event => event.preventDefault()} onPointerDown={event => event.stopPropagation()}>
+    onMouseDown={event => event.preventDefault()} onPointerDown={event => event.stopPropagation()}
+    onTouchStart={event => event.stopPropagation()}>
     {actions.map((action, index) => <React.Fragment key={action.key}>
       {index > 0 && <span aria-hidden="true" style={{ width: 1, height: 16, background: 'rgb(255 255 255 / 0.14)', margin: '0 1px' }} />}
       <button type="button" title={action.title ?? action.label} onClick={action.onSelect} data-selection-action={action.key}
