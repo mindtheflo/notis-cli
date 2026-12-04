@@ -300,6 +300,8 @@ export interface ListReaderProps<T> {
    * own, for a tool (an editor, a framed Cloud Computer service, a canvas, a player).
    */
   readerLayout?: 'read' | 'fill';
+  /** Preferred reader width in side mode, clamped to available space. Saved user widths still take precedence. */
+  defaultReaderWidth?: number;
   /**
    * Side mode beside the list: open the first item once the list loads (no history step), and with nothing open
    * show "Pick something from the list to read it." in the reader. Default false.
@@ -755,7 +757,7 @@ export function ListReader<T>(props: ListReaderProps<T>) {
 function ListReaderInner<T>({
   getId = defaultGetId, row, reader, actions = [], handlers, openAs, density = 'comfortable', layout = 'list',
   columns, groupBy, selectable, dragSelect = true, wrap = true, empty, title, tabs, toolbarActions, create, viewMenu, infoLine, filters, search, footer,
-  readerLabel, readerActions, crumbLabel = defaultCrumbLabel, crumbRecordKey, readerLayout = 'read', autoOpen: autoOpenProp = false, renderTile, tileVariant, look = 'plain',
+  readerLabel, readerActions, crumbLabel = defaultCrumbLabel, crumbRecordKey, readerLayout = 'read', defaultReaderWidth, autoOpen: autoOpenProp = false, renderTile, tileVariant, look = 'plain',
   openParam = 'open', onOpen, itemHref, open: controlledOpen, onOpenChange, listId = 'list', label, className, openInUrl = true,
   selected: controlledSelected, onSelectedChange, afterAction = 'clear', draggable, onDragStart, loading = false,
   hasMore = false, onLoadMore, loadingMore = false, isPending, isDisabled, collapsible = false,
@@ -2022,7 +2024,7 @@ function ListReaderInner<T>({
       {search && <ListSearch search={search} query={localQuery} setQuery={setLocalQuery} />}
       <div className="nui-lr-body">
         {mode === 'side' ? (
-          <Panels list={listNode} reader={readerNode} resizable
+          <Panels list={listNode} reader={readerNode} resizable defaultReaderWidth={defaultReaderWidth}
             storageKey={storeKey ? `lr:${storeKey}` : undefined} />
         ) : (
           <>
