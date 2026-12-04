@@ -121,13 +121,16 @@ what the page should feel like, and pick the layout that serves that: a working
 list, a board, a calendar, a dashboard, one record at a time, a canvas, a
 reading page, a form. A Space does not have to look like the Space next to it.
 
-Then take what fits from the toolkit. When the view really is a stock shape,
-its piece is the shortest path: a list beside a reader is one `ListReader` of
-about 20 lines ([the sample](references/views.md#write-the-view)), items by
-stage are one `BoardView`, and keys, selection, panels, looks and words come
-with them. When it is not, write your own layout on the hooks and blocks
-(`useShortcut`, `useListKeys`, `useSelection`, `usePanels`, `Section`, `Button`,
-`EmptyState`, `Notice`): your markup, the host's keys and words
+Then take what fits from the toolkit. Its pieces are the path of least
+resistance, not a house layout: keys, selection, panels, the phone layout,
+looks and words come with them. A list beside an
+open item (a queue, an inbox, tickets) is one `ListReader` of about 20 lines
+([the sample](references/views.md#write-the-view)), items by stage are one
+`BoardView`, and pictures that open full size are one `AttachmentGallery`.
+Take the piece when it fits. When you have a better design in mind, build it
+your way: write your own layout on the hooks and blocks (`useShortcut`,
+`useListKeys`, `useSelection`, `usePanels`, `Section`, `Button`, `EmptyState`,
+`Notice`), with your markup and the host's keys and words
 ([the sample](references/views.md#a-view-of-your-own)). Both are normal
 choices; do not bend a request into `ListReader` because it is the closest
 piece, and do not hand-roll what a piece already does well. A piece you rewrite
