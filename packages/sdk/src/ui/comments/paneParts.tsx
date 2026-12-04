@@ -70,9 +70,10 @@ export interface CommentPaneBarProps {
  *   all items, on a page with items); then what the Space adds to its panel.
  * - A second row shows only while those choices are not the usual ones (open threads, this page, this item): one chip
  *   per choice that differs, and a press on it puts that choice back.
- * - Where the host draws the Comments switch (the host panel, `hostDrawsCommentViews`; SPC-2170), the switch takes a
- *   row of its own under this one (`<slot name="views">`): Focus, Running, Later, All and Done replace the toggle and
- *   the Open, Done and All of "...", and the pane tells the host which position it shows (`publishCommentPaneView`).
+ * - Where the host draws the Comments switch (the host panel, `hostDrawsCommentViews`; SPC-2170), the switch sits on
+ *   this row, right after the host's Chat | Comments switch (`<slot name="views">`; Flo, 2026-12-04: "It needs to fit
+ *   on the first line"): Focus, Running, Later, All and Done replace the toggle and the Open, Done and All of "...",
+ *   and the pane tells the host which position it shows (`publishCommentPaneView`).
  */
 export function CommentPaneBar({ controller, rootRef, showCopy = true, waitingCount: listed = controller.waitingCount, runCount = null }: CommentPaneBarProps) {
   // In the host panel the number is the host's own (what waits in the Space on screen), the same as on its switch.
@@ -124,6 +125,7 @@ export function CommentPaneBar({ controller, rootRef, showCopy = true, waitingCo
     <>
       <div className="nui-comment-bar" data-part="pane-bar">
         <slot name="lead" />
+        {switched ? <span className="nui-comment-bar-views" data-part="view-switch"><slot name="views" /></span> : null}
         <span className="nui-comment-bar-gap" />
         {!modes.length && !wholeAnchor ? null : oneMode ? (
           <Tooltip label={newLabel}>{newButton}</Tooltip>
@@ -194,7 +196,6 @@ export function CommentPaneBar({ controller, rootRef, showCopy = true, waitingCo
         </Menu>}
         <slot name="trail" />
       </div>
-      {switched ? <div className="nui-comment-views" data-part="view-switch"><slot name="views" /></div> : null}
       {filtered ? (
         <div className="nui-comment-chips" data-part="filter-chips">
           {statusChip ? (

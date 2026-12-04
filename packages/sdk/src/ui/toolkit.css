@@ -1306,11 +1306,15 @@ tr.nui-row[data-drop="after"] > td { box-shadow: inset 0 -2px 0 hsl(var(--nui-bl
   min-width: 0; min-height: 0; overflow: hidden; font-size: 13px; line-height: 1.45; color: hsl(var(--foreground)); }
 /* The pane's one header row: the host's Chat | Comments switch (the `lead` slot), New comment, Filter, "...", then the
    host's close button (the `trail` slot). It stays on top of the list with the pane's background, so a scrolled card
-   never shows through it. The same row on a phone and a computer; a phone's buttons are 44px tall. */
-.nui-comment-bar { position: relative; z-index: 2; display: flex; flex-wrap: wrap; justify-content: flex-end; flex: none; align-items: center; gap: 2px; box-sizing: border-box;
+   never shows through it. The same row on a phone and a computer; a phone's buttons are 44px tall. It is the query
+   container `comments-head` its host's slotted parts read (Flo, 2026-12-04: "It needs to fit on the first line"):
+   under 36rem the host draws Chat | Comments as icons with corner numbers, so the row is one line at 420px and 390px
+   with every number showing. Menus and hovers open in the pane's layer, outside the row. */
+.nui-comment-bar { container: comments-head / inline-size; position: relative; z-index: 2; display: flex; flex-wrap: wrap; justify-content: flex-end; flex: none; align-items: center; gap: 2px; box-sizing: border-box;
   min-height: 57px; padding: 12px 12px 12px 16px; border-bottom: 1px solid hsl(var(--border) / .4); background: hsl(var(--background)); }
-/* A row that cannot hold every control (a phone in a review run, whose place "‹ 2/5 ›" adds about 100px) puts its last
-   ones on a second line at the right edge, the size button last, rather than past the panel's edge. */
+/* Only a row that still cannot hold every control (the list's row in a review run: New comment, "...", "‹ 2/5 ›" and
+   close together need about 450px) puts its last ones on a second line at the right edge, the size button last, rather
+   than past the edge. */
 .nui-comment-bar-gap { flex: 1 1 0; min-width: 4px; }
 .nui-comment-bar ::slotted(*) { flex: none; }
 .nui-comment-bar-btn { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center;
@@ -1329,10 +1333,10 @@ tr.nui-row[data-drop="after"] > td { box-shadow: inset 0 -2px 0 hsl(var(--nui-bl
 .nui-comment-bar-btn[data-active]::after { content: ""; position: absolute; top: 6px; right: 6px; width: 6px; height: 6px;
   border-radius: 50%; background: hsl(var(--primary)); }
 .nui-comment-chips { display: flex; flex: none; flex-wrap: wrap; gap: 6px; padding: 10px 16px 0; }
-/* The host's Comments switch (Focus, Running, Later, All, Done; SPC-2170) on its own row under the header, at the top
-   of the list, as the conversations' switch at the top of theirs. */
-.nui-comment-views { display: flex; flex: none; padding: 10px 16px 0; }
-.nui-comment-views ::slotted(*) { flex: none; max-width: 100%; }
+/* The host's Comments switch (Focus, Running, Later, All, Done; SPC-2170) on the header row, right after the host's
+   Chat | Comments switch (Flo, 2026-12-04: "It needs to fit on the first line"). */
+.nui-comment-bar-views { display: flex; flex: none; min-width: 0; margin-left: 8px; }
+.nui-comment-bar-views ::slotted(*) { flex: none; }
 .nui-comment-chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 4px 0 10px; border: 0;
   border-radius: 12px; background: hsl(var(--foreground) / .06); color: hsl(var(--muted-foreground)); font: inherit;
   font-size: 12px; cursor: pointer; }
@@ -1346,11 +1350,15 @@ tr.nui-row[data-drop="after"] > td { box-shadow: inset 0 -2px 0 hsl(var(--nui-bl
   .nui-comment-bar-btn[data-active]::after { top: 10px; right: 8px; width: 7px; height: 7px; }
   .nui-comment-bar-btn[data-part="waiting-toggle"] { min-width: 36px; padding: 0 12px 0 10px; font-size: 14px; }
   .nui-comment-chips { gap: 8px; padding: 12px 16px 0; }
-  .nui-comment-views { padding: 8px 16px 0; }
+  .nui-comment-bar-views { margin-left: 4px; }
   .nui-comment-chip { height: 36px; padding: 0 8px 0 14px; border-radius: 18px; font-size: 14px; }
   .nui-comment-chip .nui-icon { width: 16px; height: 16px; }
 }
 @media (max-width: 575px) {
+  /* 32px wide (44px tall), and 16px from the edge as the Portal's rows (the page's phone gutter), so Chat | Comments
+     sits at the same place on both sides of the panel: Chat | Comments, the switch, New comment, "..." and the size
+     button on one line at 390px. */
+  .nui-comment-bar-btn { width: 32px; }
   /* On a phone the toggle keeps only its icon (its label still names it): the Comments side of
      the switch beside it shows the number, and the row then fits 390px in French (Chat | Commentaires, +, the toggle,
      "...", the size button). */
@@ -1403,7 +1411,7 @@ slot[name="run-bar"]::slotted(:empty) { display: none !important; }
    the comment being written (`data-sheet-drafting`); with neither, what the list holds. Full: the list, its header row
    under the sheet's grabber. */
 .nui-comment-pane[data-sheet="low"] { display: none; }
-.nui-comment-pane[data-sheet="half"] > :is(.nui-comment-bar, .nui-comment-chips, .nui-comment-views),
+.nui-comment-pane[data-sheet="half"] > :is(.nui-comment-bar, .nui-comment-chips),
 .nui-comment-pane[data-sheet="half"] :is(.nui-comment-group, .nui-passage-other, .nui-comment-start),
 .nui-comment-pane[data-sheet="half"][data-sheet-card] .nui-comment-card:not([data-selected]),
 .nui-comment-pane[data-sheet="half"][data-sheet-card] slot[name="after-list"],

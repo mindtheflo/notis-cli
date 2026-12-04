@@ -4224,7 +4224,7 @@ test('A phone\'s comments sheet: the host says its height, and at half the pane 
   // Low: the host draws its one line. Half: only the selected card, no header row, drawn as in the list: the same tint,
   // ring, corners and rows at every height (Flo, 2026-11-26).
   assert.match(css, /\.nui-comment-pane\[data-sheet="low"\] \{ display: none; \}/);
-  assert.match(css, /\.nui-comment-pane\[data-sheet="half"\] > :is\(\.nui-comment-bar, \.nui-comment-chips, \.nui-comment-views\),[\s\S]*?\.nui-comment-pane\[data-sheet="half"\]\[data-sheet-card\] \.nui-comment-card:not\(\[data-selected\]\),[\s\S]*?\{ display: none; \}/);
+  assert.match(css, /\.nui-comment-pane\[data-sheet="half"\] > :is\(\.nui-comment-bar, \.nui-comment-chips\),[\s\S]*?\.nui-comment-pane\[data-sheet="half"\]\[data-sheet-card\] \.nui-comment-card:not\(\[data-selected\]\),[\s\S]*?\{ display: none; \}/);
   assert.doesNotMatch(css, /\[data-sheet="half"\][^{]*\.nui-comment-card \{[^}]*(background|box-shadow|padding|border-radius)/,
     'the card at half keeps the look it has in the list');
   assert.doesNotMatch(css, /\[data-sheet="half"\][^{]*\.nui-comment-option\[data-other\]/, 'a question keeps its Other row at half');
@@ -4685,8 +4685,9 @@ test('Comments switch in the host panel: no "For you" toggle and no Open, Done, 
     await mount(<Harness {...base} />, fakeRuntime(ROWS, [], { comments: { ...switchPanel, waitingFirst: true } }));
     const bar = runRoot().querySelector('.nui-comment-bar')!;
     assert.equal(bar.querySelector('[data-part="waiting-toggle"]'), null, 'the switch replaces the toggle');
-    const row = runRoot().querySelector('[data-part="view-switch"]')!;
-    assert.ok(row && row.querySelector('slot[name="views"]'), 'a row of its own under the header, for the host\'s switch');
+    const row = bar.querySelector('[data-part="view-switch"]')!;
+    assert.ok(row && row.querySelector('slot[name="views"]'), 'on the header row, for the host\'s switch (Flo: "It needs to fit on the first line")');
+    assert.equal(row.previousElementSibling?.getAttribute('name'), 'lead', 'right after the host\'s Chat | Comments switch');
     assert.equal(controller!.threadView, 'focus', 'Open in Focus mode: both panels start on Focus');
     await act(async () => { (bar.querySelector('[data-part="more-button"]') as HTMLElement).dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })); });
     await settle();
