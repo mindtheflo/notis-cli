@@ -36,12 +36,11 @@ test('reconciles all three base skills into every agent and user mirror', async 
   const { root, home, sourceRoot } = await fixture();
   t.after(() => rm(root, { recursive: true, force: true }));
 
+  const paths = getBaseSkillPaths({ home, userId: 'user-123' });
   const result = reconcileBaseSkills({ home, sourceRoot, userId: 'user-123', now: 1 });
   assert.deepEqual(result.skills, ['notis-spaces', 'notis-query', 'notis-cli']);
   assert.equal(result.installed, 3);
-  assert.equal(result.linked, 15);
-
-  const paths = getBaseSkillPaths({ home, userId: 'user-123' });
+  assert.equal(result.linked, BASE_SKILL_NAMES.length * paths.targetRoots.length);
   for (const name of BASE_SKILL_NAMES) {
     assert.match(readFileSync(join(paths.baseRoot, name, 'SKILL.md'), 'utf8'), /v1/);
     for (const targetRoot of paths.targetRoots) {
@@ -67,7 +66,8 @@ test('updates managed contents and preserves a conflicting real skill as a backu
   writeFileSync(join(sourceRoot, 'notis-query', 'SKILL.md'), 'v2\n');
   const second = reconcileBaseSkills({ home, sourceRoot, now: 8 });
   assert.equal(readFileSync(join(home, '.notis', 'skills', 'base', 'notis-query', 'SKILL.md'), 'utf8'), 'v2\n');
-  assert.equal(second.unchanged, 12);
+  const paths = getBaseSkillPaths({ home });
+  assert.equal(second.unchanged, BASE_SKILL_NAMES.length * paths.targetRoots.length);
 });
 
 test('preserves a conflicting user-owned symlink as a backup', async (t) => {

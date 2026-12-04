@@ -16,6 +16,8 @@ import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { allLocalHarnessSkillDirs } from './local-harnesses.js';
+
 export const BASE_SKILL_NAMES = Object.freeze([
   'notis-spaces',
   'notis-query',
@@ -53,12 +55,7 @@ export function resolveBundledBaseSkillsRoot({ resourcesPath = process.resources
 
 export function getBaseSkillPaths({ home = homedir(), userId = null } = {}) {
   const notisRoot = join(home, '.notis', 'skills');
-  const targetRoots = [
-    join(home, '.agents', 'skills'),
-    join(home, '.codex', 'skills'),
-    join(home, '.cursor', 'skills'),
-    join(home, '.claude', 'skills'),
-  ];
+  const targetRoots = allLocalHarnessSkillDirs(home);
   if (userId) {
     targetRoots.push(join(notisRoot, 'users', userId, 'skills'));
   }

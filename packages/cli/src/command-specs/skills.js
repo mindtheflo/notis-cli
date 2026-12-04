@@ -1,5 +1,6 @@
 import { getCurrentProfileName, getJwtSubject, loadConfig } from '../runtime/profiles.js';
 import { reconcileAllSkills } from '../runtime/sync-skills.js';
+import { allLocalHarnessSkillDirs } from '../runtime/local-harnesses.js';
 import { ensureFreshOAuthCredential } from '../runtime/oauth.js';
 import { installSkillSyncService } from '../runtime/skill-sync-service.js';
 import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, unlinkSync } from 'node:fs';
@@ -99,7 +100,7 @@ const CLOUD_COMPUTER_ROOT = '/vercel/sandbox';
 export function removeDanglingNotisSkillLinks(home = homedir()) {
   const notisRoot = join(home, '.notis', 'skills');
   let removed = 0;
-  for (const agentDir of [join(home, '.claude', 'skills'), join(home, '.codex', 'skills')]) {
+  for (const agentDir of allLocalHarnessSkillDirs(home)) {
     let entries;
     try {
       entries = readdirSync(agentDir);

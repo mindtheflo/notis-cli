@@ -33,6 +33,7 @@ import {
 } from "./local-scanner";
 import {
   detectDeletedAgentSymlinks,
+  externalAgentSkillDirs,
   removeForeignAccountSymlinks,
   removeAllSymlinksForSkill,
   syncSymlinks,
@@ -41,6 +42,8 @@ import {
 import { getPushCandidates, selectCloudSkillsToApply } from "./sync-plan";
 import { writeCloudSkill } from "./write-cloud-skill";
 export { fetchSyncSettings, MAX_SYNC_PUSH_SKILL_BYTES, pushChangedSkills, SERVER_REQUEST_BODY_MAX_BYTES } from './cloud-client';
+export { DEFAULT_AGENT_TARGETS, EXTERNAL_AGENT_IDS } from './types';
+export { removeAllSymlinksForSkill, syncSymlinks } from './symlink-manager';
 
 export interface RunSkillSyncResult {
   syncEnabled: boolean;
@@ -203,9 +206,11 @@ export function isolatedLinkOptions(paths: ReturnType<typeof getSkillSyncPathsFo
   if (!paths.isolatedNamespace && !paths.homeDir) return undefined;
   const root = paths.isolatedNamespace
     ? join(paths.syncRoot, 'environments', paths.isolatedNamespace, 'agents') : paths.homeDir!;
-  return { agentSkillDirs: { notis: paths.skillsDir, claude_code: join(root, '.claude', 'skills'),
-    cursor: join(root, '.cursor', 'skills'), codex: join(root, '.codex', 'skills') },
-    legacyGlobalSkillsDir: join(root, '.agents', 'skills') };
+  return {
+    agentSkillDirs: { notis: paths.skillsDir, ...externalAgentSkillDirs(root) },
+    legacyGlobalSkillsDir: join(root, '.agents', 'skills'),
+    ...(paths.isolatedNamespace ? {} : { mirrorHome: root }),
+  };
 }
 
 function assertSyncEnvironment(pull: SyncPullResponse, settings: SyncSettings): void {
@@ -777,7 +782,7 @@ async function deactivateDeletedAgentSkills(
         native ? undefined : skill.updated_at, native ? { reference: skill.native_reference!, settingsRevision: skill.native_settings!.revision } : undefined);
       if (saved.success !== true || !saved.updated_at?.trim()
         || (!native && saved.updated_at === skill.updated_at)
-        || !['notis', 'claude_code', 'cursor', 'codex'].every((agent) =>
+        || !['notis', 'claude_code', 'cursor', 'codex', ...agents].every((agent) =>
           typeof saved.agent_targets?.[agent as keyof AgentTargets] === 'boolean')
         || ![...agents].every((agent) => saved.agent_targets[agent] === false)) {
         throw new Error('Assignment update did not return a verified saved revision');

@@ -2,10 +2,13 @@ import { createHash } from 'node:crypto';
 import { basename, isAbsolute } from 'node:path';
 
 import {
+  AGENT_IDS,
+  MEMORY_HOOK_AGENT_IDS,
   installAgentSetup,
   installRecallOnlyAgentHooks,
   shouldInstallLocalAgentSetup,
 } from '../runtime/agent-setup.js';
+import { localHarnessByCliId } from '../runtime/local-harnesses.js';
 import {
   completePendingTurn,
   freshRecallItems,
@@ -15,13 +18,51 @@ import {
 import { usageError } from '../runtime/errors.js';
 import { runToolCommand } from './helpers.js';
 
-function selectedAgents(options) {
+const AGENT_CLI_ALIASES = Object.freeze({
+  gemini: 'antigravity',
+  'gemini-cli': 'antigravity',
+  agy: 'antigravity',
+  claude: 'claude-code',
+  grok: 'grok-build',
+});
+
+function normalizeAgentOption(raw) {
+  const token = String(raw || '').trim().toLowerCase();
+  const mapped = AGENT_CLI_ALIASES[token] || token;
+  const harness = localHarnessByCliId(mapped);
+  if (!harness) {
+    throw usageError(`Unknown coding agent "${raw}". Choose one of: ${AGENT_IDS.join(', ')}.`);
+  }
+  return harness.cliId;
+}
+
+function selectedAgents(options, { recallOnly = false } = {}) {
+  const explicit = Array.isArray(options.agent)
+    ? options.agent.flatMap((value) => String(value).split(',')).map((value) => value.trim()).filter(Boolean)
+    : typeof options.agent === 'string' && options.agent.trim()
+      ? options.agent.split(',').map((value) => value.trim()).filter(Boolean)
+      : [];
   if (options.codexOnly && options.claudeOnly) {
     throw usageError('Choose at most one of --codex-only and --claude-only');
   }
+  if (explicit.length && (options.codexOnly || options.claudeOnly)) {
+    throw usageError('Do not combine --agent with --codex-only or --claude-only');
+  }
   if (options.codexOnly) return ['codex'];
   if (options.claudeOnly) return ['claude-code'];
-  return ['codex', 'claude-code'];
+  if (explicit.length) {
+    const normalized = [...new Set(explicit.map(normalizeAgentOption))];
+    if (recallOnly) {
+      const unsupported = normalized.filter((agent) => !MEMORY_HOOK_AGENT_IDS.includes(agent));
+      if (unsupported.length) {
+        throw usageError(
+          `--recall-only memory hooks only support ${MEMORY_HOOK_AGENT_IDS.join(', ')} (got: ${unsupported.join(', ')})`,
+        );
+      }
+    }
+    return normalized;
+  }
+  return recallOnly ? [...MEMORY_HOOK_AGENT_IDS] : [...AGENT_IDS];
 }
 
 export function installLocalAgentContext(
@@ -60,7 +101,7 @@ export function installRecallOnlyAgentContext(ctx, env = process.env) {
   if (options.envFile !== undefined && (typeof options.envFile !== 'string' || !isAbsolute(options.envFile))) {
     throw usageError('--env-file must be an absolute path');
   }
-  const agents = selectedAgents(options);
+  const agents = selectedAgents(options, { recallOnly: true });
   if (ctx.runtime.credentialKind !== 'env' || !ctx.runtime.jwt) {
     return agents.map((agent) => ({ agent, status: 'skipped_requires_session_credential' }));
   }
@@ -95,7 +136,10 @@ async function agentsInstallHandler(ctx) {
     });
   }
   const results = installLocalAgentContext(ctx);
-  const hookErrors = results.filter((result) => result.memory_hook?.status === 'error');
+  const setupWarnings = results.flatMap((result) => [
+    ...(result.memory_hook?.status === 'error' ? [result.memory_hook.message] : []),
+    ...(result.skill_authority?.status === 'error' ? [result.skill_authority.message] : []),
+  ]);
   const configuredCount = results.filter((result) => result.instructions).length;
   return ctx.output.emitSuccess({
     command: 'agents install',
@@ -103,7 +147,7 @@ async function agentsInstallHandler(ctx) {
     humanSummary: configuredCount
       ? `Installed Notis context for ${configuredCount} coding agent${configuredCount === 1 ? '' : 's'}.`
       : 'Skipped local coding-agent context setup.',
-    warnings: hookErrors.map((result) => result.memory_hook.message),
+    warnings: setupWarnings,
     hints: results.some((result) => (
       result.agent === 'codex'
       && ['installed', 'updated', 'unchanged'].includes(result.memory_hook?.status)
@@ -114,9 +158,13 @@ async function agentsInstallHandler(ctx) {
         : [],
     renderHuman: () => results.map((result) => {
       if (!result.agent) return `Skipped: ${result.status}`;
+      if (result.status === 'not_detected') return `${result.agent}: not detected`;
       const instructionStatus = result.instructions?.status || 'skipped';
       const hookStatus = result.memory_hook?.status || 'skipped';
-      return `${result.agent}: instructions ${instructionStatus}; memory hook ${hookStatus}`;
+      const parts = [`instructions ${instructionStatus}`];
+      if (result.skill_authority?.status) parts.push(`skill authority ${result.skill_authority.status}`);
+      if (hookStatus !== 'not_supported') parts.push(`memory hook ${hookStatus}`);
+      return `${result.agent}: ${parts.join('; ')}`;
     }).join('\n'),
   });
 }
@@ -435,12 +483,13 @@ async function agentCaptureHandler(ctx) {
 export const agentsCommandSpecs = [
   {
     command_path: ['agents', 'install'],
-    summary: 'Install Notis instructions and recall/capture hooks for local Codex and Claude Code.',
+    summary: 'Install Notis instructions for local coding agents and recall/capture hooks where supported.',
     when_to_use:
-      'Run after login to give local coding agents durable Notis CLI guidance, session-start profile context, deduplicated relevant recall, and automatic completed-turn capture. Hosted Notis sandboxes are skipped unless --recall-only is given: that mode installs only recall hooks into the hosted agent\'s own config folder, signed in with the session\'s injected credential.',
+      'Run after login to give local coding agents (Claude Code, Codex, Cursor, OpenCode, Grok Build, Pi, fx, Muse Code, Antigravity / Google CLI, Kiro) durable Notis CLI guidance, plus session-start profile context, deduplicated relevant recall, and automatic completed-turn capture for Codex and Claude Code. Hosted Notis sandboxes are skipped unless --recall-only is given: that mode installs only recall hooks into the hosted agent\'s own config folder, signed in with the session\'s injected credential.',
     args_schema: {
       arguments: [],
       options: [
+        { flags: '--agent <id>', description: 'Configure one or more specific harnesses (repeatable or comma-separated: claude-code, codex, opencode, grok-build, pi, fx, cursor, muse, antigravity, kiro).', collect: true },
         { flags: '--codex-only', description: 'Configure only Codex.' },
         { flags: '--claude-only', description: 'Configure only Claude Code.' },
         { flags: '--no-memory-hooks', description: 'Install static instructions and remove Notis recall/capture hooks.' },
@@ -450,6 +499,7 @@ export const agentsCommandSpecs = [
     },
     examples: [
       'notis agents install',
+      'notis agents install --agent antigravity',
       'notis agents install --codex-only',
       'notis agents install --claude-only',
       'notis agents install --no-memory-hooks',

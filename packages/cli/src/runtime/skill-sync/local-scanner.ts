@@ -6,7 +6,7 @@ import os from "os";
 import path from "path";
 import { promisify } from "util";
 
-import type { BundleFile, CloudSkill, LocalSkill, NotisSyncState, SkillWriteOutcome } from "./types";
+import { EXTERNAL_AGENT_DEFS, normalizeAgentTargets, type BundleFile, type CloudSkill, type LocalSkill, type NotisSyncState, type SkillWriteOutcome } from "./types";
 import { NATIVE_IDENTITY_FILE, assertNativePull, checkedNativeIdentity, isNativeSkill,
   nativeFileDigest, nativeFrontmatterName, type NativeSkillIdentity } from './native-identity';
 
@@ -347,24 +347,27 @@ function defaultTopLevelSkillSources(
     });
   }
 
-  sources.push(
-    { label: "agents", root: paths.legacySkillsDir, priority: 2 },
+  const home = paths.homeDir || HOME_DIR;
+  const seenRoots = new Set(sources.map((source) => path.resolve(source.root)));
+  const harnessSources: TopLevelSkillSource[] = [
+    ...EXTERNAL_AGENT_DEFS.map((agent) => ({
+      label: agent.scanLabel,
+      root: agent.id === 'fx' ? paths.legacySkillsDir : path.join(home, ...agent.skillsSegments),
+      priority: agent.scanPriority,
+    })),
     {
-      label: "codex",
-      root: path.join(paths.homeDir || HOME_DIR, ".codex", "skills"),
-      priority: 3,
+      label: "gemini",
+      root: path.join(home, ".gemini", "skills"),
+      priority: EXTERNAL_AGENT_DEFS.length + 2,
     },
-    {
-      label: "cursor",
-      root: path.join(paths.homeDir || HOME_DIR, ".cursor", "skills"),
-      priority: 4,
-    },
-    {
-      label: "claude",
-      root: path.join(paths.homeDir || HOME_DIR, ".claude", "skills"),
-      priority: 5,
-    },
-  );
+  ].sort((a, b) => a.priority - b.priority);
+
+  for (const source of harnessSources) {
+    const resolved = path.resolve(source.root);
+    if (seenRoots.has(resolved)) continue;
+    seenRoots.add(resolved);
+    sources.push(source);
+  }
 
   return sources;
 }
@@ -783,15 +786,6 @@ function normalizeSyncState(
         || row.names.some(name => typeof name !== 'string')))) {
     throw new Error('Native Skill sync provenance is unreadable; existing files were retained.');
   }
-  const normalizeStoredAgentTargets = (
-    targets: Partial<NotisSyncState["skills"][string]["agentTargets"]> | null | undefined,
-  ): NotisSyncState["skills"][string]["agentTargets"] => ({
-    notis: Boolean(targets?.notis ?? true),
-    claude_code: Boolean(targets?.claude_code ?? true),
-    cursor: Boolean(targets?.cursor ?? true),
-    codex: Boolean(targets?.codex ?? true),
-  });
-
   return {
     version: 1,
     ...(state.nativeHistory ? { nativeHistory: state.nativeHistory } : {}),
@@ -802,7 +796,7 @@ function normalizeSyncState(
         skillName,
         {
           ...skillState,
-          agentTargets: normalizeStoredAgentTargets(skillState.agentTargets),
+          agentTargets: normalizeAgentTargets(skillState.agentTargets),
         },
       ]),
     ),

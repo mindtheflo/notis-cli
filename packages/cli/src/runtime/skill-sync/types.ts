@@ -1,9 +1,23 @@
-export interface AgentTargets {
-  notis: boolean;
-  claude_code: boolean;
-  cursor: boolean;
-  codex: boolean;
-}
+export const EXTERNAL_AGENT_DEFS = [
+  { id: 'claude_code', label: 'Claude Code', skillsSegments: ['.claude', 'skills'], scanLabel: 'claude', scanPriority: 5 },
+  { id: 'codex', label: 'Codex', skillsSegments: ['.codex', 'skills'], scanLabel: 'codex', scanPriority: 3 },
+  { id: 'opencode', label: 'OpenCode', skillsSegments: ['.config', 'opencode', 'skills'], scanLabel: 'opencode', scanPriority: 6 },
+  { id: 'grok_build', label: 'Grok Build', skillsSegments: ['.grok', 'skills'], scanLabel: 'grok-build', scanPriority: 7 },
+  { id: 'pi', label: 'Pi', skillsSegments: ['.pi', 'agent', 'skills'], scanLabel: 'pi', scanPriority: 8 },
+  { id: 'fx', label: 'fx', skillsSegments: ['.agents', 'skills'], scanLabel: 'agents', scanPriority: 2 },
+  { id: 'cursor', label: 'Cursor', skillsSegments: ['.cursor', 'skills'], scanLabel: 'cursor', scanPriority: 4 },
+  { id: 'muse', label: 'Muse Code', skillsSegments: ['.config', 'muse', 'skills'], scanLabel: 'muse', scanPriority: 9 },
+  { id: 'antigravity', label: 'Antigravity', skillsSegments: ['.gemini', 'config', 'skills'], scanLabel: 'antigravity', scanPriority: 10 },
+  { id: 'kiro', label: 'Kiro', skillsSegments: ['.kiro', 'skills'], scanLabel: 'kiro', scanPriority: 11 },
+] as const;
+
+export type ExternalAgent = (typeof EXTERNAL_AGENT_DEFS)[number]['id'];
+
+export const EXTERNAL_AGENT_IDS: readonly ExternalAgent[] = EXTERNAL_AGENT_DEFS.map((agent) => agent.id);
+
+export type AgentTargets = { notis: boolean } & Record<ExternalAgent, boolean>;
+
+export const ALL_AGENT_TARGET_KEYS: ReadonlyArray<keyof AgentTargets> = ['notis', ...EXTERNAL_AGENT_IDS];
 
 /**
  * Per-agent evidence of a readable managed link. `true` means the link carries the
@@ -162,15 +176,21 @@ export interface SyncPushResponse {
 export const DEFAULT_AGENT_TARGETS: AgentTargets = {
   notis: true,
   claude_code: true,
-  cursor: true,
   codex: true,
+  opencode: true,
+  grok_build: true,
+  pi: true,
+  fx: true,
+  cursor: true,
+  muse: true,
+  antigravity: true,
+  kiro: true,
 };
 
 export function normalizeAgentTargets(targets?: Partial<AgentTargets> | null): AgentTargets {
-  return {
-    notis: Boolean(targets?.notis ?? DEFAULT_AGENT_TARGETS.notis),
-    claude_code: Boolean(targets?.claude_code ?? DEFAULT_AGENT_TARGETS.claude_code),
-    cursor: Boolean(targets?.cursor ?? DEFAULT_AGENT_TARGETS.cursor),
-    codex: Boolean(targets?.codex ?? DEFAULT_AGENT_TARGETS.codex),
-  };
+  const normalized = {} as AgentTargets;
+  for (const key of ALL_AGENT_TARGET_KEYS) {
+    normalized[key] = Boolean(targets?.[key] ?? DEFAULT_AGENT_TARGETS[key]);
+  }
+  return normalized;
 }

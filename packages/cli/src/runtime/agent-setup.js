@@ -10,10 +10,17 @@ import {
 } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { BASE_SKILL_NAMES, RETIRED_BASE_SKILL_NAMES, isBaseSkillLink } from './base-skills.js';
+import {
+  LOCAL_HARNESSES,
+  LOCAL_HARNESS_CLI_IDS,
+  MEMORY_HOOK_CLI_IDS,
+  extraAntigravitySkillDirs,
+  localHarnessByCliId,
+} from './local-harnesses.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const INSTRUCTIONS_PATH = join(HERE, '..', '..', 'skills', 'notis-cli', 'AGENT_INSTRUCTIONS.md');
@@ -34,7 +41,15 @@ const CODEX_EVENT_LABELS = Object.freeze({
 // on these events.
 export const RECALL_ONLY_HOOK_EVENTS = Object.freeze(['SessionStart', 'UserPromptSubmit']);
 
-export const AGENT_IDS = Object.freeze(['codex', 'claude-code']);
+export const AGENT_IDS = LOCAL_HARNESS_CLI_IDS;
+export const MEMORY_HOOK_AGENT_IDS = MEMORY_HOOK_CLI_IDS;
+
+const CURSOR_MDC_FRONTMATTER = [
+  '---',
+  'description: Notis CLI instructions',
+  'alwaysApply: true',
+  '---',
+].join('\n');
 
 function atomicWrite(filePath, contents, mode = 0o600) {
   mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 });
@@ -55,7 +70,7 @@ function activeCodexInstructionsPath(home) {
   return join(home, '.codex', 'AGENTS.md');
 }
 
-function upsertInstructionBlock(filePath, block) {
+function upsertInstructionBlock(filePath, block, { format = 'markdown' } = {}) {
   const existing = readText(filePath);
   const managedBlockPattern = new RegExp(
     `${START_MARKER.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s\\S]*?${END_MARKER.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`,
@@ -79,7 +94,11 @@ function upsertInstructionBlock(filePath, block) {
     return { path: filePath, status: 'already_present_unmanaged' };
   } else {
     const prefix = existing.trimEnd();
-    next = `${prefix ? `${prefix}\n\n` : ''}${block.trim()}\n`;
+    if (!prefix && format === 'cursor_mdc') {
+      next = `${CURSOR_MDC_FRONTMATTER}\n\n${block.trim()}\n`;
+    } else {
+      next = `${prefix ? `${prefix}\n\n` : ''}${block.trim()}\n`;
+    }
     status = 'installed';
   }
 
@@ -87,6 +106,29 @@ function upsertInstructionBlock(filePath, block) {
     atomicWrite(filePath, next);
   }
   return { path: filePath, status };
+}
+
+/**
+ * Local `fx` follows a skill symlink only into a directory listed in
+ * `skill_symlink_authorities` in `~/.fx/settings.json` (matching the Cloud
+ * Computer's harness-fx.ts). Add `~/.notis/skills` idempotently while keeping
+ * every other setting intact.
+ */
+function upsertFxSkillAuthority(settingsPath, home) {
+  const existingText = readText(settingsPath);
+  const settings = readJsonObject(settingsPath);
+  const authority = join(home, '.notis', 'skills');
+  const current = Array.isArray(settings.skill_symlink_authorities)
+    ? settings.skill_symlink_authorities.filter((entry) => typeof entry === 'string')
+    : [];
+  if (current.includes(authority)) {
+    return { path: settingsPath, status: 'unchanged' };
+  }
+  const next = { ...settings, skill_symlink_authorities: [...current, authority] };
+  const serialized = `${JSON.stringify(next, null, 2)}\n`;
+  if (existingText === serialized) return { path: settingsPath, status: 'unchanged' };
+  atomicWrite(settingsPath, serialized);
+  return { path: settingsPath, status: existingText ? 'updated' : 'installed' };
 }
 
 function readJsonObject(filePath) {
@@ -378,21 +420,21 @@ export function upsertCodexHookTrust(configPath, hooksPath, managed) {
 }
 
 function agentPaths(agentId, home) {
-  if (agentId === 'codex') {
-    return {
-      root: join(home, '.codex'),
-      instructions: activeCodexInstructionsPath(home),
-      hooks: join(home, '.codex', 'hooks.json'),
-    };
+  const harness = localHarnessByCliId(agentId);
+  if (!harness) {
+    throw new Error(`Unsupported agent: ${agentId}`);
   }
-  if (agentId === 'claude-code') {
-    return {
-      root: join(home, '.claude'),
-      instructions: join(home, '.claude', 'CLAUDE.md'),
-      hooks: join(home, '.claude', 'settings.json'),
-    };
-  }
-  throw new Error(`Unsupported agent: ${agentId}`);
+  return {
+    cliId: harness.cliId,
+    root: join(home, ...harness.rootSegments),
+    instructions: harness.instructionsFormat === 'codex'
+      ? activeCodexInstructionsPath(home)
+      : join(home, ...harness.instructionsSegments),
+    instructionsFormat: harness.instructionsFormat,
+    hooks: harness.hooksSegments ? join(home, ...harness.hooksSegments) : null,
+    settings: harness.settingsSegments ? join(home, ...harness.settingsSegments) : null,
+    memoryHooks: harness.memoryHooks,
+  };
 }
 
 // The cloud computer's root. Present only inside the user's Vercel sandbox.
@@ -434,9 +476,15 @@ export function installAgentSetup({
   }
   const instructions = readFileSync(INSTRUCTIONS_PATH, 'utf-8').trim();
   const results = [];
-  const shouldRepairManagedHooks = memoryHooks === true || (
+  const shouldRepairManagedHooks = (
+    memoryHooks === true
+    && agents.some((agentId) => Boolean(agentPaths(agentId, home).hooks))
+  ) || (
     memoryHooks === null
-    && agents.some((agentId) => fileHasManagedNotisHook(agentPaths(agentId, home).hooks))
+    && agents.some((agentId) => {
+      const hooksPath = agentPaths(agentId, home).hooks;
+      return Boolean(hooksPath && fileHasManagedNotisHook(hooksPath));
+    })
   );
   const hookRuntime = shouldRepairManagedHooks
     ? installManagedHookRuntime({ home, platform })
@@ -445,24 +493,39 @@ export function installAgentSetup({
   for (const agentId of agents) {
     const paths = agentPaths(agentId, home);
     const detected = Array.isArray(detectedAgents)
-      ? detectedAgents.includes(agentId)
-      : existsSync(paths.root);
+      ? detectedAgents.includes(paths.cliId) || detectedAgents.includes(agentId)
+      : hasGenuineHarnessRoot(localHarnessByCliId(agentId), home);
     if (onlyExisting && !detected) {
-      results.push({ agent: agentId, status: 'not_detected' });
+      results.push({ agent: paths.cliId, status: 'not_detected' });
       continue;
     }
     const result = {
-      agent: agentId,
-      instructions: upsertInstructionBlock(paths.instructions, instructions),
+      agent: paths.cliId,
+      instructions: upsertInstructionBlock(paths.instructions, instructions, {
+        format: paths.instructionsFormat,
+      }),
       memory_hook: null,
     };
-    if (memoryHooks === null && !fileHasManagedNotisHook(paths.hooks)) {
+    if (paths.cliId === 'fx' && paths.settings) {
+      try {
+        result.skill_authority = upsertFxSkillAuthority(paths.settings, home);
+      } catch (error) {
+        result.skill_authority = {
+          path: paths.settings,
+          status: 'error',
+          message: error instanceof Error ? error.message : String(error),
+        };
+      }
+    }
+    if (!paths.hooks) {
+      result.memory_hook = { path: null, status: 'not_supported' };
+    } else if (memoryHooks === null && !fileHasManagedNotisHook(paths.hooks)) {
       result.memory_hook = { path: paths.hooks, status: 'preserved' };
     } else {
       try {
         const { managed: _managed, ...memoryHook } = upsertPromptHooks(
           paths.hooks,
-          agentId,
+          paths.cliId,
           profileName,
           memoryHooks !== false,
           hookRuntime?.launcherPath,
@@ -498,7 +561,7 @@ export function installRecallOnlyAgentHooks({
   nodePath = process.execPath,
   platform = process.platform,
 } = {}) {
-  if (!AGENT_IDS.includes(agentId)) throw new Error(`Unsupported agent: ${agentId}`);
+  if (!MEMORY_HOOK_AGENT_IDS.includes(agentId)) throw new Error(`Unsupported agent: ${agentId}`);
   if (platform === 'win32') throw new Error('Recall-only hooks are only supported on POSIX hosts');
   if (typeof configDir !== 'string' || !isAbsolute(configDir)) {
     throw new Error('Recall-only hooks need the agent config folder as an absolute path');
@@ -532,27 +595,49 @@ export function installRecallOnlyAgentHooks({
   return result;
 }
 
-export function detectedAgentIds(home = homedir()) {
-  return AGENT_IDS.filter((agentId) => {
-    const root = agentPaths(agentId, home).root;
-    if (!existsSync(root)) return false;
-    try {
-      const entries = readdirSync(root, { withFileTypes: true });
-      if (entries.some((entry) => entry.name !== 'skills')) return true;
-      const skillsRoot = join(root, 'skills');
-      if (!existsSync(skillsRoot)) return false;
-      // Base reconciliation intentionally creates every supported vendor root.
-      // A root containing only our base links, or the links an earlier CLI
-      // made under retired names, is not evidence that the vendor itself is
-      // installed; any other skill entry is a genuine user signal.
-      return readdirSync(skillsRoot).some((name) => !(
-        BASE_SKILL_NAMES.includes(name)
-        || (RETIRED_BASE_SKILL_NAMES.includes(name) && isBaseSkillLink(join(skillsRoot, name), name, { home }))
+function hasNonBaseEntries(dir, home, baseSkillDirs) {
+  const resolvedDir = resolve(dir);
+  try {
+    const entries = readdirSync(dir, { withFileTypes: true });
+    if (baseSkillDirs.has(resolvedDir)) {
+      return entries.some((entry) => !(
+        BASE_SKILL_NAMES.includes(entry.name)
+        || (RETIRED_BASE_SKILL_NAMES.includes(entry.name) && isBaseSkillLink(join(dir, entry.name), entry.name, { home }))
       ));
-    } catch {
-      return false;
     }
-  });
+    for (const entry of entries) {
+      const child = resolve(dir, entry.name);
+      const isBaseDirOrAncestor = [...baseSkillDirs].some((target) => (
+        child === target || target.startsWith(`${child}/`) || target.startsWith(`${child}\\`)
+      ));
+      if (!isBaseDirOrAncestor) return true;
+      if (entry.isDirectory() && hasNonBaseEntries(child, home, baseSkillDirs)) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function hasGenuineHarnessRoot(harness, home) {
+  if (!harness) return false;
+  const root = join(home, ...harness.rootSegments);
+  if (!existsSync(root)) return false;
+  // Base reconciliation intentionally creates every supported vendor root.
+  // A root containing only our base links, or the links an earlier CLI made
+  // under retired names, is not evidence that the vendor itself is installed;
+  // any other file, folder, or skill entry is a genuine user signal.
+  const baseSkillDirs = new Set([
+    resolve(home, ...harness.skillsSegments),
+    ...(harness.id === 'antigravity' ? extraAntigravitySkillDirs(home).map((dir) => resolve(dir)) : []),
+  ]);
+  return hasNonBaseEntries(root, home, baseSkillDirs);
+}
+
+export function detectedAgentIds(home = homedir()) {
+  return LOCAL_HARNESSES
+    .filter((harness) => hasGenuineHarnessRoot(harness, home))
+    .map((harness) => harness.cliId);
 }
 
 export function instructionTemplatePath() {

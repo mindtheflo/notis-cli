@@ -2697,12 +2697,14 @@ test(`start still serves the brief to an account that has not onboarded, on ${ho
     // The agent is told exactly which questions are still worth asking.
     assert.deepEqual(payload.data.missing_settings,
       ['first_name', 'position', 'language', 'timezone', 'attribution']);
-    assert.equal(payload.data.agent_setup[0].agent, 'codex');
+    assert.ok(payload.data.agent_setup.every((entry) => typeof entry.agent === 'string'));
+    const codexSetup = payload.data.agent_setup.find((entry) => entry.agent === 'codex');
+    assert.ok(codexSetup, 'codex agent setup entry present');
     assert.match(
       readFileSync(join(agentHome, '.codex', 'AGENTS.md'), 'utf-8'),
       /notis-cli:instructions:start/,
     );
-    assert.equal(payload.data.agent_setup[0].memory_hook.status, 'preserved');
+    assert.equal(codexSetup.memory_hook.status, 'preserved');
     assert.equal(existsSync(join(agentHome, '.codex', 'hooks.json')), false);
     assert.match(
       payload.hints.map((hint) => hint.command || hint.message).join('\n'),

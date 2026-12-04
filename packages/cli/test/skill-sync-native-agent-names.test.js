@@ -14,7 +14,9 @@ const SCOPE = 'f'.repeat(64);
 const USER = 'u';
 const JWT = `e30.${Buffer.from(JSON.stringify({ sub: USER })).toString('base64url')}.signature`;
 const TARGETS = { notis: true, claude_code: true, cursor: true, codex: true };
-const AGENTS = ['.claude', '.cursor', '.codex'];
+import { LOCAL_HARNESS_IDS } from '../src/runtime/local-harnesses.js';
+
+const ALL_EXPECTED_READABLE = Object.fromEntries(LOCAL_HARNESS_IDS.map((id) => [id, READABLE]));
 const md = `---\nname: ${READABLE}\ndescription: Decide a feature in a spec Space\n---\n\n# Product design`;
 
 function nativeRow(agentTargets, settingsRevision) {
@@ -66,13 +68,12 @@ test('a native Skill is linked for each agent under its readable name, and the m
   assert.ok(existsSync(join(f.mirror, '.notis-native-skill.json')), 'the mirror folder and its identity are unchanged');
   assert.deepEqual(readdirSync(dirname(f.mirror)).filter(name => !name.startsWith('.')), [FOLDER],
     'the readable links are never gathered back into the mirror');
-  for (const agent of AGENTS) {
+  for (const agent of ['.claude', '.cursor', '.codex']) {
     assert.ok(f.isLink(f.agentLink(agent, READABLE)), `${agent} lists the Skill as ${READABLE}`);
     assert.ok(!existsSync(f.agentLink(agent, FOLDER)), `${agent} does not list it twice`);
     assert.equal(readFileSync(join(f.agentLink(agent, READABLE), 'SKILL.md'), 'utf8'), md);
   }
-  assert.deepEqual(f.readState().skills[FOLDER].verifiedAgentLinks,
-    { claude_code: READABLE, cursor: READABLE, codex: READABLE });
+  assert.deepEqual(f.readState().skills[FOLDER].verifiedAgentLinks, ALL_EXPECTED_READABLE);
 });
 
 test('links an older sync made under native-<id> move to the readable name without deactivating the Skill', async t => {
@@ -80,9 +81,9 @@ test('links an older sync made under native-<id> move to the readable name witho
   await f.run();
   // Rewind to what an older client left: links named after the folder, verified as `true`.
   const state = f.readState();
-  state.skills[FOLDER].verifiedAgentLinks = { claude_code: true, cursor: true, codex: true };
+  state.skills[FOLDER].verifiedAgentLinks = Object.fromEntries(LOCAL_HARNESS_IDS.map((id) => [id, true]));
   f.writeState(state);
-  for (const agent of AGENTS) {
+  for (const agent of ['.claude', '.cursor', '.codex']) {
     unlinkSync(f.agentLink(agent, READABLE));
     symlinkSync(relative(join(f.home, agent, 'skills'), f.mirror), f.agentLink(agent, FOLDER));
   }
@@ -90,12 +91,11 @@ test('links an older sync made under native-<id> move to the readable name witho
   const result = await f.run();
   assert.equal(result.deactivated, 0, 'moving the link is not a user deletion');
   assert.deepEqual(f.assignmentPatches, []);
-  for (const agent of AGENTS) {
+  for (const agent of ['.claude', '.cursor', '.codex']) {
     assert.ok(f.isLink(f.agentLink(agent, READABLE)));
     assert.ok(!f.isLink(f.agentLink(agent, FOLDER)), 'the old native-<id> link is removed');
   }
-  assert.deepEqual(f.readState().skills[FOLDER].verifiedAgentLinks,
-    { claude_code: READABLE, cursor: READABLE, codex: READABLE });
+  assert.deepEqual(f.readState().skills[FOLDER].verifiedAgentLinks, ALL_EXPECTED_READABLE);
 });
 
 test('deleting the readable link removes the Skill from that agent only', async t => {

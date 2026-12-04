@@ -14,6 +14,7 @@ import { followAccountReleaseChannel } from '../runtime/release-channel.js';
 import { runToolCommand } from './helpers.js';
 import { loginAgentAuthorizationPresentation } from './auth.js';
 import { installLocalAgentContext } from './agents.js';
+import { localHarnessByCliId } from '../runtime/local-harnesses.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BUNDLED_BRIEF_PATH = join(HERE, '..', '..', 'skills', 'notis-onboarding', 'BRIEF.md');
@@ -126,9 +127,12 @@ function renderAgentSetup(results) {
   const configured = (results || []).filter((result) => result?.agent && result?.instructions);
   if (!configured.length) return '';
   const lines = configured.map((result) => {
-    const label = result.agent === 'claude-code' ? 'Claude Code' : 'Codex';
+    const label = localHarnessByCliId(result.agent)?.label ?? result.agent;
     const instructions = result.instructions?.status || 'skipped';
     const memoryStatus = result.memory_hook?.status || 'skipped';
+    if (memoryStatus === 'not_supported') {
+      return `- ${label}: instructions ${instructions}`;
+    }
     const memory = memoryStatus === 'preserved'
       ? 'memory hooks not changed'
       : `memory recall and capture ${memoryStatus}`;
@@ -152,7 +156,7 @@ function agentSetupHints(results) {
     hints.push({ message: 'In Codex, open /hooks once and trust the Notis hooks.' });
   }
   if ((results || []).some((result) => result.status === 'not_detected')) {
-    hints.push({ command: 'notis agents install', reason: 'Configure Codex and Claude Code later if they were not detected now' });
+    hints.push({ command: 'notis agents install', reason: 'Configure local coding agents later if they were not detected now' });
   }
   if ((results || []).some((result) => result.memory_hook?.status === 'preserved')) {
     hints.push({ command: 'notis agents install', reason: 'Explicitly enable Notis memory recall and completed-turn capture' });

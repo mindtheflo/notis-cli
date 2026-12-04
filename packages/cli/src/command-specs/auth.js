@@ -45,7 +45,7 @@ async function loginHandler(ctx) {
     warnings: setupWarnings,
     hints: [
       { command: 'notis profile list', reason: 'See every account this machine can switch between' },
-      { command: 'notis agents install', reason: 'Install or refresh Notis context for Codex and Claude Code' },
+      { command: 'notis agents install', reason: 'Install or refresh Notis context for local coding agents' },
     ],
   });
 }

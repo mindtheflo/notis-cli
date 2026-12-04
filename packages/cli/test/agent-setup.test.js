@@ -49,7 +49,7 @@ test('agent setup preserves existing instructions and hooks, then becomes byte-i
   }));
 
   const first = installAgentSetup({ profileName: 'work', home });
-  assert.equal(first.length, 2);
+  assert.equal(first.length, 10);
 
   const codexInstructions = readFileSync(join(home, '.codex', 'AGENTS.override.md'), 'utf-8');
   const claudeInstructions = readFileSync(join(home, '.claude', 'CLAUDE.md'), 'utf-8');

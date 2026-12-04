@@ -10,7 +10,11 @@ import {
 } from './local-scanner';
 import { isNativeSkill, nativeFrontmatterName } from './native-identity';
 import {
+  EXTERNAL_AGENT_DEFS,
+  EXTERNAL_AGENT_IDS,
   normalizeAgentTargets,
+  type AgentTargets,
+  type ExternalAgent,
   type SkillSyncFailure,
   type CloudSkill,
   type NotisSyncState,
@@ -19,20 +23,18 @@ import {
 
 const HOME_DIR = os.homedir();
 
-const EXTERNAL_AGENT_SKILL_DIRS = {
-  claude_code: path.join(HOME_DIR, '.claude', 'skills'),
-  cursor: path.join(HOME_DIR, '.cursor', 'skills'),
-  codex: path.join(HOME_DIR, '.codex', 'skills'),
-} as const;
+export function externalAgentSkillDirs(homeDir: string = HOME_DIR): Record<ExternalAgent, string> {
+  return Object.fromEntries(
+    EXTERNAL_AGENT_DEFS.map((agent) => [agent.id, path.join(homeDir, ...agent.skillsSegments)]),
+  ) as Record<ExternalAgent, string>;
+}
 
-type ExternalAgent = keyof typeof EXTERNAL_AGENT_SKILL_DIRS;
+const EXTERNAL_AGENT_SKILL_DIRS: Record<ExternalAgent, string> = externalAgentSkillDirs(HOME_DIR);
 
-const EXTERNAL_AGENTS = Object.keys(EXTERNAL_AGENT_SKILL_DIRS) as ExternalAgent[];
+const EXTERNAL_AGENTS: readonly ExternalAgent[] = EXTERNAL_AGENT_IDS;
 
 const AGENT_FAILURE_LABELS: Record<string, string> = {
-  claude_code: 'Claude Code',
-  cursor: 'Cursor',
-  codex: 'Codex',
+  ...Object.fromEntries(EXTERNAL_AGENT_DEFS.map((agent) => [agent.id, agent.label])),
   legacy: 'legacy ~/.agents/skills',
 };
 
@@ -59,6 +61,59 @@ export interface SymlinkSyncOptions {
   agentSkillDirs?: Partial<AgentSkillDirs>;
   legacyGlobalSkillsDir?: string;
   removeUndesired?: boolean;
+  /** Home root used to mirror Antigravity links into `~/.gemini/skills` and
+   * existing T3 Code Antigravity provider configs. Defaults to `os.homedir()`
+   * only when `agentSkillDirs` is omitted. */
+  mirrorHome?: string;
+}
+
+function resolveAgentSkillDirs(
+  skillsDir: string,
+  options: SymlinkSyncOptions = {},
+): Partial<AgentSkillDirs> & { notis: string } {
+  if (options.agentSkillDirs) {
+    return {
+      notis: skillsDir,
+      ...options.agentSkillDirs,
+    };
+  }
+  return defaultAgentSkillDirs(skillsDir);
+}
+
+function resolveMirrorHome(options: SymlinkSyncOptions = {}): string | null {
+  if (options.mirrorHome) return options.mirrorHome;
+  if (!options.agentSkillDirs) return HOME_DIR;
+  return null;
+}
+
+/**
+ * Extra skills folders that Google CLI / Antigravity surfaces read beside the
+ * canonical `~/.gemini/config/skills`:
+ * - `~/.gemini/skills` (Google Gemini CLI & Antigravity CLI)
+ * - `~/.t3/userdata/providers/antigravity/<profile>/config/skills` for any
+ *   existing T3 Code Antigravity provider profile with a `config/` directory.
+ */
+async function antigravityMirrorDirs(homeDir: string | null): Promise<string[]> {
+  if (!homeDir) return [];
+  const dirs = [path.join(homeDir, '.gemini', 'skills')];
+  const t3Root = path.join(homeDir, '.t3', 'userdata', 'providers', 'antigravity');
+  try {
+    const profiles = await fs.readdir(t3Root, { withFileTypes: true });
+    for (const profile of profiles) {
+      if (!profile.isDirectory()) continue;
+      const configDir = path.join(t3Root, profile.name, 'config');
+      try {
+        if ((await fs.stat(configDir)).isDirectory()) {
+          dirs.push(path.join(configDir, 'skills'));
+        }
+      } catch {
+        // Ignore profiles without a config folder.
+      }
+    }
+  } catch {
+    // T3 Code Antigravity provider directory does not exist on this machine.
+  }
+  return dirs;
 }
 
 export interface RemoveSkillSymlinkOptions extends SymlinkSyncOptions {
@@ -82,7 +137,7 @@ export async function removeForeignAccountSymlinks(
   skillsDir: string,
   options: SymlinkSyncOptions = {},
 ): Promise<number> {
-  const agentSkillDirs = { ...defaultAgentSkillDirs(skillsDir), ...options.agentSkillDirs };
+  const agentSkillDirs = resolveAgentSkillDirs(skillsDir, options);
   const currentRoot = path.resolve(skillsDir);
   const foreignCapableRoots = [
     path.join(path.resolve(NOTIS_SKILL_SYNC_ROOT), 'users'),
@@ -91,7 +146,8 @@ export async function removeForeignAccountSymlinks(
   ];
   let removed = 0;
   const legacyGlobalSkillsDir = options.legacyGlobalSkillsDir || LEGACY_AGENTS_SKILLS_DIR;
-  for (const agentDir of new Set([...Object.values(agentSkillDirs), legacyGlobalSkillsDir])) {
+  const mirrorDirs = await antigravityMirrorDirs(resolveMirrorHome(options));
+  for (const agentDir of new Set([...Object.values(agentSkillDirs).filter((dir): dir is string => Boolean(dir)), ...mirrorDirs, legacyGlobalSkillsDir])) {
     let entries;
     try {
       entries = await fs.readdir(agentDir, { withFileTypes: true });
@@ -238,10 +294,11 @@ export async function removeAllSymlinksForSkill(
   options: RemoveSkillSymlinkOptions = {},
 ): Promise<number> {
   let removed = 0;
-  const agentSkillDirs = { ...defaultAgentSkillDirs(skillsDir), ...options.agentSkillDirs };
+  const agentSkillDirs = resolveAgentSkillDirs(skillsDir, options);
   const legacyGlobalSkillsDir = options.legacyGlobalSkillsDir || LEGACY_AGENTS_SKILLS_DIR;
   const managedRoots = managedSkillRoots(skillsDir, legacyGlobalSkillsDir);
-  const agentDirs = new Set([...Object.values(agentSkillDirs), legacyGlobalSkillsDir]);
+  const mirrorDirs = await antigravityMirrorDirs(resolveMirrorHome(options));
+  const agentDirs = new Set([...Object.values(agentSkillDirs).filter((dir): dir is string => Boolean(dir)), ...mirrorDirs, legacyGlobalSkillsDir]);
   const expectedTarget = path.resolve(skillsDir, safeName(skillName, skillsDir));
   for (const agentDir of agentDirs) {
     const linkName = safeName(skillName, agentDir);
@@ -514,12 +571,12 @@ export async function detectDeletedAgentSymlinks(
   skillsDir: string = LEGACY_AGENTS_SKILLS_DIR,
   options: SymlinkSyncOptions = {},
 ): Promise<DeletedAgentSymlink[]> {
-  const agentSkillDirs = { ...defaultAgentSkillDirs(skillsDir), ...options.agentSkillDirs };
+  const agentSkillDirs = resolveAgentSkillDirs(skillsDir, options);
   const deletions: DeletedAgentSymlink[] = [];
 
   for (const agent of EXTERNAL_AGENTS) {
     const agentDir = agentSkillDirs[agent];
-    if (path.resolve(agentDir) === path.resolve(skillsDir)) {
+    if (!agentDir || path.resolve(agentDir) === path.resolve(skillsDir)) {
       continue;
     }
 
@@ -600,18 +657,16 @@ export async function syncSymlinks(
     verifiedAgentLinks: {},
     failures: [],
   };
-  const agentSkillDirs = { ...defaultAgentSkillDirs(skillsDir), ...options.agentSkillDirs };
+  const agentSkillDirs = resolveAgentSkillDirs(skillsDir, options);
   const legacyGlobalSkillsDir = options.legacyGlobalSkillsDir || LEGACY_AGENTS_SKILLS_DIR;
   const managedRoots = managedSkillRoots(skillsDir, legacyGlobalSkillsDir);
+  const mirrorHome = resolveMirrorHome(options);
 
   const ownsWholeFolder = options.removeUndesired !== false;
   // Per agent: skill folder name -> the row it came from (the first active row wins).
-  const desiredByAgent: Record<keyof AgentSkillDirs, Map<string, CloudSkill>> = {
-    notis: new Map(),
-    claude_code: new Map(),
-    cursor: new Map(),
-    codex: new Map(),
-  };
+  const desiredByAgent = Object.fromEntries(
+    (['notis', ...EXTERNAL_AGENTS] as Array<keyof AgentTargets>).map((agent) => [agent, new Map<string, CloudSkill>()]),
+  ) as Record<keyof AgentSkillDirs, Map<string, CloudSkill>>;
 
   for (const skill of skills) {
     if (skill.status !== 'active') {
@@ -628,15 +683,16 @@ export async function syncSymlinks(
   }
 
   const readableNames = new Map<string, string | null>();
-  for (const [folderName, skill] of [
-    ...desiredByAgent.claude_code, ...desiredByAgent.cursor, ...desiredByAgent.codex,
-  ]) {
-    if (!readableNames.has(folderName)) {
-      readableNames.set(folderName, await readableNativeLinkName(skill, folderName, skillsDir));
+  for (const agent of EXTERNAL_AGENTS) {
+    for (const [folderName, skill] of desiredByAgent[agent]) {
+      if (!readableNames.has(folderName)) {
+        readableNames.set(folderName, await readableNativeLinkName(skill, folderName, skillsDir));
+      }
     }
   }
 
-  for (const [agent, agentDir] of Object.entries(agentSkillDirs) as Array<[keyof AgentSkillDirs, string]>) {
+  for (const [agent, agentDir] of Object.entries(agentSkillDirs) as Array<[keyof AgentSkillDirs, string | undefined]>) {
+    if (!agentDir) continue;
     if (path.resolve(agentDir) === path.resolve(skillsDir)) {
       result.skipped += desiredByAgent[agent].size;
       continue;
@@ -649,14 +705,15 @@ export async function syncSymlinks(
       continue;
     }
 
-    // Only Claude Code, Cursor and Codex read a native skill under its readable
-    // name; the Notis folder is the mirror itself and keeps `native-<id>`.
+    // External harnesses read a native skill under its readable name; the Notis
+    // folder is the mirror itself and keeps `native-<id>`.
     const external = (EXTERNAL_AGENTS as readonly string[]).includes(agent);
+    const linkCandidates = [...desiredByAgent[agent].keys()].map((folderName) => ({
+      folderName,
+      readableName: external ? readableNames.get(folderName) ?? null : null,
+    }));
     const linkPlan = await planAgentLinkNames(
-      [...desiredByAgent[agent].keys()].map((folderName) => ({
-        folderName,
-        readableName: external ? readableNames.get(folderName) ?? null : null,
-      })),
+      linkCandidates,
       agentDir,
       skillsDir,
       managedRoots,
@@ -731,12 +788,64 @@ export async function syncSymlinks(
         }
       }
     }
+
+    if (
+      agent === 'antigravity'
+      && mirrorHome
+      && path.resolve(agentDir) === path.resolve(path.join(mirrorHome, '.gemini', 'config', 'skills'))
+    ) {
+      for (const mirrorDir of await antigravityMirrorDirs(mirrorHome)) {
+        if (path.resolve(mirrorDir) === path.resolve(agentDir) || path.resolve(mirrorDir) === path.resolve(skillsDir)) {
+          continue;
+        }
+        try {
+          await fs.mkdir(mirrorDir, { recursive: true });
+          const mirrorFailures: SkillSyncFailure[] = [];
+          const mirrorLinkPlan = await planAgentLinkNames(
+            linkCandidates, mirrorDir, skillsDir, managedRoots, ownsWholeFolder,
+          );
+          const mirrorDesiredNames = new Set(mirrorLinkPlan.keys());
+          const mirrorMovedTargets = new Set(
+            [...mirrorLinkPlan.values()]
+              .filter((name) => isNativeSkill(desiredByAgent[agent].get(name)!))
+              .map((name) => path.resolve(skillsDir, name)),
+          );
+          if (ownsWholeFolder) {
+            await removeUndesiredManagedSymlinks(
+              mirrorDir, mirrorDesiredNames, managedRoots, mirrorFailures, agent, mirrorMovedTargets,
+            );
+          }
+          const mirrorNamesByTarget = mirrorMovedTargets.size > 0
+            ? await linkNamesByTarget(mirrorDir, mirrorMovedTargets).catch(() => new Map<string, string[]>())
+            : new Map<string, string[]>();
+          for (const [linkName, skillName] of mirrorLinkPlan) {
+            const targetPath = path.join(skillsDir, skillName);
+            const linkPath = path.join(mirrorDir, safeName(linkName, mirrorDir));
+            try {
+              if (!(await fs.stat(path.join(targetPath, 'SKILL.md'))).isFile()) continue;
+              const outcome = await ensureCorrectSymlink(linkPath, targetPath);
+              if (outcome !== 'blocked') {
+                const otherNames = (mirrorNamesByTarget.get(path.resolve(targetPath)) ?? [])
+                  .filter((name) => name.toLowerCase() !== linkName.toLowerCase());
+                if (otherNames.length > 0) {
+                  await unlinkIfTarget(mirrorDir, otherNames, path.resolve(targetPath));
+                }
+              }
+            } catch {
+              // Mirror failures never break canonical Antigravity sync.
+            }
+          }
+        } catch (error) {
+          console.warn(`[skill-sync] Could not mirror Antigravity skills to ${mirrorDir}: ${(error as Error).message}`);
+        }
+      }
+    }
   }
 
   if (
     options.removeUndesired !== false
     && !Object.values(agentSkillDirs).some(
-      (agentDir) => path.resolve(agentDir) === path.resolve(legacyGlobalSkillsDir),
+      (agentDir) => Boolean(agentDir) && path.resolve(agentDir!) === path.resolve(legacyGlobalSkillsDir),
     )
   ) {
     result.removed += await removeUndesiredManagedSymlinks(
