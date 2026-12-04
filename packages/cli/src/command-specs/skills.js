@@ -8,6 +8,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { httpRequest } from '../runtime/transport.js';
 import { usageError } from '../runtime/errors.js';
+import { cloudComputerMarkerExists } from '../runtime/cloud-computer-root.js';
 import { parseJson } from './helpers.js';
 
 async function nativeSkillAuthoring(ctx, body, path = '/portal_skills/native-authoring') {
@@ -93,9 +94,6 @@ function cliDefaultOwnsAgentFolders(runtime) {
   }
 }
 
-// The cloud computer's root. Present only inside the user's Vercel sandbox.
-const CLOUD_COMPUTER_ROOT = '/vercel/sandbox';
-
 /** Remove agent-folder links into `~/.notis/skills` whose target no longer exists. */
 export function removeDanglingNotisSkillLinks(home = homedir()) {
   const notisRoot = join(home, '.notis', 'skills');
@@ -127,7 +125,7 @@ export function removeDanglingNotisSkillLinks(home = homedir()) {
 export async function syncSkillsHandler(ctx, {
   refresh = ensureFreshOAuthCredential, loadEngine = loadSkillSyncEngine,
   reconcile = reconcileAllSkills, install = installSkillSyncService,
-  onCloudComputer = () => existsSync(CLOUD_COMPUTER_ROOT), home = homedir(),
+  onCloudComputer = () => cloudComputerMarkerExists(), home = homedir(),
 } = {}) {
   if (onCloudComputer()) {
     // Notis publishes the account's Skills into ~/.notis/skills on the cloud

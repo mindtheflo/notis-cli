@@ -619,7 +619,7 @@ export interface SpaceCloudComputerService {
   id: string;
   /** Non-empty, at most 4096 characters. */
   command: string;
-  /** A machine path (relative to /vercel/sandbox or absolute inside it) or `{ space: '<rel>' }` in the Space folder. Default: the Space folder. */
+  /** A machine path (relative to /home/user or absolute inside it) or `{ space: '<rel>' }` in the Space folder. Default: the Space folder. */
   cwd?: string | { space: string };
   /** Readiness path, starting with `/`; default `/`. */
   ready?: string;
@@ -716,7 +716,7 @@ export interface SpaceCloudComputerRelease {
 }
 export interface SpaceCloudComputerRunInput {
   command: string;
-  /** A machine path, or `{ space: '<rel>' }` inside the Space folder (`''` is its root). Without it a run starts in /vercel/sandbox. */
+  /** A machine path, or `{ space: '<rel>' }` inside the Space folder (`''` is its root). Without it a run starts in /home/user. */
   cwd?: string | { space: string };
   /** With `detach`, bounds the background job: 1000 to 21600000 (6 h), default 3600000. */
   timeout_ms?: number; max_output_length?: number;

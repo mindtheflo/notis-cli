@@ -13,6 +13,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { cloudComputerMarkerExists } from './cloud-computer-root.js';
 import { BASE_SKILL_NAMES, RETIRED_BASE_SKILL_NAMES, isBaseSkillLink } from './base-skills.js';
 import {
   LOCAL_HARNESSES,
@@ -437,8 +438,6 @@ function agentPaths(agentId, home) {
   };
 }
 
-// The cloud computer's root. Present only inside the user's Vercel sandbox.
-const CLOUD_COMPUTER_ROOT = '/vercel/sandbox';
 
 /**
  * Whether this process runs on the Notis cloud computer. A test run pins the
@@ -448,7 +447,7 @@ const CLOUD_COMPUTER_ROOT = '/vercel/sandbox';
 export function onCloudComputer(env = process.env) {
   const pinned = env.NODE_ENV === 'test' ? env.NOTIS_TEST_CLOUD_COMPUTER : undefined;
   if (pinned === '0' || pinned === '1') return pinned === '1';
-  return existsSync(CLOUD_COMPUTER_ROOT);
+  return cloudComputerMarkerExists(existsSync);
 }
 
 export function shouldInstallLocalAgentSetup(

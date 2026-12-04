@@ -212,11 +212,11 @@ test('cc pull brings a folder back and checks every file', async t => {
 
 test('cc push and pull refuse targets outside the Cloud Computer', async () => {
   const push = context('cc push', { args: { local: '.' }, options: { dest: '/etc' } });
-  await assert.rejects(() => push.spec.handler(push), error => /\/vercel\/sandbox/.test(error.message));
-  const spaced = context('cc push', { args: { local: '.' }, options: { space: SPACE, dest: '/vercel/sandbox/x' } });
+  await assert.rejects(() => push.spec.handler(push), error => /\/home\/user/.test(error.message));
+  const spaced = context('cc push', { args: { local: '.' }, options: { space: SPACE, dest: '/home/user/x' } });
   await assert.rejects(() => spaced.spec.handler(spaced), error => /inside the Space folder/.test(error.message));
   const pull = context('cc pull', { args: { remote: '/etc/passwd', local: '.' } });
-  await assert.rejects(() => pull.spec.handler(pull), error => /\/vercel\/sandbox/.test(error.message));
+  await assert.rejects(() => pull.spec.handler(pull), error => /\/home\/user/.test(error.message));
 });
 
 test('a slow part keeps going while its bytes leave, and stops once they stall', async t => {

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer as createHttpServer } from 'node:http';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { CLOUD_COMPUTER_MARKER } from '../src/runtime/cloud-computer-root.js';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -2628,7 +2629,7 @@ test('start --space refuses anything but a listing ID before any request', async
 });
 
 // Makes the CLI child believe it runs on the Notis cloud computer, whose
-// /vercel/sandbox no ordinary machine or CI runner has.
+// image marker no ordinary machine or CI runner has.
 function cloudComputerHostEnv() {
   const dir = mkdtempSync(join(tmpdir(), 'notis-cli-cloud-host-'));
   const preload = join(dir, 'cloud-computer.mjs');
@@ -2636,7 +2637,7 @@ function cloudComputerHostEnv() {
     "import fs from 'node:fs';",
     "import { syncBuiltinESMExports } from 'node:module';",
     'const existsSync = fs.existsSync;',
-    "fs.existsSync = (path) => path === '/vercel/sandbox' || existsSync(path);",
+    `fs.existsSync = (path) => path === ${JSON.stringify(CLOUD_COMPUTER_MARKER)} || existsSync(path);`,
     'syncBuiltinESMExports();',
     '',
   ].join('\n'));

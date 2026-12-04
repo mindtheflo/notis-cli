@@ -67,7 +67,7 @@ test('cc is its own extensible group with a summary, beside the other groups', (
   }
 });
 
-test('cc run sends the command with detach, Space, folder and timeout, then prints the job id and next steps', async t => {
+test('cc run sends the command with detach, Space, folder (a Vercel-era path mapped to the home folder) and timeout, then prints the job id and next steps', async t => {
   const job = { job_id: 'job-1', status: 'running', exit_code: null, started_at: '2026-11-03T10:00:00Z', ended_at: null, log_bytes: 0 };
   const calls = mockTools(t, [{ status: 'success', job_id: 'job-1', job }]);
   const ctx = context(ccCommandSpecs, 'cc run', { args: { command: 'npm run build' },
@@ -76,7 +76,7 @@ test('cc run sends the command with detach, Space, folder and timeout, then prin
   const result = await ctx.spec.handler(ctx);
   assert.ok(calls[0].url.endsWith('/cli_tools'));
   assert.equal(calls[0].body.tool_name, SHELL);
-  assert.deepEqual(calls[0].body.arguments, { command: 'npm run build', detach: true, space_id: SPACE, cwd: '/vercel/sandbox/app', timeout_ms: 3600000 });
+  assert.deepEqual(calls[0].body.arguments, { command: 'npm run build', detach: true, space_id: SPACE, cwd: '/home/user/app', timeout_ms: 3600000 });
   assert.equal(calls[0].body.idempotency_key, 'run-key');
   assert.equal(result.humanSummary, 'Started job job-1.');
   assert.deepEqual(result.hints.map(hint => hint.command), ['notis cc job logs job-1 --follow', 'notis cc job status job-1', 'notis cc job cancel job-1']);
@@ -178,9 +178,10 @@ test('cc job logs --follow in JSON mode returns one envelope and stops on an end
 
 test('spaces folder gets, maps and clears through the space-folder operation', async t => {
   const answers = [
-    { space_id: SPACE, target: 'cloud', canonical_path: `/vercel/sandbox/spaces/${SPACE}`, mapped_path: null, path: `/vercel/sandbox/spaces/${SPACE}` },
+    { space_id: SPACE, target: 'cloud', canonical_path: `/home/user/spaces/${SPACE}`, mapped_path: null, path: `/home/user/spaces/${SPACE}` },
     { space_id: SPACE, target: 'desktop', canonical_path: `~/Documents/Notis/spaces/${SPACE}`, mapped_path: '~/code/app', path: '~/code/app' },
-    { space_id: SPACE, target: 'cloud', canonical_path: `/vercel/sandbox/spaces/${SPACE}`, mapped_path: null, path: `/vercel/sandbox/spaces/${SPACE}` },
+    { space_id: SPACE, target: 'cloud', canonical_path: `/home/user/spaces/${SPACE}`, mapped_path: '/home/user/app', path: '/home/user/app' },
+    { space_id: SPACE, target: 'cloud', canonical_path: `/home/user/spaces/${SPACE}`, mapped_path: null, path: `/home/user/spaces/${SPACE}` },
   ];
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (url, request) => {
@@ -192,17 +193,20 @@ test('spaces folder gets, maps and clears through the space-folder operation', a
     return ctx.spec.handler(ctx);
   };
   const got = await run({});
-  assert.equal(got.humanSummary, `On the Cloud Computer this Space works in its own folder /vercel/sandbox/spaces/${SPACE} (not mapped).`);
+  assert.equal(got.humanSummary, `On the Cloud Computer this Space works in its own folder /home/user/spaces/${SPACE} (not mapped).`);
   assert.equal(got.meta.mutating, false);
   const mapped = await run({ target: 'desktop', map: '~/code/app' });
   assert.equal(mapped.humanSummary, `On this computer this Space works in ~/code/app (mapped; its own folder is ~/Documents/Notis/spaces/${SPACE}).`);
   assert.equal(mapped.meta.mutating, true);
+  // A Vercel-era path names the same folder in the home folder.
+  await run({ map: '/vercel/sandbox/app' });
   await run({ unmap: true });
   assert.ok(calls.every(call => call.url === 'https://fixture.invalid/portal_spaces/space-folder'));
   assert.equal(calls[0].headers['X-Notis-Spaces-Protocol'], '2');
   assert.deepEqual(calls.map(call => call.body), [
     { space_id: SPACE, action: 'get', target: 'cloud' },
     { space_id: SPACE, action: 'set', target: 'desktop', path: '~/code/app' },
+    { space_id: SPACE, action: 'set', target: 'cloud', path: '/home/user/app' },
     { space_id: SPACE, action: 'clear', target: 'cloud' },
   ]);
 });
@@ -210,9 +214,10 @@ test('spaces folder gets, maps and clears through the space-folder operation', a
 test('spaces folder refuses unclear mappings before any request', async t => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Must not request'); });
   for (const [options, message] of [
-    [{ map: '/vercel/sandbox/a', unmap: true }, /not both/],
+    [{ map: '/home/user/a', unmap: true }, /not both/],
     [{ target: 'server' }, /cloud or desktop/],
-    [{ map: '/etc' }, /inside \/vercel\/sandbox/],
+    [{ map: '/etc' }, /inside \/home\/user/],
+    [{ map: '/vercel/other' }, /inside \/home\/user/],
     [{ map: 'relative/dir', target: 'desktop' }, /absolute/],
   ]) {
     const ctx = context(spacesCommandSpecs, 'spaces folder', { args: { spaceId: SPACE }, options });

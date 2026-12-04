@@ -321,7 +321,7 @@ test('the guard passes services, jobs and the folder only as declared', async ()
       calls.push(`${operation}:${input.job_id}`);
       return { job_id: input.job_id, status: 'running', exit_code: null, started_at: null, ended_at: null, log_bytes: 0 } as never;
     },
-    folder: async () => { calls.push('folder'); return { path: '/vercel/sandbox/spaces/space-a', canonical_path: '/vercel/sandbox/spaces/space-a', mapped: false }; },
+    folder: async () => { calls.push('folder'); return { path: '/home/user/spaces/space-a', canonical_path: '/home/user/spaces/space-a', mapped: false }; },
   };
   const shell = guardSpaceRuntime(runtimeWith(transport))!.spaceCloudComputer!;
   await shell.lease!({ service: 'preview', visible: true, holder: 'holder-0001' });

@@ -446,13 +446,13 @@ Show the folder a Space works in on your Cloud Computer or this computer, or map
 When to use: Find where a Space keeps its files and builds, or point it at an existing project folder. Each person maps their own folder; clearing a mapping goes back to the Space's own folder, which is never deleted by it.
 
 Options:
-- `--map <path>` — Use this folder instead: inside /vercel/sandbox on the Cloud Computer, absolute or ~/ on this computer.
+- `--map <path>` — Use this folder instead: inside /home/user on the Cloud Computer, absolute or ~/ on this computer.
 - `--unmap` — Go back to the Space's own folder.
 - `--target <where>` — cloud (default) for the Cloud Computer, desktop for this computer through Notis Desktop.
 
 Examples:
 - `npx --package @notis_ai/cli@latest -- notis spaces folder <space-id>`
-- `npx --package @notis_ai/cli@latest -- notis spaces folder <space-id> --map /vercel/sandbox/my-app`
+- `npx --package @notis_ai/cli@latest -- notis spaces folder <space-id> --map /home/user/my-app`
 - `npx --package @notis_ai/cli@latest -- notis spaces folder <space-id> --target desktop --map ~/code/my-app`
 - `npx --package @notis_ai/cli@latest -- notis spaces folder <space-id> --unmap`
 
@@ -881,11 +881,11 @@ When to use: Use this for builds, installs, scripts and servers on the Cloud Com
 Options:
 - `--detach` — Start it as a background job and print its job id at once.
 - `--space <space-id>` — Run in this Space folder: NOTIS_SPACE_DIR is set, and without --cwd the command starts there.
-- `--cwd <dir>` — Folder to start in, inside /vercel/sandbox.
+- `--cwd <dir>` — Folder to start in, inside /home/user.
 - `--timeout-ms <n>` — Time limit of the command (1000 to 720000), or of the detached job (up to 21600000, 6 hours).
 
 Examples:
-- `npx --package @notis_ai/cli@latest -- notis cc run "npm test" --cwd /vercel/sandbox/app`
+- `npx --package @notis_ai/cli@latest -- notis cc run "npm test" --cwd /home/user/app`
 - `npx --package @notis_ai/cli@latest -- notis cc run "npm run build" --space <space-id> --detach --timeout-ms 3600000`
 
 ### `npx --package @notis_ai/cli@latest -- notis cc push <local>`
@@ -896,13 +896,13 @@ When to use: Use this for big files and whole project folders (videos, datasets,
 
 Options:
 - `--space <space-id>` — Put it in this Space folder (you must be able to edit the Space).
-- `--dest <folder>` — With --space: a folder inside the Space folder (default files). Without: a full folder inside /vercel/sandbox.
+- `--dest <folder>` — With --space: a folder inside the Space folder (default files). Without: a full folder inside /home/user.
 - `--streams <n>` — Parallel streams (default 8).
 - `--skip-links` — Do not follow symbolic links.
 
 Examples:
 - `npx --package @notis_ai/cli@latest -- notis cc push ./launch-video --space <space-id> --dest files/launch`
-- `npx --package @notis_ai/cli@latest -- notis cc push dataset.parquet --dest /vercel/sandbox/data`
+- `npx --package @notis_ai/cli@latest -- notis cc push dataset.parquet --dest /home/user/data`
 
 ### `npx --package @notis_ai/cli@latest -- notis cc pull <remote> <local>`
 
@@ -916,7 +916,7 @@ Options:
 
 Examples:
 - `npx --package @notis_ai/cli@latest -- notis cc pull files/render.mp4 ./ --space <space-id>`
-- `npx --package @notis_ai/cli@latest -- notis cc pull /vercel/sandbox/app/dist ./dist`
+- `npx --package @notis_ai/cli@latest -- notis cc pull /home/user/app/dist ./dist`
 
 ### `npx --package @notis_ai/cli@latest -- notis cc job status <job-id>`
 

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { delegatedContextReason } from '../src/runtime/delegated-context.js';
+import { CLOUD_COMPUTER_MARKER } from '../src/runtime/cloud-computer-root.js';
 import { inspectRepository, parseRemoteUrl } from '../src/runtime/git.js';
 import { COMMAND_SPECS, GROUP_SUMMARIES } from '../src/command-specs/index.js';
 
@@ -35,7 +36,7 @@ const PERSONAL_TERMINAL = `data:text/javascript;base64,${Buffer.from(`
   import fs from 'node:fs';
   import { syncBuiltinESMExports } from 'node:module';
   const exists = fs.existsSync;
-  fs.existsSync = path => path === '/vercel/sandbox' ? false : exists(path);
+  fs.existsSync = path => path === ${JSON.stringify(CLOUD_COMPUTER_MARKER)} ? false : exists(path);
   syncBuiltinESMExports();
 `).toString('base64')}`;
 
@@ -116,7 +117,7 @@ test('handover status reads threads through the same tool', () => {
 test('a delegated context is detected from each marker Notis sets', () => {
   const never = () => false;
   assert.equal(delegatedContextReason({}, { fileExists: never }), null);
-  assert.match(delegatedContextReason({}, { fileExists: path => path === '/vercel/sandbox' }), /Notis cloud computer/);
+  assert.match(delegatedContextReason({}, { fileExists: path => path === CLOUD_COMPUTER_MARKER }), /Notis cloud computer/);
   assert.match(
     delegatedContextReason({ NOTIS_DELEGATED_CONTEXT: '1' }, { fileExists: never }),
     /delegated coding agent/,

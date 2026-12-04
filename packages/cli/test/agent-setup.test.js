@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { realpathSync } from 'node:fs';
+import { CLOUD_COMPUTER_MARKER } from '../src/runtime/cloud-computer-root.js';
 
 import {
   codexHookTrustHash,
@@ -441,7 +442,7 @@ test('agent setup does not duplicate an existing unmarked Notis block', () => {
 
 test('local agent setup skips hosted Notis, the cloud computer and cloud Conductor environments', () => {
   const home = tempHome();
-  // Injected, so the answer does not depend on whether this host has /vercel/sandbox.
+  // Injected, so the answer does not depend on whether this host is a Cloud Computer.
   const local = { cloudComputer: () => false };
   assert.equal(shouldInstallLocalAgentSetup({ NOTIS_JWT: 'token' }, home, local), false);
   assert.equal(shouldInstallLocalAgentSetup({ CONDUCTOR_IS_LOCAL: '0' }, home, local), false);
@@ -449,11 +450,11 @@ test('local agent setup skips hosted Notis, the cloud computer and cloud Conduct
   assert.equal(shouldInstallLocalAgentSetup({ CONDUCTOR_IS_LOCAL: '1' }, home, { cloudComputer: () => true }), false);
 });
 
-test('a test run pins whether it is on the cloud computer; other runs read /vercel/sandbox', () => {
+test('a test run pins whether it is on the cloud computer; other runs read the Cloud Computer marker', () => {
   assert.equal(onCloudComputer({ NODE_ENV: 'test', NOTIS_TEST_CLOUD_COMPUTER: '1' }), true);
   assert.equal(onCloudComputer({ NODE_ENV: 'test', NOTIS_TEST_CLOUD_COMPUTER: '0' }), false);
-  assert.equal(onCloudComputer({ NOTIS_TEST_CLOUD_COMPUTER: '0' }), existsSync('/vercel/sandbox'));
-  assert.equal(onCloudComputer({ NODE_ENV: 'test' }), existsSync('/vercel/sandbox'));
+  assert.equal(onCloudComputer({ NOTIS_TEST_CLOUD_COMPUTER: '0' }), existsSync(CLOUD_COMPUTER_MARKER));
+  assert.equal(onCloudComputer({ NODE_ENV: 'test' }), existsSync(CLOUD_COMPUTER_MARKER));
   assert.equal(
     shouldInstallLocalAgentSetup({ NODE_ENV: 'test', NOTIS_TEST_CLOUD_COMPUTER: '1' }, tempHome()),
     false,

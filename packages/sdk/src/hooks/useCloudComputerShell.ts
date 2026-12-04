@@ -64,7 +64,7 @@ export interface UseCloudComputerShellResult {
 
 /**
  * `cwd`: a machine path, or `{ space: 'rel' }` inside the Space folder (`{ space: '' }` is its root); without it a run
- * starts in /vercel/sandbox. `detach`: start a background job and answer at once with `job_id` (follow it with
+ * starts in the home folder /home/user. `detach`: start a background job and answer at once with `job_id` (follow it with
  * `useCloudComputerJob`); `timeoutMs` then bounds the job, up to 6 hours.
  */
 type RunOptions = { cwd?: string | { space: string }; detach?: boolean; timeoutMs?: number; maxOutputLength?: number; requestId?: string };

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
+import { CLOUD_COMPUTER_MARKER } from '../src/runtime/cloud-computer-root.js';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -138,15 +139,15 @@ test('machine output can emit the authorization URL on stderr before login waits
   assert.equal(result.stderr, 'Authorize Notis CLI: https://example.test\n');
 });
 
-test('a Notis Vercel sandbox never sends the user browser to its private loopback', () => {
-  if (existsSync('/vercel/sandbox') || existsSync('/.dockerenv')) {
+test('a Notis Cloud Computer never sends the user browser to its private loopback', () => {
+  if (existsSync(CLOUD_COMPUTER_MARKER) || existsSync('/.dockerenv')) {
     assert.equal(loopbackReachesTheUsersBrowser({}, undefined, 'darwin'), false,
       'the real host markers override even a desktop platform hint outside the fixture');
   }
   assert.equal(
     loopbackReachesTheUsersBrowser(
       {},
-      (path) => path === '/vercel/sandbox',
+      (path) => path === CLOUD_COMPUTER_MARKER,
     ),
     false,
   );
@@ -1719,7 +1720,7 @@ test('interactive loopback login closes its listener after timeout', async () =>
       config: normalizeConfig({}),
       config_file: configFile,
       // This case verifies the local loopback receiver. Explicit browser mode
-      // reaches it even when /vercel/sandbox or /.dockerenv correctly makes
+      // reaches it even when the Cloud Computer marker or /.dockerenv correctly makes
       // automatic mode choose the code handoff on the test host.
       hostEnvironment: {},
       hostPlatform: 'darwin',
@@ -2435,7 +2436,7 @@ function cliMetadataFetch({ withToken = false } = {}) {
 async function onPersonalHost(run) {
   const original = fs.statSync;
   fs.statSync = (path, ...args) => {
-    if (path === '/vercel/sandbox' || path === '/.dockerenv') {
+    if (path === CLOUD_COMPUTER_MARKER || path === '/.dockerenv') {
       throw Object.assign(new Error('fixture host marker absent'), { code: 'ENOENT' });
     }
     return original(path, ...args);

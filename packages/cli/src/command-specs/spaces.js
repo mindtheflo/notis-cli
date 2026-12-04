@@ -7,6 +7,7 @@ import { refreshSpaceAuthoring } from '../runtime/space-database-structures.js';
 import { RESOURCES_FILE, SKILLS_DIR, applyPublication, collectSkillFolders, computeSpaceSourceChanges, describeAppliedChanges,
   lockAfterPull, readResourceList, readSpaceLock, resourceEntries, skillFolderFiles, writeResourceList, writeSkillFolder, writeSpaceLock, isFolderAlias } from '../runtime/space-lock.js';
 import { CliError, usageError } from '../runtime/errors.js';
+import { CLOUD_COMPUTER_ROOT, canonicalCloudPath, isCloudComputerPath } from '../runtime/cloud-computer-root.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { httpRequest } from '../runtime/transport.js';
@@ -694,23 +695,25 @@ export const spacesCommandSpecs = [
     summary: 'Show the folder a Space works in on your Cloud Computer or this computer, or map it to a folder of your own.',
     when_to_use: 'Find where a Space keeps its files and builds, or point it at an existing project folder. Each person maps their own folder; clearing a mapping goes back to the Space\'s own folder, which is never deleted by it.',
     args_schema: { arguments: [idArgument], options: [
-      { flags: '--map <path>', description: 'Use this folder instead: inside /vercel/sandbox on the Cloud Computer, absolute or ~/ on this computer.' },
+      { flags: '--map <path>', description: `Use this folder instead: inside ${CLOUD_COMPUTER_ROOT} on the Cloud Computer, absolute or ~/ on this computer.` },
       { flags: '--unmap', description: 'Go back to the Space\'s own folder.' },
       { flags: '--target <where>', description: 'cloud (default) for the Cloud Computer, desktop for this computer through Notis Desktop.' },
     ] },
-    examples: ['notis spaces folder <space-id>', 'notis spaces folder <space-id> --map /vercel/sandbox/my-app',
+    examples: ['notis spaces folder <space-id>', `notis spaces folder <space-id> --map ${CLOUD_COMPUTER_ROOT}/my-app`,
       'notis spaces folder <space-id> --target desktop --map ~/code/my-app', 'notis spaces folder <space-id> --unmap'],
     output_schema: 'Returns { space_id, target, canonical_path, mapped_path, path }: path is the folder in use, mapped_path is null when unmapped.',
     mutates: true, idempotent: true, require_auth: true,
     backend_call: { type: 'http', path: '/portal_spaces/space-folder' },
     async handler(ctx) {
-      const { map, unmap } = ctx.options;
-      if (map !== undefined && unmap) throw usageError('Use --map <path> or --unmap, not both.');
+      const { unmap } = ctx.options;
       const target = ctx.options.target ?? 'cloud';
+      // A path written for the Vercel-era root still names the same folder.
+      const map = target === 'cloud' ? canonicalCloudPath(ctx.options.map) : ctx.options.map;
+      if (map !== undefined && unmap) throw usageError('Use --map <path> or --unmap, not both.');
       if (!['cloud', 'desktop'].includes(target)) throw usageError('--target is cloud or desktop.');
       if (map !== undefined && (typeof map !== 'string' || !map.trim() || map.includes('\0'))) throw usageError('--map takes a folder path.');
-      if (map !== undefined && target === 'cloud' && map !== '/vercel/sandbox' && !map.startsWith('/vercel/sandbox/')) {
-        throw usageError('On the Cloud Computer, --map takes a folder inside /vercel/sandbox.');
+      if (map !== undefined && target === 'cloud' && !isCloudComputerPath(map)) {
+        throw usageError(`On the Cloud Computer, --map takes a folder inside ${CLOUD_COMPUTER_ROOT}.`);
       }
       if (map !== undefined && target === 'desktop' && !map.startsWith('/') && !map.startsWith('~/')) {
         throw usageError('On this computer, --map takes an absolute folder (/...) or one in your home folder (~/...).');

@@ -8,6 +8,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { formatBytes, pull, push } from '../runtime/cloud-transfer.js';
+import { CLOUD_COMPUTER_ROOT, canonicalCloudPath } from '../runtime/cloud-computer-root.js';
 import { CliError, EXIT_CODES, usageError } from '../runtime/errors.js';
 import { extractToolResult } from '../runtime/tool-confirmation.js';
 import { findUpsell, renderUpsell } from '../runtime/upsell.js';
@@ -112,7 +113,7 @@ async function runHandler(ctx) {
   const detach = Boolean(ctx.options.detach);
   const space = ctx.options.space;
   if (space !== undefined && (typeof space !== 'string' || !UUID.test(space))) throw usageError('--space takes the Space id (a UUID).');
-  const cwd = ctx.options.cwd;
+  const cwd = canonicalCloudPath(ctx.options.cwd);
   if (cwd !== undefined && (typeof cwd !== 'string' || !cwd || cwd.includes('\0'))) throw usageError('--cwd takes a folder on the Cloud Computer.');
   const timeoutMs = commandTimeoutMs(ctx, detach);
   const args = { command, ...(detach ? { detach: true } : {}), ...(space ? { space_id: space } : {}),
@@ -211,9 +212,9 @@ async function jobLogsHandler(ctx) {
     } });
 }
 
-const MACHINE_ROOT = '/vercel/sandbox';
+const MACHINE_ROOT = CLOUD_COMPUTER_ROOT;
 
-/** --space <id> [--dest files/...] (inside the Space folder) or --dest /vercel/sandbox/... (a folder on the machine). */
+/** --space <id> [--dest files/...] (inside the Space folder) or --dest /home/user/... (a folder on the machine). */
 function transferTarget(ctx, { required }) {
   const space = ctx.options.space;
   const dest = ctx.options.dest;
@@ -223,10 +224,11 @@ function transferTarget(ctx, { required }) {
     if (dest && dest.startsWith('/')) throw usageError('With --space, --dest is a folder inside the Space folder, such as files/launch.');
     return { spaceId: space, dest: dest || (required ? 'files' : undefined) };
   }
-  if (!dest || !dest.startsWith(`${MACHINE_ROOT}/`)) {
+  const path = canonicalCloudPath(dest);
+  if (!path || !path.startsWith(`${MACHINE_ROOT}/`)) {
     throw usageError(`Pass --space <space-id> (and optionally --dest files/...), or --dest with a full folder inside ${MACHINE_ROOT}.`);
   }
-  return { path: dest };
+  return { path };
 }
 
 function streamsOption(ctx) {
@@ -274,8 +276,9 @@ async function pullHandler(ctx) {
     if (remote.startsWith('/')) throw usageError('With --space, the remote path is inside the Space folder, such as files/render.mp4.');
     target = { spaceId: space, dest: remote };
   } else {
-    if (!remote.startsWith(`${MACHINE_ROOT}/`)) throw usageError(`Pass a full path inside ${MACHINE_ROOT}, or --space with a path inside the Space folder.`);
-    target = { path: remote };
+    const path = canonicalCloudPath(remote);
+    if (!path.startsWith(`${MACHINE_ROOT}/`)) throw usageError(`Pass a full path inside ${MACHINE_ROOT}, or --space with a path inside the Space folder.`);
+    target = { path };
   }
   const result = await pull(ctx, target, local, { streams: streamsOption(ctx) });
   const summary = `Received ${result.files} files (${formatBytes(result.total_bytes)}) into ${result.local} in ${Math.round(result.seconds)} s`
@@ -295,12 +298,12 @@ export const ccCommandSpecs = [
       options: [
         { flags: '--detach', description: 'Start it as a background job and print its job id at once.' },
         { flags: '--space <space-id>', description: 'Run in this Space folder: NOTIS_SPACE_DIR is set, and without --cwd the command starts there.' },
-        { flags: '--cwd <dir>', description: 'Folder to start in, inside /vercel/sandbox.' },
+        { flags: '--cwd <dir>', description: `Folder to start in, inside ${CLOUD_COMPUTER_ROOT}.` },
         { flags: '--timeout-ms <n>', description: 'Time limit of the command (1000 to 720000), or of the detached job (up to 21600000, 6 hours).' },
       ],
     },
     examples: [
-      'notis cc run "npm test" --cwd /vercel/sandbox/app',
+      `notis cc run "npm test" --cwd ${CLOUD_COMPUTER_ROOT}/app`,
       'notis cc run "npm run build" --space <space-id> --detach --timeout-ms 3600000',
     ],
     output_schema: 'Attached: { status, stdout, stderr, exit_code, timeout_ms }. Detached: { status, job_id, job: { job_id, status, exit_code, started_at, ended_at, log_bytes } }.',
@@ -319,14 +322,14 @@ export const ccCommandSpecs = [
       arguments: [{ token: '<local>', key: 'local', description: 'File or folder on this computer.' }],
       options: [
         { flags: '--space <space-id>', description: 'Put it in this Space folder (you must be able to edit the Space).' },
-        { flags: '--dest <folder>', description: 'With --space: a folder inside the Space folder (default files). Without: a full folder inside /vercel/sandbox.' },
+        { flags: '--dest <folder>', description: `With --space: a folder inside the Space folder (default files). Without: a full folder inside ${CLOUD_COMPUTER_ROOT}.` },
         { flags: '--streams <n>', description: 'Parallel streams (default 8).' },
         { flags: '--skip-links', description: 'Do not follow symbolic links.' },
       ],
     },
     examples: [
       'notis cc push ./launch-video --space <space-id> --dest files/launch',
-      'notis cc push dataset.parquet --dest /vercel/sandbox/data',
+      `notis cc push dataset.parquet --dest ${CLOUD_COMPUTER_ROOT}/data`,
     ],
     output_schema: 'Returns { status, session_id, root, files, total_bytes, committed_bytes, sent_bytes, seconds, resumed_from_bytes, large: { bytes, bytes_per_second }, small: { bytes, bytes_per_second }, skipped }.',
     mutates: true,
@@ -342,7 +345,7 @@ export const ccCommandSpecs = [
     when_to_use: 'Use this to bring renders, exports or results back. Downloads resume where they stopped when you run the same command again, and every file is checked against its sha256.',
     args_schema: {
       arguments: [
-        { token: '<remote>', key: 'remote', description: 'With --space: a path inside the Space folder. Without: a full path inside /vercel/sandbox.' },
+        { token: '<remote>', key: 'remote', description: `With --space: a path inside the Space folder. Without: a full path inside ${CLOUD_COMPUTER_ROOT}.` },
         { token: '<local>', key: 'local', description: 'Where to put it on this computer.' },
       ],
       options: [
@@ -350,7 +353,7 @@ export const ccCommandSpecs = [
         { flags: '--streams <n>', description: 'Parallel streams (default 8).' },
       ],
     },
-    examples: ['notis cc pull files/render.mp4 ./ --space <space-id>', 'notis cc pull /vercel/sandbox/app/dist ./dist'],
+    examples: ['notis cc pull files/render.mp4 ./ --space <space-id>', `notis cc pull ${CLOUD_COMPUTER_ROOT}/app/dist ./dist`],
     output_schema: 'Returns { status, session_id, root, local, files, total_bytes, unchanged_files, seconds, skipped }.',
     mutates: false,
     idempotent: true,

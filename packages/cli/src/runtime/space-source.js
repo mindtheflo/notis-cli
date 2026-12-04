@@ -4,6 +4,7 @@ import { realpathSync } from 'node:fs';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { collectSourceFiles, loadAppConfig } from './app-platform.js';
 import { usageError } from './errors.js';
+import { CLOUD_COMPUTER_ROOT, isCloudComputerPath } from './cloud-computer-root.js';
 import { fixtureImageEntries } from './space-test-server.js';
 import { VIEW_DEFINITION_FIELDS, viewManifestFields } from './space-view-manifest.js';
 import { editorOnlyColumns, editorsOnlyFlag, withoutMarker } from './space-audience.js';
@@ -133,8 +134,9 @@ export function validateCloudComputer(value) {
       if (typeof service.cwd === 'string') {
         if (!service.cwd || service.cwd.length > 1024 || service.cwd.includes('\0')
           || service.cwd.split('/').some(part => part === '..')
-          || (service.cwd.startsWith('/') && service.cwd !== '/vercel/sandbox' && !service.cwd.startsWith('/vercel/sandbox/'))) {
-          throw usageError(`${label} cwd is a cloud computer folder inside /vercel/sandbox, or { space: '<folder>' } inside the Space folder.`);
+          // A Vercel-era path (/vercel/sandbox/...) still names the same folder; the server maps it.
+          || (service.cwd.startsWith('/') && !isCloudComputerPath(service.cwd))) {
+          throw usageError(`${label} cwd is a cloud computer folder inside ${CLOUD_COMPUTER_ROOT}, or { space: '<folder>' } inside the Space folder.`);
         }
       } else if (!service.cwd || typeof service.cwd !== 'object' || Array.isArray(service.cwd)
         || Object.keys(service.cwd).join(',') !== 'space' || typeof service.cwd.space !== 'string'

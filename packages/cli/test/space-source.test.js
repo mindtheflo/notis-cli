@@ -352,6 +352,9 @@ test('cloudComputer object form declares access and services and is copied into 
     assert.deepEqual(generateSpaceManifest(await loadSelectedSpace(root, 'a')).cloud_computer, { access: 'read' });
     write(`{access:'shell',services:[]}`);
     assert.deepEqual(generateSpaceManifest(await loadSelectedSpace(root, 'a')).cloud_computer, { access: 'shell', services: [] });
+    write(`{access:'shell',services:[{id:'x',command:'a',cwd:'/home/user/app'}]}`);
+    await loadSelectedSpace(root, 'a');
+    // A Vercel-era folder still names the same folder in the home folder.
     write(`{access:'shell',services:[{id:'x',command:'a',cwd:'/vercel/sandbox/app'}]}`);
     await loadSelectedSpace(root, 'a');
     const service = extra => JSON.stringify({ access: 'shell', services: [{ id: 'web', command: 'npm start', ...extra }] });
@@ -370,8 +373,8 @@ test('cloudComputer object form declares access and services and is copied into 
       [service({ command: 'x'.repeat(4097) }), /command of 1 to 4096/],
       [service({ command: 'a\u0000b' }), /command of 1 to 4096/],
       [service({ port: 3000 }), /Unsupported cloudComputer service fields: port/],
-      [service({ cwd: '/etc' }), /inside \/vercel\/sandbox/],
-      [service({ cwd: '../up' }), /inside \/vercel\/sandbox/],
+      [service({ cwd: '/etc' }), /inside \/home\/user/],
+      [service({ cwd: '../up' }), /inside \/home\/user/],
       [service({ cwd: { space: '/abs' } }), /relative to the Space folder/],
       [service({ cwd: { space: 'a/../../b' } }), /relative to the Space folder/],
       [service({ cwd: { space: 'x'.repeat(1025) } }), /relative to the Space folder/],

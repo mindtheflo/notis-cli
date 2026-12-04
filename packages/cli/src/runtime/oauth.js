@@ -23,6 +23,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 
 import { CliError, EXIT_CODES, usageError } from './errors.js';
+import { CLOUD_COMPUTER_MARKER } from './cloud-computer-root.js';
 import { readComputerIdentity } from './computer-identity.js';
 import { isOnRetiredApiHost, renamedRetiredApiOrigin } from './api-hosts.js';
 import { getAuthRecovery, getRetryRecovery, quoteShellArgument } from './auth-recovery.js';
@@ -1905,9 +1906,9 @@ export function loopbackReachesTheUsersBrowser(
     remoteConnectionMarkers.some((name) => Boolean(env[name]))
     || remoteBooleanMarkers.some(remoteFlagEnabled)
   ) return false;
-  // Notis cloud agents run under this canonical root. Their browser belongs to
-  // the user, not the Vercel VM, so a listener on the VM's loopback is unreachable.
-  if (pathExists('/vercel/sandbox') || pathExists('/.dockerenv')) return false;
+  // On a Notis Cloud Computer the browser belongs to the user, not the VM, so a
+  // listener on the VM's loopback is unreachable.
+  if (pathExists(CLOUD_COMPUTER_MARKER) || pathExists('/.dockerenv')) return false;
   // macOS and Windows browser launches are local unless one of the remote
   // markers above says otherwise. On Linux, require a graphical session:
   // marker-free cloud workers are commonly plain VMs where 127.0.0.1 belongs

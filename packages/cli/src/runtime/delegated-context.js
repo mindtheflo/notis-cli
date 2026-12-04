@@ -14,9 +14,8 @@
 
 import { existsSync } from 'node:fs';
 import { CliError, EXIT_CODES } from './errors.js';
+import { cloudComputerMarkerExists } from './cloud-computer-root.js';
 
-// The cloud computer's root. Present only inside the user's Vercel sandbox.
-const SANDBOX_ROOT = '/vercel/sandbox';
 
 export function delegatedContextReason(env = process.env, { fileExists = existsSync } = {}) {
   if (env.NOTIS_DELEGATED_CONTEXT === '1') {
@@ -24,7 +23,7 @@ export function delegatedContextReason(env = process.env, { fileExists = existsS
     // user's own OAuth profile, so nothing else distinguishes them.
     return 'this process was started by Notis as a delegated coding agent';
   }
-  if (fileExists(SANDBOX_ROOT)) {
+  if (cloudComputerMarkerExists(fileExists)) {
     return 'this process is running on the Notis cloud computer';
   }
   if (env.NOTIS_AGENT === '1' && env.NOTIS_JWT) {

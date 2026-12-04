@@ -13,6 +13,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:f
 import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { CLOUD_COMPUTER_MARKER } from '../src/runtime/cloud-computer-root.js';
 
 const CLI = new URL('../bin/notis.js', import.meta.url).pathname;
 const THREADS_TOOL = 'LOCAL_NOTIS_CONTROL_THREADS';
@@ -105,7 +106,7 @@ const PERSONAL_TERMINAL = `data:text/javascript;base64,${Buffer.from(`
   import fs from 'node:fs';
   import { syncBuiltinESMExports } from 'node:module';
   const exists = fs.existsSync;
-  fs.existsSync = path => path === '/vercel/sandbox' ? false : exists(path);
+  fs.existsSync = path => path === ${JSON.stringify(CLOUD_COMPUTER_MARKER)} ? false : exists(path);
   syncBuiltinESMExports();
 `).toString('base64')}`;
 

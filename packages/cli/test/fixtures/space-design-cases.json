@@ -106,7 +106,7 @@
     {
       "rule": "space-no-private-path",
       "file": "lib/paths.ts",
-      "bad": "export const state = '/vercel/sandbox/.notis/state.json';",
+      "bad": "export const state = '/home/user/.notis/state.json';",
       "good": "export const state = 'state.json';"
     },
     {
