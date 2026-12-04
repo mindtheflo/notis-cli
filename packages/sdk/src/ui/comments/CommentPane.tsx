@@ -63,7 +63,7 @@ import { markHostPane, useHostCommentSource, useHostComments } from './hostComme
 import { useHostComposer, type HostComposerTo } from './hostPanel';
 import { useHandedPaneKey } from './handover';
 import { usePaneOutlet } from './paneOutlet';
-import { archiveThenNext, holdReviewRunKeys, notifyReviewRunAction, useNextCardComesIntoPlace, useReviewRunPane } from './reviewRun';
+import { archiveThenNext, holdReviewRunKeys, notifyReviewRunAction, selectedCardTakesKeys, useNextCardComesIntoPlace, useReviewRunPane } from './reviewRun';
 import {
   COMMENT_MODE_ICON, COMMENT_MODE_WORD, commentHarnessName, commentOutsideClaim, commentOutsideName, commentOutsideUnread,
   commentThreadName, CommentListLoading, CommentListMore, CommentModeHint, CommentPaneKeys, CommentThreadList, CommentPaneBar, CommentToChip, CommentForPeopleNote,
@@ -151,6 +151,14 @@ function answerLabel(controller: CommentController, answer: string): string {
 }
 
 function stop(event: { stopPropagation(): void }) { event.stopPropagation(); }
+/**
+ * Keeps a key inside the part it was pressed in (the card's header buttons, a question's options), except 1 to 9, which
+ * go on to the card: a selected card's question takes them wherever the focus is in it (SPC-2218).
+ */
+function stopButNumbers(event: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; stopPropagation(): void }) {
+  if (/^[1-9]$/.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey) return;
+  event.stopPropagation();
+}
 
 /** Enter sends a comment; Shift+Enter, and Enter while composing an accented letter, add to the text. */
 export function sendsOnEnter(event: ReactKeyboardEvent<HTMLTextAreaElement>): boolean {
@@ -190,10 +198,38 @@ const COMMENT_MARKDOWN_COMPONENTS = { a: CommentLink };
  * it was typed. Links open in a new tab, a bare address named by its host and path. Blank lines before and after the
  * text are left out (an agent's text often starts with one), so it starts right under its name line.
  */
-function CommentBody({ body }: { body: string }) {
+function CommentBody({ body, say }: { body: string; say: CommentController['say'] }) {
   const text = body.replace(/^(?:[ \t]*\r?\n)+/, '').trimEnd();
+  // Taller than about six lines, the text is cropped (`[data-cropped]` in toolkit.css) so one comment never fills the
+  // panel; "Show more" opens it in place and "Show less" folds it back. Whether it is taller is measured, again when
+  // the card's width changes; an open text stays long until it is folded.
+  const clip = useRef<HTMLDivElement>(null);
+  const [long, setLong] = useState(false);
+  const [open, setOpen] = useState(false);
+  useIsoLayoutEffect(() => {
+    const box = clip.current;
+    if (!box || open) return undefined;
+    const measure = () => setLong(box.scrollHeight > box.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver !== 'function') return undefined;
+    const watch = new ResizeObserver(measure);
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, [text, open]);
   if (!text) return null;
-  return <Markdown value={text} keepLineBreaks className="nui-comment-body" components={COMMENT_MARKDOWN_COMPONENTS} />;
+  return (
+    <>
+      <div ref={clip} className="nui-comment-body-clip" data-cropped={open ? undefined : ''} data-long={long ? '' : undefined}>
+        <Markdown value={text} keepLineBreaks className="nui-comment-body" components={COMMENT_MARKDOWN_COMPONENTS} />
+      </div>
+      {long ? (
+        <button type="button" className="nui-comment-more" data-part="show-more" aria-expanded={open}
+          onClick={event => { event.stopPropagation(); setOpen(value => !value); }}>
+          {say(open ? 'showLess' : 'showMore')}
+        </button>
+      ) : null}
+    </>
+  );
 }
 
 /**
@@ -276,6 +312,14 @@ export interface CommentThreadCardProps {
 }
 
 const composeOf = (holder: HTMLElement) => holder.querySelector<HTMLElement>('.nui-comment-compose');
+
+/** Where a selected card's question keys never reach: a menu, a dialog, a list being picked from, the reply box. */
+const KEYS_KEPT_BY = '[role="menu"], [role="dialog"], dialog, [role="listbox"], .nui-comment-reply-box, .nui-comment-edit';
+/** The focus is where text is typed. */
+function typingIn(target: Element): boolean {
+  return Boolean(target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))
+    || (target as HTMLElement).isContentEditable === true;
+}
 
 /**
  * The frame of one of the pane's own one-line fields: a reply where the host draws no comment box, and the answer to
@@ -396,7 +440,7 @@ function CommentAsk({ controller, thread, comment, onOther, enter, mark }: {
   const rowChoices = choices.filter(option => !commentAttachmentFor(option, comment.attachments));
   const pictureAsk = rowChoices.length < choices.length;
   return (
-    <div className="nui-comment-ask" data-ask={comment.recordKey} data-needs={comment.needs} onClick={stop} onKeyDown={stop}>
+    <div className="nui-comment-ask" data-ask={comment.recordKey} data-needs={comment.needs} onClick={stop} onKeyDown={stopButNumbers}>
       {pictureAsk ? (
         <CommentAttachments controller={controller} comment={comment} choices={choices}
           onAnswer={waiting ? pick : undefined} />
@@ -658,6 +702,8 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const answer = (comment: CommentRecord, choice: string) => {
+    // One answer per question: a second key or press in the same instant, before the first shows, does nothing.
+    if (actions.answering(comment.recordKey)) return;
     const saved = actions.answer(comment, choice);
     notifyReviewRunAction({ kind: 'answered', key: root.recordKey, saved });
   };
@@ -668,23 +714,61 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
   const showsOnPage = Boolean(controller.showOnPage) && !isDraft;
   // A question waiting for a pick: while the card is selected, Enter picks the recommended option and 1 to 9 pick by
   // position (the number after the last option is Other, which opens the reply box), as on a question in a conversation.
+  // They work whenever the card is selected (SPC-2218): with the focus on the card or on what it holds (Enter then only
+  // off a button or a link, which keep their own), and, while no other shortcut (the review run's) took the key, with
+  // the focus elsewhere in the Comments panel or nowhere, by the run's rules (`selectedCardTakesKeys`). Never from a
+  // text field, the reply box, a menu or a dialog, and never a key held down.
   const asking = controller.canWrite ? commentWaitingChoices(thread) : null;
-  const onCardKey = (event: ReactKeyboardEvent<HTMLElement>) => {
-    if (event.target !== event.currentTarget) return;
-    if (asking && selected && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
-      if (event.key === 'Enter' && asking.recommended) {
-        event.preventDefault(); event.stopPropagation();
-        answer(asking.comment, asking.recommended);
-        return;
-      }
-      const position = /^[1-9]$/.test(event.key) ? Number(event.key) : 0;
-      if (position && position <= asking.options.length + 1) {
-        event.preventDefault(); event.stopPropagation();
-        if (position <= asking.options.length) answer(asking.comment, asking.options[position - 1]!);
-        else openOther(asking.comment);
-        return;
-      }
+  const askKey = (event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'preventDefault' | 'stopPropagation'>
+    & { isComposing?: boolean }): boolean => {
+    if (!asking || !selected || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.isComposing) return false;
+    // A question folded away (SPC-2220) is never answered unseen: its key works once the fold is opened.
+    if (!onScreen.has(asking.comment.recordKey)) return false;
+    if (controller.busy.has(asking.comment.recordKey)) return false;
+    // An answer already on its way (two keys in the same instant): the key is spent, nothing more is sent.
+    if (actions.answering(asking.comment.recordKey)) { event.preventDefault(); event.stopPropagation(); return true; }
+    if (event.key === 'Enter' && asking.recommended) {
+      event.preventDefault(); event.stopPropagation();
+      answer(asking.comment, asking.recommended);
+      return true;
     }
+    const position = /^[1-9]$/.test(event.key) ? Number(event.key) : 0;
+    if (!position || position > asking.options.length + 1) return false;
+    event.preventDefault(); event.stopPropagation();
+    if (position <= asking.options.length) answer(asking.comment, asking.options[position - 1]!);
+    else openOther(asking.comment);
+    return true;
+  };
+  const askKeyNow = useRef(askKey);
+  askKeyNow.current = askKey;
+  const asks = Boolean(asking);
+  useEffect(() => {
+    const card = cardRef.current;
+    if (!selected || !asks || !card) return undefined;
+    const page = card.ownerDocument;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || !card.isConnected) return;
+      const target = (event.composedPath?.()[0] ?? event.target) as Node | null;
+      // The card's own keys are its handler's; a field, a menu or a dialog keeps every key, a button its Enter.
+      if (target && card.contains(target)) return;
+      if (target instanceof page.defaultView!.Element && (typingIn(target) || target.closest(KEYS_KEPT_BY)
+        || (event.key === 'Enter' && target.closest('button, a[href], [role="button"]')))) return;
+      // A card the panel does not show (closed, inert, Chat shown) or a page element with the focus: no key.
+      if (!selectedCardTakesKeys(card)) return;
+      askKeyNow.current(event);
+    };
+    page.addEventListener('keydown', onKey);
+    return () => page.removeEventListener('keydown', onKey);
+  }, [selected, asks]);
+  const onCardKey = (event: ReactKeyboardEvent<HTMLElement>) => {
+    if (event.target !== event.currentTarget) {
+      const target = event.target as Element;
+      if (typingIn(target) || target.closest(KEYS_KEPT_BY)) return;
+      if (event.key === 'Enter' && target.closest('button, a[href]')) return;
+      askKey({ ...event, isComposing: event.nativeEvent.isComposing, preventDefault: () => event.preventDefault(), stopPropagation: () => event.stopPropagation() });
+      return;
+    }
+    if (askKey({ ...event, isComposing: event.nativeEvent.isComposing, preventDefault: () => event.preventDefault(), stopPropagation: () => event.stopPropagation() })) return;
     if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(); }
     // Down and Up move the focus to the next or previous card of this pane, and the selection with it (`onCardFocus`);
     // the page's own arrow keys (a list's rows) never take them while a card holds the focus (SPC-1631).
@@ -770,7 +854,7 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
   const openLabel = openTitle ? controller.say('openLinkedThread', { title: openTitle }) : controller.say('openThread');
 
   const threadActions = (
-    <div className="nui-comment-actions" ref={actionsRef} onClick={stop} onKeyDown={stop}>
+    <div className="nui-comment-actions" ref={actionsRef} onClick={stop} onKeyDown={stopButNumbers}>
       {openThreadId && openThread ? (
         <Tooltip label={openLabel}>
           <button type="button" className="nui-comment-act" data-part="open-thread"
@@ -883,39 +967,40 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
     </span>
   );
 
-  // Only the latest reply shows; the replies before it fold into one line that opens them (SPC-1630, Flo's pick C).
-  // "Latest" is the last reply still there: deleted lines after it stay beside it. Only the replies before the first
-  // one that must stay fold, so the line never hides a reply between two shown ones. A reply stays when it still asks
-  // something, answers the first comment, carries the read mark, is being edited, is the one a link names, was already
-  // on screen or arrived after the card did, so nothing disappears under the reader; a fold of deleted lines only is
-  // not drawn.
+  // A folded thread shows its first comment and its latest reply only (SPC-1630; Flo, 2026-12-04: "only show the first
+  // and last message"): every reply between them folds into one line, "N earlier replies", those already on screen and
+  // those that arrived while the card showed included. Only the reply being edited and the one a link names stay out of
+  // the fold, with a line on each side of them as needed. "Latest" is the last reply still there: deleted lines after
+  // it stay beside it. A fold of deleted lines only is not drawn (they keep their own line). Pressed, a line opens every
+  // reply of the thread, and they stay open.
   const [showEarlier, setShowEarlier] = useState(false);
-  const shownReplies = useRef(new Set<string>());
   const replyRuns = commentReplyRuns(replies);
-  const runKey = (run: (typeof replyRuns)[number]) => (run.deleted ? run.replies[0]! : run.reply).recordKey;
-  // Replies that arrive while the card is on screen (your own included) show where they land.
-  const foundReplies = useRef<Set<string> | null>(null);
-  if (!foundReplies.current) foundReplies.current = new Set(replies.map(reply => reply.recordKey));
-  const answersRoot = (reply: CommentRecord) => !reply.agent && (reply.answerTo ? reply.answerTo === root.recordKey
-    : root.needs === 'input' && Boolean(root.answer) && clipCommentAnswer(reply.body.trim()) === root.answer!.trim());
-  const staysOpen = (run: (typeof replyRuns)[number]) => shownReplies.current.has(runKey(run))
-    || !foundReplies.current!.has(runKey(run))
-    || (run.deleted ? run.replies : [run.reply]).some(reply => reply.recordKey === controller.linkKey)
-    || (!run.deleted && ((run.reply.needs !== 'none' && !run.reply.answer) || answersRoot(run.reply)
-      || markOn?.key === run.reply.recordKey || editing === run.reply.recordKey));
+  type ReplyRun = (typeof replyRuns)[number];
+  const staysOpen = (run: ReplyRun) => (run.deleted ? run.replies : [run.reply]).some(reply => reply.recordKey === controller.linkKey)
+    || (!run.deleted && editing === run.reply.recordKey);
   let latest = replyRuns.length - 1;
   while (latest > 0 && replyRuns[latest]!.deleted) latest -= 1;
-  let foldEnd = 0;
-  if (!showEarlier) while (foldEnd < latest && !staysOpen(replyRuns[foldEnd]!)) foldEnd += 1;
-  const folded = replyRuns.slice(0, foldEnd).filter(run => !run.deleted).length;
-  const shownRuns = folded ? replyRuns.slice(foldEnd) : replyRuns;
+  const shownItems: Array<{ run: ReplyRun } | { fold: number; key: string }> = [];
+  let foldRuns: ReplyRun[] = [];
+  const closeFold = () => {
+    const count = foldRuns.filter(run => !run.deleted).length;
+    if (count) shownItems.push({ fold: count, key: `earlier-${(foldRuns[0]!.deleted ? foldRuns[0]!.replies[0]! : foldRuns[0]!.reply).recordKey}` });
+    else for (const run of foldRuns) shownItems.push({ run });
+    foldRuns = [];
+  };
+  replyRuns.forEach((run, index) => {
+    if (!showEarlier && index < latest && !staysOpen(run)) { foldRuns.push(run); return; }
+    closeFold();
+    shownItems.push({ run });
+  });
+  closeFold();
+  const onScreen = new Set([root.recordKey, ...shownItems.flatMap(item => 'run' in item && !item.run.deleted ? [item.run.reply.recordKey] : [])]);
   // The fold line leaves once pressed: the focus goes to the card, so the keys keep working.
   const openEarlier = (event: React.MouseEvent) => {
     event.stopPropagation();
     setShowEarlier(true);
     cardRef.current?.focus({ preventScroll: true });
   };
-  for (const run of shownRuns) shownReplies.current.add(runKey(run));
 
   const entry = (comment: CommentRecord, isRoot: boolean) => (
     <li key={comment.recordKey} className="nui-comment-entry" data-comment={comment.recordKey} data-root={isRoot ? '' : undefined}>
@@ -945,7 +1030,7 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
         ) : null}
         {editing === comment.recordKey
           ? <CommentEditBox controller={controller} comment={comment} onDone={() => setEditing(null)} />
-          : <CommentBody body={comment.body} />}
+          : <CommentBody body={comment.body} say={controller.say} />}
         {comment.needs !== 'none' && pictureAskOf(comment) ? null : <CommentAttachments controller={controller} comment={comment} />}
         {/* An agent's question in a reply is answered here too, like one on the first comment. */}
         <CommentAsk controller={controller} thread={thread} comment={comment} onOther={() => openOther(comment)}
@@ -996,19 +1081,18 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
 
       <ol className="nui-comment-entries">
         {entry(root, true)}
-        {folded ? (
-          <li key="earlier" className="nui-comment-entry" data-earlier="">
+        {shownItems.map(item => 'fold' in item ? (
+          <li key={item.key} className="nui-comment-entry" data-earlier="">
             <button type="button" className="nui-comment-earlier" data-part="earlier-replies" onClick={openEarlier}>
-              {folded === 1 ? controller.say('earlierReply') : controller.say('earlierReplies', { n: String(folded) })}
+              {item.fold === 1 ? controller.say('earlierReply') : controller.say('earlierReplies', { n: String(item.fold) })}
             </button>
           </li>
-        ) : null}
-        {shownRuns.map(run => run.deleted ? (
+        ) : item.run.deleted ? (
           // Deleted replies leave one line per run, so the replies after them still read (SPC-127).
-          <li key={run.replies[0]!.recordKey} className="nui-comment-entry" data-deleted="">
+          <li key={item.run.replies[0]!.recordKey} className="nui-comment-entry" data-deleted="">
             <p className="nui-comment-deleted">{controller.say('commentDeleted')}</p>
           </li>
-        ) : entry(run.reply, false))}
+        ) : entry(item.run.reply, false))}
       </ol>
 
       {/* Words that @mention only people wake no agent (SPC-1540): "For Ed · wakes no agent". */}

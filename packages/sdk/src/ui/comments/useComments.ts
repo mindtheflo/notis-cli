@@ -93,6 +93,8 @@ export interface CommentActions {
   reply(thread: CommentThread, body: string, files?: readonly CommentFile[], answers?: CommentRecord): Promise<boolean>;
   /** Answers a check or choice ask with one of its options. The answer shows at once; true once saved, false when refused. */
   answer(root: CommentRecord, answer: string): Promise<boolean>;
+  /** Whether an answer to this question is on its way: set at once, so a second key in the same instant sends none. */
+  answering(rootKey: string): boolean;
   /** Archives (Resolved) or brings back (Open) a thread without a toast. People archive with `archive` and `unarchive`. */
   setStatus(root: CommentRecord, status: 'Open' | 'Resolved'): void;
   /** Archives an open thread (Done) with a 6-second Undo toast; Z undoes. */
@@ -1092,6 +1094,8 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
 
   // Writes in flight, by comment id: a write (an Undo right after an archive) waits for the one before it.
   const inFlight = useRef(new Map<string, Promise<unknown>>());
+  // Questions whose answer is on its way, set before anything renders: one answer per question (SPC-2218).
+  const answering = useRef(new Set<string>());
 
   /**
    * Runs one write on a comment and shows `fields` at once. `quiet` leaves the failure toast to the caller (an Undo,
@@ -1279,10 +1283,14 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
       return Boolean(row);
     },
     answer: (root, answer) => {
+      const key = root.recordKey;
+      if (answering.current.has(key)) return Promise.resolve(false);
+      answering.current.add(key);
       const at = new Date().toISOString();
       return write(root, { answer, answeredAt: at, change: 'answered', changedAt: at },
-        transport => transport.answer({ id: root.recordKey, answer }));
+        transport => transport.answer({ id: key, answer })).finally(() => { answering.current.delete(key); });
     },
+    answering: key => answering.current.has(key),
     setStatus: (root, status) => { void writeStatus(root, status); },
     archive: root => {
       if (root.status !== 'Open' || root.recordKey.startsWith('draft-')) return;

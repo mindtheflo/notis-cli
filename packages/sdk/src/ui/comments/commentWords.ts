@@ -108,6 +108,9 @@ export const COMMENT_WORDS = Object.freeze({
   // Earlier replies fold into this one line; a press opens them (SPC-1630).
   earlierReply: w('1 earlier reply', '1 réponse précédente'),
   earlierReplies: w('{n} earlier replies', '{n} réponses précédentes'),
+  // A comment taller than about six lines is cropped; the link opens it in place and folds it back.
+  showMore: w('Show more', 'Afficher plus'),
+  showLess: w('Show less', 'Afficher moins'),
   commentDeletedToast: w('Comment deleted.', 'Commentaire supprimé.'),
   edit: w('Edit', 'Modifier'),
   editRoot: w('Edit comment', 'Modifier le commentaire'),

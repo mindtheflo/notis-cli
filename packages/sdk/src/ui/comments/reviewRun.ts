@@ -382,6 +382,15 @@ export function reviewRunHoldsKeys(root: HTMLElement): boolean {
   return panel.contains(focus);
 }
 
+/**
+ * Whether a selected card may take its question's keys from outside itself (SPC-2218), by the run's own rules: its
+ * panel shows (not closed, not inert), no reply is being sent, and the focus is in the Comments panel or nowhere (an
+ * element of the page that holds the focus keeps its keys).
+ */
+export function selectedCardTakesKeys(card: HTMLElement): boolean {
+  return sending === 0 && shown(card) && reviewRunHoldsKeys(card);
+}
+
 /** Runs `fn` on the window's next frame (a window that draws no frames: its next turn); returns the way to call it off. */
 function nextFrame(view: Window | null | undefined, fn: () => void): () => void {
   if (view && typeof view.requestAnimationFrame === 'function') {
@@ -722,6 +731,9 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
       const ask = now.controller.canWrite ? now.asking(thread) : null;
       const reply = (other?: string) => cardOf(thread.root.recordKey)?.dispatchEvent(
         new view.CustomEvent('notis-comment-reply', { bubbles: false, detail: other ? { other } : null }));
+      // One answer per question: a key in the same instant as the one that answered is spent and sends nothing.
+      if ((key === 'Enter' || /^[1-9]$/.test(key)) && ask && now.controller.actions.answering(ask.comment.recordKey)
+        && !(key === 'Enter' && onControl)) { take(); return; }
       if (key === 'Enter') {
         if (onControl || !ask?.recommended) return;
         take();

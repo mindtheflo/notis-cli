@@ -3426,7 +3426,7 @@ test('Consecutive deleted replies read as one Comment deleted line', async () =>
   assert.ok(doc.querySelector('[data-comment="d4"]'));
 });
 
-test('Only the latest reply shows: earlier replies fold into one line that opens them, and nothing folds under the reader (SPC-1630)', async () => {
+test('A folded thread shows its first comment and latest reply only; every reply between folds, but the one being edited or a link names (SPC-2220)', async () => {
   const rows = [
     row('f1', { body: 'Root', slide: 'slide-1', createdAt: '2026-10-21T09:00:00.000Z' }),
     row('f2', { body: 'First', author: 'Claude', slide: 'slide-1', thread: 'f1', createdAt: '2026-10-21T10:00:00.000Z' }),
@@ -3438,29 +3438,24 @@ test('Only the latest reply shows: earlier replies fold into one line that opens
     row('f7', { body: 'x', author: 'Claude', slide: 'slide-1', thread: 'f1', status: 'Deleted', createdAt: '2026-10-21T14:00:00.000Z' }),
   ];
   await mount(<Harness {...base} />, fakeRuntime(rows, []));
-  const card = doc.querySelector('[data-thread="f1"]')!;
-  const shown = () => [...card.querySelectorAll('.nui-comment-entry')].map(el =>
+  const card = () => doc.querySelector('[data-thread="f1"]')!;
+  const shown = () => [...card().querySelectorAll('.nui-comment-entry')].map(el =>
     el.getAttribute('data-comment') ?? (el.querySelector('[data-part="earlier-replies"]') ? 'fold' : 'deleted'));
-  // The root, one line for First (the deleted line after it folds too), the open question, then every reply after it:
-  // the line only takes the replies before the first one that stays, so nothing is hidden between two shown replies.
-  assert.deepEqual(shown(), ['f1', 'fold', 'f4', 'f5', 'f6', 'deleted']);
-  const line = card.querySelector<HTMLElement>('[data-part="earlier-replies"]')!;
-  assert.equal(line.textContent, '1 earlier reply');
-  // It sits right under the first comment; opening it moves the focus to the card, so the keys keep working.
+  // The first comment, one line for every reply before the latest (a question among them too; the deleted line folds
+  // with them and is not counted), the latest, and the deleted line after it.
+  assert.deepEqual(shown(), ['f1', 'fold', 'f6', 'deleted']);
+  const line = card().querySelector<HTMLElement>('[data-part="earlier-replies"]')!;
+  assert.equal(line.textContent, '3 earlier replies');
   assert.equal(line.closest('li')!.previousElementSibling!.getAttribute('data-comment'), 'f1');
   await click(line);
-  assert.equal(doc.activeElement, card, 'the line leaves and the focus goes to the card');
+  assert.equal(doc.activeElement, card(), 'the line leaves and the focus goes to the card');
   assert.deepEqual(shown(), ['f1', 'f2', 'deleted', 'f4', 'f5', 'f6', 'deleted']);
-  assert.equal(card.querySelector('[data-part="earlier-replies"]'), null, 'once opened, the replies stay open');
-  // Without the question, First and Second fold together.
-  const plain = rows.filter(entry => entry.id !== 'f4');
-  await mount(<Harness {...base} />, fakeRuntime(plain, []));
-  assert.equal(doc.querySelector('[data-part="earlier-replies"]')!.textContent, '2 earlier replies');
-  // A link to an earlier reply (a push, a chat pill) keeps it in view.
-  await mount(<Harness {...base} focusKey="f2" />, fakeRuntime(plain, []));
-  assert.ok(doc.querySelector('[data-comment="f2"]'), 'the reply a link names never folds');
-  assert.equal(doc.querySelector('[data-part="earlier-replies"]'), null);
-  // The answer to the first comment's question stays under it, so "Answered below" points at something.
+  assert.equal(card().querySelector('[data-part="earlier-replies"]'), null, 'once opened, the replies stay open');
+  // A link to a reply in the middle keeps it in view, with a line on each side.
+  await mount(<Harness {...base} focusKey="f4" />, fakeRuntime(rows, []));
+  assert.deepEqual(shown(), ['f1', 'fold', 'f4', 'fold', 'f6', 'deleted']);
+  assert.deepEqual([...card().querySelectorAll('[data-part="earlier-replies"]')].map(el => el.textContent), ['1 earlier reply', '1 earlier reply']);
+  // The answer to the first comment's question folds too: the first and the last only.
   const asked = [
     row('a1', { body: 'Which colour?', author: 'Claude', slide: 'slide-1', needs: 'input', answer: 'Blue', createdAt: '2026-10-21T09:00:00.000Z' }),
     row('a2', { body: 'Blue', slide: 'slide-1', thread: 'a1', answerTo: 'a1', createdAt: '2026-10-21T10:00:00.000Z' }),
@@ -3468,16 +3463,190 @@ test('Only the latest reply shows: earlier replies fold into one line that opens
     row('a4', { body: 'Anything else?', author: 'Claude', slide: 'slide-1', thread: 'a1', createdAt: '2026-10-21T12:00:00.000Z' }),
   ];
   await mount(<Harness {...base} />, fakeRuntime(asked, []));
-  assert.ok(doc.querySelector('[data-comment="a2"]'), 'an answer to the first comment never folds');
-  assert.equal(doc.querySelector('[data-part="earlier-replies"]'), null);
-  // A reply already on screen never folds when a newer one arrives.
-  await mount(<Harness {...base} />, fakeRuntime(rows.slice(0, 2), []));
-  assert.ok(doc.querySelector('[data-comment="f2"]'), 'a lone reply is the latest: nothing folds');
-  // A thread with one reply, or none, draws no line.
-  assert.equal(doc.querySelector('[data-part="earlier-replies"]'), null);
+  assert.deepEqual([...doc.querySelectorAll('[data-thread="a1"] .nui-comment-entry')].map(el => el.getAttribute('data-comment') ?? 'fold'),
+    ['a1', 'fold', 'a4']);
+  // A reply already on screen folds once a newer one arrives; the reply being edited stays.
+  const mine = [
+    row('m1', { body: 'Root', slide: 'slide-1', createdAt: '2026-10-21T09:00:00.000Z' }),
+    row('m2', { body: 'Mine', slide: 'slide-1', thread: 'm1', createdAt: '2026-10-21T10:00:00.000Z' }),
+  ];
+  await mount(<Harness {...base} />, fakeRuntime(mine, []));
+  assert.ok(doc.querySelector('[data-comment="m2"]'), 'a lone reply is the latest: nothing folds');
+  assert.equal(doc.querySelector('[data-part="earlier-replies"]'), null, 'a thread with one reply draws no line');
+  const more = [...mine,
+    row('m3', { body: 'Next', author: 'Claude', slide: 'slide-1', thread: 'm1', createdAt: '2026-10-21T11:00:00.000Z' }),
+    row('m4', { body: 'Newest', author: 'Claude', slide: 'slide-1', thread: 'm1', createdAt: '2026-10-21T12:00:00.000Z' })];
+  await mount(<Harness {...base} />, fakeRuntime(more, []));
+  assert.equal(doc.querySelector('[data-comment="m2"]'), null, 'what was on screen folds too');
+  await mount(<Harness {...base} />, fakeRuntime(mine, []));
+  await click((await replyMenu('m2')).edit!);
+  assert.ok(doc.querySelector('[data-comment="m2"] .nui-comment-edit'), 'm2 is being edited');
+  await act(async () => {
+    await controller!.actions.reply(controller!.threads[0]!, 'An answer', []);
+  });
+  await settle();
+  await act(async () => {
+    await controller!.actions.reply(controller!.threads[0]!, 'Another', []);
+  });
+  await settle();
+  assert.ok(doc.querySelector('[data-comment="m2"] .nui-comment-edit'), 'the reply being edited never folds');
+  assert.ok(doc.querySelector('[data-thread="m1"] [data-part="earlier-replies"]'), 'the one between it and the latest folds');
   const css = readFileSync(new URL('../toolkit.css', import.meta.url), 'utf8');
   assert.match(css, /\.nui-comment-earlier \{[^}]*color: hsl\(var\(--muted-foreground\)\);/);
   assert.match(css, /@media \(pointer: coarse\) \{ \.nui-comment-earlier \{ min-height: 44px; \} \}/, 'a 44 px tap target on touch');
+});
+
+test('A comment taller than about six lines is cropped, with Show more to open it in place and Show less to fold it (SPC-2219)', async () => {
+  // jsdom lays nothing out: a long text is said to be 400 px tall, cropped to 120 px.
+  const proto = dom.window.HTMLElement.prototype;
+  const saved = ['scrollHeight', 'clientHeight'].map(name => [name, Object.getOwnPropertyDescriptor(proto, name)] as const);
+  const tall = (el: HTMLElement) => el.classList.contains('nui-comment-body-clip') && (el.textContent ?? '').length > 300;
+  Object.defineProperty(proto, 'scrollHeight', { configurable: true, get(this: HTMLElement) { return tall(this) ? 400 : 20; } });
+  Object.defineProperty(proto, 'clientHeight', { configurable: true,
+    get(this: HTMLElement) { return tall(this) && this.hasAttribute('data-cropped') ? 120 : tall(this) ? 400 : 20; } });
+  try {
+    const long = Array.from({ length: 12 }, (_, i) => `Line ${i + 1} of a long agent report with its details.`).join('\n');
+    const rows = [
+      row('l1', { body: long, author: 'Claude', slide: 'slide-1', createdAt: '2026-10-21T09:00:00.000Z' }),
+      row('l2', { body: 'Short reply', slide: 'slide-1', thread: 'l1', createdAt: '2026-10-21T10:00:00.000Z' }),
+    ];
+    await mount(<Harness {...base} />, fakeRuntime(rows, []));
+    const clip = () => doc.querySelector('[data-comment="l1"] .nui-comment-body-clip')!;
+    const more = () => doc.querySelector<HTMLButtonElement>('[data-comment="l1"] [data-part="show-more"]');
+    assert.ok(clip().hasAttribute('data-cropped'));
+    assert.equal(more()!.textContent, 'Show more');
+    assert.equal(more()!.getAttribute('aria-expanded'), 'false');
+    assert.equal(doc.querySelector('[data-comment="l2"] [data-part="show-more"]'), null, 'a short comment has no link');
+    const selectedBefore = controller!.threadKey;
+    await click(more()!);
+    assert.equal(clip().hasAttribute('data-cropped'), false, 'opened in place');
+    assert.equal(more()!.textContent, 'Show less');
+    assert.equal(more()!.getAttribute('aria-expanded'), 'true');
+    assert.equal(controller!.threadKey, selectedBefore, 'the link does only that');
+    await click(more()!);
+    assert.ok(clip().hasAttribute('data-cropped'), 'folded back');
+    assert.equal(more()!.textContent, 'Show more');
+    // French.
+    await mount(<Harness {...base} />, fakeRuntime(rows, [], { locale: 'fr' }), 'fr');
+    assert.equal(more()!.textContent, 'Afficher plus');
+    await click(more()!);
+    assert.equal(more()!.textContent, 'Afficher moins');
+  } finally {
+    for (const [name, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(proto, name, descriptor); else delete (proto as unknown as Record<string, unknown>)[name];
+    }
+  }
+  const css = readFileSync(new URL('../toolkit.css', import.meta.url), 'utf8');
+  assert.match(css, /\.nui-comment-body-clip\[data-cropped\] \{ max-height: 9em; max-height: 6lh; overflow: hidden; \}/);
+  assert.match(css, /\.nui-comment-more \{[^}]*color: hsl\(var\(--muted-foreground\)\);/);
+  // Under 1024 px a 40 px target like the panel's other buttons, its line kept small by negative margins.
+  assert.match(css, /@media \(max-width: 1023px\) \{ \.nui-comment-more \{ min-height: 40px; margin: -8px 0 -9px; padding: 0; \} \}/);
+});
+
+test('A selected card\'s question takes 1 to 9 and Enter wherever the focus is, never from a field or the reply box (SPC-2218)', async () => {
+  // jsdom lays nothing out: every element is said to be drawn, as the panel shows.
+  const rects = dom.window.HTMLElement.prototype.getClientRects;
+  dom.window.HTMLElement.prototype.getClientRects = function shownRects() { return [{}] as unknown as DOMRectList; };
+  try {
+  const calls: Call[] = [];
+  const asked = () => [{ ...row('q1', { body: 'Which date?', author: 'Claude', slide: 'slide-1', needs: 'choice',
+    options: 'Keep the date | Move it | Cancel' }), recommended: 'Keep the date' }];
+  await mount(<Harness {...base} />, fakeRuntime(asked(), calls));
+  const card = () => doc.querySelector('[data-thread="q1"]') as HTMLElement;
+  // Not selected: the keys are the page's.
+  await key(doc.body, '2');
+  assert.equal(calls.length, 0, 'a card that is not selected takes no key');
+  // Selected with the focus elsewhere on the page (a press on its pin, the list): 2 picks the second option.
+  await act(async () => { controller!.setThreadKey('q1'); });
+  await settle();
+  assert.notEqual(doc.activeElement, card());
+  assert.ok(card().querySelector('.nui-comment-option[data-recommended] .nui-comment-option-enter[data-shown]'), 'the Enter cap shows');
+  assert.ok(card().querySelector('.nui-comment-option-enter kbd.nui-kbd')?.textContent, 'with its cap drawn in it');
+  await key(doc.body, '2');
+  assert.deepEqual(calls.at(-1), { op: 'answer', input: { id: 'q1', answer: 'Move it' } });
+  // Enter picks the recommended option, the focus on a button of the card's own (Done) keeps that button's Enter.
+  calls.length = 0;
+  await mount(<Harness {...base} />, fakeRuntime(asked(), calls));
+  await act(async () => { controller!.setThreadKey('q1'); });
+  await settle();
+  const field = doc.createElement('textarea');
+  doc.body.append(field);
+  field.focus();
+  await key(field, '1');
+  await key(field, 'Enter');
+  assert.equal(calls.length, 0, 'a text field keeps its keys');
+  const reply = card().querySelector('.nui-comment-reply-box textarea')!;
+  await key(reply, '1');
+  assert.equal(calls.length, 0, 'the reply box keeps its keys');
+  const done = card().querySelector<HTMLElement>('[data-part="later"], [data-part="thread-more"]')!;
+  done.focus();
+  await key(done, 'Enter');
+  assert.equal(calls.length, 0, 'a button\'s Enter stays the button\'s');
+  // An element of the page with the focus (a Space with keys of its own) keeps its keys.
+  const pageButton = doc.createElement('button');
+  doc.getElementById('app')!.append(pageButton);
+  pageButton.focus();
+  await key(pageButton, '2');
+  assert.equal(calls.length, 0, 'the page\'s focused element keeps its keys');
+  pageButton.remove();
+  field.remove();
+  (doc.activeElement as HTMLElement | null)?.blur();
+  await key(doc.body, 'Enter');
+  assert.deepEqual(calls.at(-1), { op: 'answer', input: { id: 'q1', answer: 'Keep the date' } });
+  // A question folded away between the first comment and the latest reply takes no key: what is answered shows.
+  calls.length = 0;
+  await mount(<Harness {...base} />, fakeRuntime([row('h1', { body: 'Root', slide: 'slide-1', createdAt: '2026-10-21T09:00:00.000Z' }),
+    row('h2', { body: 'Which?', author: 'Claude', slide: 'slide-1', thread: 'h1', needs: 'choice', options: 'A | B', createdAt: '2026-10-21T10:00:00.000Z' }),
+    row('h3', { body: 'Latest', author: 'Claude', slide: 'slide-1', thread: 'h1', createdAt: '2026-10-21T11:00:00.000Z' })], calls));
+  await act(async () => { controller!.setThreadKey('h1'); });
+  await settle();
+  await key(doc.body, '1');
+  assert.equal(calls.length, 0);
+  await openEarlier();
+  await key(doc.body, '1');
+  assert.deepEqual(calls.at(-1), { op: 'answer', input: { id: 'h2', answer: 'A' } });
+  // Browser proof, 2026-12-04: the numbers work from a button inside the card (an option, a header button: Later, Done) and
+  // from the card itself.
+  for (const focus of [
+    () => card().querySelector<HTMLElement>('.nui-comment-option')!,
+    () => card().querySelector<HTMLElement>('[data-part="later"], [data-part="done"]')!,
+    () => card(),
+  ]) {
+    calls.length = 0;
+    await mount(<Harness {...base} />, fakeRuntime(asked(), calls));
+    await act(async () => { controller!.setThreadKey('q1'); });
+    await settle();
+    const target = focus();
+    assert.ok(target, 'the element to focus is drawn');
+    await act(async () => { target.focus(); });
+    assert.equal(doc.activeElement, target);
+    await key(target, '2');
+    assert.deepEqual(calls, [{ op: 'answer', input: { id: 'q1', answer: 'Move it' } }], `2 from ${target.className || target.tagName}`);
+  }
+  // Two presses in the same instant: the first is the answer, the second waits for nothing and sends nothing.
+  calls.length = 0;
+  await mount(<Harness {...base} />, fakeRuntime(asked(), calls));
+  await act(async () => { controller!.setThreadKey('q1'); });
+  await settle();
+  await act(async () => {
+    for (const name of ['1', '2']) {
+      doc.body.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
+      doc.body.dispatchEvent(new dom.window.KeyboardEvent('keyup', { key: name, bubbles: true }));
+    }
+  });
+  await settle();
+  assert.deepEqual(calls, [{ op: 'answer', input: { id: 'q1', answer: 'Keep the date' } }], 'one answer per question');
+  } finally {
+    dom.window.HTMLElement.prototype.getClientRects = rects;
+  }
+  const source = readFileSync(new URL('./CommentPane.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /if \(event\.target !== event\.currentTarget\) return;/, 'not only when the card itself has the focus');
+  // The card's question and header buttons let the numbers through to the card (they stop every other key).
+  assert.match(source, /className="nui-comment-ask"[^>]*onKeyDown=\{stopButNumbers\}/);
+  // The Enter cap beside the Recommended option is drawn wherever the numbers are, a touch screen too (it was hidden there).
+  const css = readFileSync(new URL('../toolkit.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /\.nui-comment-option-enter \{ display: none; \}/);
+  assert.match(css, /\.nui-comment-option-enter \.nui-kbd \{ border: 1px solid/);
 });
 
 test('Down and Up on a card move to the next and previous card; the page\'s arrow keys never take them (SPC-1631)', async () => {
@@ -3984,6 +4153,9 @@ test('An agent question in a reply gets its answer controls, and the answer goes
       createdAt: '2026-10-21T11:00:00.000Z' }),
   ];
   await mount(<Harness {...base} />, fakeRuntime(rows, calls));
+  // A question between the first comment and the latest reply folds with the others (SPC-2220): opened, it is answered.
+  assert.equal(doc.querySelector('[data-thread="q1"] [data-ask="q2"]'), null);
+  await openEarlier();
   assert.ok(doc.querySelector('[data-thread="q1"] [data-ask="q2"]'), 'the choice ask shows under its reply');
   await click(option('Green', doc.querySelector('[data-ask="q2"]')!)!);
   assert.deepEqual(calls.at(-1), { op: 'answer', input: { id: 'q2', answer: 'Green' } });

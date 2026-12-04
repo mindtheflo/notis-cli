@@ -1520,6 +1520,16 @@ button.nui-comment-agent:hover { background: hsl(var(--muted)); color: hsl(var(-
 /* It starts right under its name line and ends on its last line, as the sheet's own Markdown does. */
 .nui-comment-body.notis-markdown > :first-child { margin-top: 0; }
 .nui-comment-body.notis-markdown > :last-child { margin-bottom: 0; }
+/* Taller than about six lines, a comment is cropped and fades out, with "Show more" under it (CommentBody, SPC-2219). */
+.nui-comment-body-clip[data-cropped] { max-height: 9em; max-height: 6lh; overflow: hidden; }
+.nui-comment-body-clip[data-cropped][data-long] { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5lh), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5lh), transparent); }
+.nui-comment-more { align-self: flex-start; margin: 2px 0 0; padding: 2px 0; border: 0; background: none; font: inherit;
+  font-weight: 500; color: hsl(var(--muted-foreground)); cursor: pointer; }
+.nui-comment-more:hover { color: hsl(var(--foreground)); text-decoration: underline; }
+@media (pointer: coarse) { .nui-comment-more { min-height: 44px; } }
+/* Under 1024 px a 40 px target, as the panel's other buttons there; the margins keep the link's line as small as ever. */
+@media (max-width: 1023px) { .nui-comment-more { min-height: 40px; margin: -8px 0 -9px; padding: 0; } }
 .nui-comment-link { color: hsl(var(--primary)); text-decoration: underline; text-decoration-color: hsl(var(--primary) / .35);
   text-underline-offset: 2px; }
 .nui-comment-link:hover { text-decoration-color: hsl(var(--primary)); }
@@ -1576,9 +1586,11 @@ button.nui-comment-agent:hover { background: hsl(var(--muted)); color: hsl(var(-
 /* The Enter cap on the recommended option, while its card is selected (Enter then picks it). */
 .nui-comment-option-enter { display: flex; flex: none; align-items: center; height: 20px; visibility: hidden; }
 .nui-comment-option-enter[data-shown] { visibility: visible; }
+/* Drawn like the option's number cap beside it; shown wherever the numbers show (a touch screen with a keyboard too). */
+.nui-comment-option-enter .nui-kbd { border: 1px solid hsl(var(--foreground) / .1); background: hsl(var(--background));
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 @media (hover: none) {
   .nui-comment-option { min-height: 44px; }
-  .nui-comment-option-enter { display: none; }
 }
 
 .nui-comment-answer { display: flex; align-items: center; gap: 6px; margin: 0; color: hsl(var(--muted-foreground)); }
