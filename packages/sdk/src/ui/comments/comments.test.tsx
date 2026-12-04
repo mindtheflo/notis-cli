@@ -1070,6 +1070,37 @@ test('agentDisplayName reads a band name with spaces and capitals, and leaves an
   assert.equal('runtime' in none.agent!, false, 'an empty runtime reads as none');
 });
 
+test('A comment sent to a picked thread makes the next new comment ask the best match again (SPC-2161)', async () => {
+  // The server ranks the thread used a minute ago first: after the first comment is linked, the next one goes there.
+  let used: { threadId: string; title: string } | null = null;
+  let asked = 0;
+  const comments: Partial<SpaceCommentsTransport> = {
+    bestMatch: async () => { asked += 1; return used ?? { threadId: 't-best', title: 'Deck polish' }; },
+    pickThread: async () => ({ threadId: 't-9', title: 'Copy pass' }) as never,
+    link: async input => {
+      const pick = input.pick as { threadId: string; title: string };
+      used = { threadId: pick.threadId, title: pick.title };
+      return used;
+    },
+  };
+  await mount(<Harness {...base} />, fakeRuntime(ROWS, [], { comments }));
+  await act(async () => { controller!.placePin('sk1', 0.4, 0.3); });
+  await settle();
+  const chip = () => doc.querySelector('.nui-comment-new-box [data-part="to-chip"]')!;
+  assert.match(chip().textContent!, /To Deck polish/);
+  const before = asked;
+  await click(chip());
+  assert.match(chip().textContent!, /To Copy pass/);
+  const field = doc.querySelector('.nui-comment-new-box textarea') as HTMLTextAreaElement;
+  await type(field, 'Bigger chart');
+  await key(field, 'Enter');
+  await settle();
+  assert.ok(asked > before, 'the link made, the best match is asked again');
+  await act(async () => { controller!.placePin('sk1', 0.1, 0.1); });
+  await settle();
+  assert.match(chip().textContent!, /To Copy pass/, 'the next comment goes to the thread just used');
+});
+
 test('New comment: a To chip names the best match, @ or the chip picks another, and the first save links it', async () => {
   const calls: Call[] = [];
   const linked: Array<Record<string, unknown>> = [];

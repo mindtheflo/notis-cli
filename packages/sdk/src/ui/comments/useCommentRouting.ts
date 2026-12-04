@@ -212,6 +212,8 @@ export function useCommentRouting(input: {
   const [links, setLinks] = useState<Record<string, SpaceCommentThreadRef[]>>({});
   /** The best match answered for a page (`for`: its record key); `failed` when its read failed. */
   const [best, setBest] = useState<{ for: string | null; thread: SpaceCommentThreadRef | null; failed?: boolean } | null>(null);
+  // Each link the person makes is a use of its thread, which can make it the best match (SPC-2161): ask again after one.
+  const [bestAsk, setBestAsk] = useState(0);
   /** Roots whose links reads gave up with nothing kept: their Goes to line names nothing until a read answers. */
   const [lostIds, setLostIds] = useState<ReadonlySet<string>>(() => new Set());
   /** The pick for the next new comment of each page (`pickKey`). */
@@ -393,7 +395,7 @@ export function useCommentRouting(input: {
       console.warn('[comments] best match failed', error);
     });
     return () => { alive = false; };
-  }, [hasBestMatch, recordKey, bestId]);
+  }, [hasBestMatch, recordKey, bestId, bestAsk]);
   // Only this page's best match: another page's would name a thread this one does not go to.
   const answered = best !== null && best.for === recordKey && !best.failed;
   const bestKept = Boolean(bestId && sessionBest.has(bestId));
@@ -479,6 +481,7 @@ export function useCommentRouting(input: {
       const thread = await host.link({ rootId: rootKey, pick, ...(primary ? { primary: true } : {}) });
       if (thread) {
         if (writes.current.at.get(id) === mine) remember(rootKey, thread);
+        if (mounted.current) setBestAsk(ask => ask + 1);
       } else {
         undo();
         if (loud) onLinkFailed.current?.();
