@@ -39,7 +39,8 @@ export type SpaceCloudComputerLevel = 'read' | 'shell';
  * changes to one of its databases. `event` narrows to new items (`created`) or changes (`changed`).
  * `thread`: `best_match` (the person's thread linked to the item, else a new one linked to it) or `space`
  * (one thread per Space and person). `runtime`: hosted (`notis`) or a coding agent on the person's Cloud
- * Computer. `wake: 'sent'` wakes only for replies to and answers on the agent's own comments.
+ * Computer. `wake: 'sent'` wakes only for comments sent to the agent: replies to and answers on its own comments, an @ of
+ * it, and a person's comment linked to one of their threads (the destination the comment box shows, SPC-2080).
  */
 export interface SpaceAgentDeclaration {
   id: string;
