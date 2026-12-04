@@ -3,7 +3,8 @@
  * writes a message or a comment in: the Portal's chat box, quick box and comment box (through its
  * `composerTwoState.ts`) and the comment pane's own fields, where the host draws none.
  *
- * - At rest (no focus; on a phone, the keyboard closed): one line, the placeholder or the first line of a draft.
+ * - At rest (empty, no focus; on a phone, the keyboard closed): one line, the placeholder. A box that holds a draft
+ *   stays open, on a phone as on a computer.
  * - Open (the focus is in the box): the text takes the full width on top and the buttons a line of their own under it.
  *
  * This file holds what every box shares, so they open and fold the same way: when a box is open
@@ -41,38 +42,112 @@ export function useWideScreen(): boolean {
 }
 
 /**
- * Whether a box is open: it has the focus, or is busy (recording, sending); on a computer a draft keeps it open too.
- * On a phone a draft at rest is one line.
+ * Whether a box is open: it has the focus, is busy (recording, sending) or holds a draft. A box with words or files in
+ * it never folds, on a phone as on a computer (Flo, 2026-12-04: "When there is a text in a reply field (chat or
+ * comment) don't collapse the field when it's not selected (mobile and desktop)"); only an empty box rests on one line.
  */
-export function textBoxOpen(input: { focused: boolean; busy: boolean; hasDraft: boolean; wide: boolean }): boolean {
-  return input.focused || input.busy || (input.wide && input.hasDraft);
+export function textBoxOpen(input: { focused: boolean; busy: boolean; hasDraft: boolean }): boolean {
+  return input.focused || input.busy || input.hasDraft;
 }
 
 /**
- * The box's surface changes height between its two states over TEXT_BOX_STATE_MS, from the height it had to the one
- * its new layout takes (nothing moves for reduced motion, or where the browser cannot animate). The surface is the
- * holder's first element, or what `surfaceOf` picks in it.
+ * The box's surface changes height over TEXT_BOX_STATE_MS whenever its height changes: between its two states, and
+ * when what it holds grows or shrinks (a pill, a file, a new line, the recorder). Nothing moves for reduced motion, or
+ * where the browser cannot animate. A change that lands while it moves starts from the height on screen, never from
+ * the end of the move before, so the box never jumps. The surface is the holder's first element, or what `surfaceOf`
+ * picks in it. Whatever the box draws as it changes state (its pills) goes in during layout, before this hook's effect
+ * reads the height, so the move ends on the right height.
  */
 export function useHeightFollowsState(holder: RefObject<HTMLElement | null>, state: string | null,
   surfaceOf?: (holder: HTMLElement) => HTMLElement | null): void {
   const last = useRef<{ state: string | null; height: number } | null>(null);
+  const moving = useRef<{ animation: Animation; to: number; endsAt: number } | null>(null);
+  const observed = useRef<{ observer: ResizeObserver; parts: Element[] } | null>(null);
+  const stateNow = useRef(state);
+  stateNow.current = state;
   const pick = useRef(surfaceOf);
   pick.current = surfaceOf;
+  const surfaceNow = useCallback((): HTMLElement | null => {
+    const element = holder.current;
+    if (!element) return null;
+    return pick.current ? pick.current(element) : element.firstElementChild as HTMLElement | null;
+  }, [holder]);
+  // Moves the surface to the height its layout takes now, from the height it shows. `animate` false: only remembers.
+  const follow = useCallback((surface: HTMLElement, animate: boolean) => {
+    const shown = surface.getBoundingClientRect().height;
+    const before = moving.current;
+    const view = surface.ownerDocument.defaultView;
+    const now = () => view?.performance?.now?.() ?? Date.now();
+    let left = TEXT_BOX_STATE_MS;
+    if (before) {
+      left = Math.max(0, before.endsAt - now());
+      moving.current = null;
+      before.animation.cancel();
+    }
+    const height = before ? surface.getBoundingClientRect().height : shown;
+    const from = before ? shown : last.current?.height;
+    last.current = { state: stateNow.current, height };
+    if (!animate || from === undefined || Math.abs(from - height) < 1) return;
+    if (typeof surface.animate !== 'function' || view?.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    // The same end as the move it replaces keeps that move's time left; a new end takes the whole time.
+    const duration = before && Math.abs(before.to - height) < 1 ? left : TEXT_BOX_STATE_MS;
+    if (duration < 16) return;
+    const animation = surface.animate([{ height: `${from}px`, overflow: 'hidden' }, { height: `${height}px`, overflow: 'hidden' }],
+      { duration, easing: 'ease-out' });
+    moving.current = { animation, to: height, endsAt: now() + duration };
+    const done = () => { if (moving.current?.animation === animation) moving.current = null; };
+    animation.onfinish = done;
+    animation.oncancel = done;
+  }, []);
   useIsoLayoutEffect(() => {
     // One state only (the Desktop overlay, a computer's quick box): nothing is read from the page.
-    if (!state) { last.current = null; return; }
-    const element = holder.current;
-    const surface = element ? (pick.current ? pick.current(element) : element.firstElementChild as HTMLElement | null) : null;
+    if (!state) {
+      last.current = null;
+      observed.current?.observer.disconnect();
+      observed.current = null;
+      return;
+    }
+    const surface = surfaceNow();
     if (!surface) return;
-    const height = surface.getBoundingClientRect().height;
     const before = last.current;
-    last.current = { state, height };
-    if (!before || before.state === state || !state || !before.state || Math.abs(before.height - height) < 1) return;
-    const view = surface.ownerDocument.defaultView;
-    if (typeof surface.animate !== 'function' || view?.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    surface.animate([{ height: `${before.height}px`, overflow: 'hidden' }, { height: `${height}px`, overflow: 'hidden' }],
-      { duration: TEXT_BOX_STATE_MS, easing: 'ease-out' });
+    // A change of state moves at once; any other change of height is heard by the observer below.
+    if (!before || (before.state && before.state !== state)) follow(surface, Boolean(before));
+    // What the surface holds is watched, not the surface: the surface's own height is the one that moves. Where no
+    // observer exists, each render remembers the height, so the next change of state starts from the right one.
+    if (typeof ResizeObserver === 'undefined') {
+      if (before && before.state === state && !moving.current) follow(surface, false);
+      return;
+    }
+    const parts = Array.from(surface.children);
+    const watched = observed.current;
+    if (watched && watched.parts.length === parts.length && watched.parts.every((part, index) => part === parts[index])) return;
+    watched?.observer.disconnect();
+    // Only a part's height counts: a part only wider or narrower (the padding moving between the two states) leaves
+    // the move alone, so it is never restarted frame after frame.
+    const heights = new WeakMap<Element, number>();
+    parts.forEach((part) => heights.set(part, part.getBoundingClientRect().height));
+    const observer = new ResizeObserver((entries) => {
+      let grew = false;
+      for (const entry of entries) {
+        const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
+        const before = heights.get(entry.target);
+        heights.set(entry.target, height);
+        if (before === undefined || Math.abs(before - height) >= 1) grew = true;
+      }
+      if (!grew) return;
+      const now = surfaceNow();
+      if (!now || !stateNow.current || !last.current) return;
+      const natural = moving.current ? null : now.getBoundingClientRect().height;
+      if (natural !== null && Math.abs(natural - last.current.height) < 1) return;
+      follow(now, true);
+    });
+    parts.forEach((part) => observer.observe(part));
+    observed.current = { observer, parts };
   });
+  useEffect(() => () => {
+    observed.current?.observer.disconnect();
+    moving.current?.animation.cancel();
+  }, []);
 }
 
 /**
@@ -161,7 +236,7 @@ export function useTextBoxTwoState<T extends HTMLElement = HTMLDivElement>({ ena
     if (!looksAgain || !enabled || !focused || hold) return;
     foldOnceFocusLeft(timer, () => ref.current, () => setFocused(false), () => Boolean(keep.current?.()));
   }, [looksAgain, enabled, focused, hold, busy, hasDraft]);
-  const natural = textBoxOpen({ focused, busy, hasDraft, wide });
+  const natural = textBoxOpen({ focused, busy, hasDraft });
   const kept = useRef(natural);
   if (!hold) kept.current = natural;
   const open = enabled && (hold ? kept.current : natural);

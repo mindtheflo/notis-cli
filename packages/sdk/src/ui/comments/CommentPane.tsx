@@ -324,7 +324,7 @@ function typingIn(target: Element): boolean {
 /**
  * The frame of one of the pane's own one-line fields: a reply where the host draws no comment box, and the answer to
  * a question. On a phone it has the two states of a text box, as the host's boxes (`textBoxTwoState.ts`; drawn in
- * toolkit.css from `data-composer-state`): one line at rest, a draft folded to its first line; with the focus the text
+ * toolkit.css from `data-composer-state`): one line at rest when empty, open while it holds a draft; with the focus the text
  * on top at the full width and the buttons on a line of their own. A computer keeps its one line.
  */
 function OwnTextBox({ hasDraft, hold = false, children, ...rest }: {

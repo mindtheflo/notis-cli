@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { TEXT_BOX_FOLD_DELAY_MS, TEXT_BOX_STATE_MS, textBoxOpen, useTextBoxTwoState } from './textBoxTwoState';
+import { TEXT_BOX_FOLD_DELAY_MS, TEXT_BOX_STATE_MS, textBoxOpen, useHeightFollowsState, useTextBoxTwoState } from './textBoxTwoState';
 
 const doc = dom.window.document;
 let wide = false;
@@ -14,13 +14,14 @@ Object.defineProperty(dom.window, 'matchMedia', { configurable: true, value: (qu
 
 const later = (ms: number) => act(async () => { await new Promise(resolve => setTimeout(resolve, ms)); });
 
-test('a text box is open with the focus or while busy; a draft keeps a computer\'s box open and folds on a phone', () => {
+test('a text box is open with the focus, while busy or while it holds a draft, at every width', () => {
   const rest = { focused: false, busy: false, hasDraft: false };
-  assert.equal(textBoxOpen({ ...rest, wide: false }), false);
-  assert.equal(textBoxOpen({ ...rest, focused: true, wide: false }), true, 'the keyboard up');
-  assert.equal(textBoxOpen({ ...rest, hasDraft: true, wide: false }), false, 'a phone: a draft at rest is one line');
-  assert.equal(textBoxOpen({ ...rest, hasDraft: true, wide: true }), true, 'a computer keeps what was typed in view');
-  assert.equal(textBoxOpen({ ...rest, busy: true, wide: false }), true);
+  assert.equal(textBoxOpen(rest), false, 'empty and without the focus: one line');
+  assert.equal(textBoxOpen({ ...rest, focused: true }), true, 'the keyboard up');
+  // Flo, 2026-12-04: "When there is a text in a reply field (chat or comment) don't collapse the field when it's not
+  // selected (mobile and desktop)".
+  assert.equal(textBoxOpen({ ...rest, hasDraft: true }), true, 'a draft never folds');
+  assert.equal(textBoxOpen({ ...rest, busy: true }), true);
   // Every box waits and moves alike.
   assert.equal(TEXT_BOX_FOLD_DELAY_MS, 160);
   assert.equal(TEXT_BOX_STATE_MS, 200);
@@ -53,13 +54,15 @@ test('a field inside a comment pane (a shadow root) opens with the focus, stays 
     assert.equal(state(), 'open', 'not before the delay');
     await later(TEXT_BOX_FOLD_DELAY_MS + 40);
     assert.equal(state(), 'rest');
-    // A phone folds a draft to one line; held (being sent) the box stays as it was.
+    // A draft keeps the box open on a phone too, the focus gone; held (being sent) the box stays as it was.
     await act(async () => { root.render(<Field hasDraft />); });
+    assert.equal(state(), 'open', 'a draft never folds');
+    await act(async () => { root.render(<Field />); });
     assert.equal(state(), 'rest');
-    await act(async () => { root.render(<Field hasDraft hold />); });
+    await act(async () => { root.render(<Field hold />); });
     await act(async () => { (shadow.getElementById('field') as HTMLElement).focus(); });
     assert.equal(state(), 'rest', 'held while it sends');
-    await act(async () => { root.render(<Field hasDraft />); });
+    await act(async () => { root.render(<Field />); });
     assert.equal(state(), 'open');
     // The focus can go without a blur: the pressed Send button is taken away (or switched off) once the reply is
     // sent. The box looks again when the send ends and what it held changed, and folds.
@@ -113,4 +116,86 @@ test('the comment pane\'s own one-line fields take the two states on a phone, dr
   assert.match(block, /\[data-composer-state\] > \.nui-comment-compose > \.nui-comment-icon-btn \{ width: 36px; min-width: 36px; height: 36px; \}/);
   // Nothing of it outside the phone block: a computer's fields are as before.
   assert.equal(css.split('[data-composer-state').length - 1, block.split('[data-composer-state').length - 1);
+});
+
+test('the height follows every change: a change of state, what the box holds growing, and a change while it moves', async () => {
+  // The surface's natural height is `natural`; while an animation runs it shows `shown` instead, as a browser would.
+  let natural = 44;
+  let shown: number | null = null;
+  const moves: { from: number; to: number; duration: number; cancelled: boolean; finish: () => void }[] = [];
+  let observerCallback: ((entries: unknown[]) => void) | null = null;
+  const saved = (globalThis as Record<string, unknown>).ResizeObserver;
+  (globalThis as Record<string, unknown>).ResizeObserver = class {
+    constructor(callback: (entries: unknown[]) => void) { observerCallback = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  const mount = doc.body.appendChild(doc.createElement('div'));
+  function Box({ state }: { state: 'rest' | 'open' }) {
+    const holder = React.useRef<HTMLDivElement>(null);
+    useHeightFollowsState(holder, state);
+    return <div ref={holder}><div id="surface"><span>text</span></div></div>;
+  }
+  const root = createRoot(mount);
+  const surface = () => doc.getElementById('surface') as HTMLElement;
+  // What the observer reports: the surface's one part, `part` px tall (or only wider, with the same height).
+  let part = 20;
+  const resized = (height: number) => { part = height; observerCallback?.([{ target: surface().firstElementChild, contentRect: { height } }]); };
+  const proto = dom.window.HTMLElement.prototype;
+  const measure = proto.getBoundingClientRect;
+  proto.getBoundingClientRect = function rect(this: HTMLElement) {
+    return this.id === 'surface' ? ({ height: shown ?? natural } as DOMRect) : measure.call(this);
+  };
+  const wire = () => {
+    const element = surface();
+    element.animate = ((frames: Keyframe[], options: KeyframeAnimationOptions) => {
+      const animation = { currentTime: 0, onfinish: null as null | (() => void), oncancel: null as null | (() => void),
+        cancel() { move.cancelled = true; shown = null; animation.oncancel?.(); } };
+      const move = { from: parseFloat(String(frames[0].height)), to: parseFloat(String(frames[1].height)),
+        duration: Number(options.duration), cancelled: false, finish: () => { shown = null; animation.onfinish?.(); } };
+      moves.push(move);
+      shown = move.from;
+      return animation as unknown as Animation;
+    }) as HTMLElement['animate'];
+  };
+  try {
+    await act(async () => { root.render(<Box state="rest" />); });
+    wire();
+    assert.equal(moves.length, 0, 'the first height is only remembered');
+    // Rest to open: 44 to 92, from the height it had.
+    natural = 92;
+    await act(async () => { root.render(<Box state="open" />); });
+    assert.deepEqual(moves.map(({ from, to }) => ({ from, to })), [{ from: 44, to: 92 }]);
+    // The To pill (or a file) adds a line while it moves, shown at 60: the new move starts at 60, never at 44 or 92.
+    shown = 60;
+    natural = 116;
+    resized(44);
+    assert.equal(moves[0].cancelled, true);
+    assert.deepEqual({ from: moves[1].from, to: moves[1].to }, { from: 60, to: 116 }, 'from the height on screen');
+    assert.equal(moves[1].duration, TEXT_BOX_STATE_MS, 'a new end takes the whole time');
+    // Settled, a file is added with no change of state: it moves too, from where it stood.
+    moves[1].finish();
+    natural = 140;
+    resized(68);
+    assert.equal(moves.length, 3, 'a change of what it holds moves');
+    assert.deepEqual({ from: moves[2].from, to: moves[2].to }, { from: 116, to: 140 });
+    // A render or an observer call with nothing changed does not move it.
+    moves[2].finish();
+    await act(async () => { root.render(<Box state="open" />); });
+    resized(68);
+    assert.equal(moves.length, 3, 'nothing changed: no move');
+    // While it moves, a part that is only wider or narrower (the padding moving between the states) never restarts it.
+    natural = 92;
+    await act(async () => { root.render(<Box state="rest" />); });
+    const moved = moves.length;
+    resized(part);
+    resized(part);
+    assert.equal(moves.length, moved, 'a width change alone leaves the move alone');
+    assert.equal(moves[moved - 1].cancelled, false);
+  } finally {
+    await act(async () => { root.unmount(); });
+    mount.remove();
+    (globalThis as Record<string, unknown>).ResizeObserver = saved;
+    proto.getBoundingClientRect = measure;
+  }
 });

@@ -1869,7 +1869,7 @@ button.nui-comment-to:hover { background: hsl(var(--foreground) / .1); }
   /* The two states of a text box (docs/portal-design-system.md, "Two states of a text box"): on a phone the pane's own
      one-line fields (a reply where the host draws no comment box, the answer to a question) follow the host's boxes.
      Their frame carries data-composer-state (CommentPane `OwnTextBox`, interactions/textBoxTwoState.ts). At rest one
-     line, 50px tall (7px around a 36px line), a draft folded to its first line. With the focus the text takes the
+     line, 50px tall (7px around a 36px line), when empty; a draft keeps it open. With the focus the text takes the
      full width on top and the buttons a line of their own under it, attach on the left and Send on the right: 92px
      for one line of text, as the chat box. The height follows the state from the same hook. */
   /* border-box: the height's move between the two states is given in the frame's own measure (padding included). */
