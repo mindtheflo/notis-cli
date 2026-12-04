@@ -198,14 +198,23 @@ const COMMENT_MARKDOWN_COMPONENTS = { a: CommentLink };
  * it was typed. Links open in a new tab, a bare address named by its host and path. Blank lines before and after the
  * text are left out (an agent's text often starts with one), so it starts right under its name line.
  */
-function CommentBody({ body, say }: { body: string; say: CommentController['say'] }) {
+function CommentBody({ body, say, folded, open: shownOpen, onToggle }: {
+  body: string; say: CommentController['say'];
+  /** The question's options under a comment that others came after: they fold into Show more with the text (SPC-2254). */
+  folded?: React.ReactNode;
+  /** Whether Show more is open, when the card keeps it (a folded question's keys follow it); else the text keeps it. */
+  open?: boolean;
+  onToggle?: () => void;
+}) {
   const text = body.replace(/^(?:[ \t]*\r?\n)+/, '').trimEnd();
   // Taller than about six lines, the text is cropped (`[data-cropped]` in toolkit.css) so one comment never fills the
   // panel; "Show more" opens it in place and "Show less" folds it back. Whether it is taller is measured, again when
   // the card's width changes; an open text stays long until it is folded.
   const clip = useRef<HTMLDivElement>(null);
   const [long, setLong] = useState(false);
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = shownOpen ?? ownOpen;
+  const toggle = onToggle ?? (() => setOwnOpen(value => !value));
   useIsoLayoutEffect(() => {
     const box = clip.current;
     if (!box || open) return undefined;
@@ -216,18 +225,22 @@ function CommentBody({ body, say }: { body: string; say: CommentController['say'
     watch.observe(box);
     return () => watch.disconnect();
   }, [text, open]);
-  if (!text) return null;
+  if (!text && !folded) return null;
+  const more = long || Boolean(folded);
   return (
     <>
-      <div ref={clip} className="nui-comment-body-clip" data-cropped={open ? undefined : ''} data-long={long ? '' : undefined}>
-        <Markdown value={text} keepLineBreaks className="nui-comment-body" components={COMMENT_MARKDOWN_COMPONENTS} />
-      </div>
-      {long ? (
+      {text ? (
+        <div ref={clip} className="nui-comment-body-clip" data-cropped={open ? undefined : ''} data-long={long ? '' : undefined}>
+          <Markdown value={text} keepLineBreaks className="nui-comment-body" components={COMMENT_MARKDOWN_COMPONENTS} />
+        </div>
+      ) : null}
+      {more ? (
         <button type="button" className="nui-comment-more" data-part="show-more" aria-expanded={open}
-          onClick={event => { event.stopPropagation(); setOpen(value => !value); }}>
+          onClick={event => { event.stopPropagation(); toggle(); }}>
           {say(open ? 'showLess' : 'showMore')}
         </button>
       ) : null}
+      {folded && open ? folded : null}
     </>
   );
 }
@@ -388,10 +401,24 @@ function EditedMark({ controller, comment }: { controller: CommentController; co
   return comment.editedAt ? <span className="nui-comment-edited">{controller.say('edited')}</span> : null;
 }
 
-/** The options of the first question of a thread still waiting for a pick, for the card's Enter and 1 to 9 keys. */
-export function commentWaitingChoices(thread: CommentThread): { comment: CommentRecord; options: string[]; recommended: string | null } | null {
+/**
+ * Whether other comments came after this question's in its thread: its options then fold into Show more (SPC-2254;
+ * Flo, 2026-12-04: "collapse the button into the show more when comments come after a comment with buttons").
+ */
+export function commentAskFollowed(thread: CommentThread, comment: CommentRecord): boolean {
+  const all = [thread.root, ...thread.replies];
+  const at = all.findIndex(item => item.recordKey === comment.recordKey);
+  return at !== -1 && all.slice(at + 1).some(item => item.status !== 'Deleted');
+}
+
+/**
+ * The options of the first question of a thread still waiting for a pick, for the card's Enter and 1 to 9 keys. A
+ * question others came after keeps its options folded, so it takes no key until its Show more is open (`opened`).
+ */
+export function commentWaitingChoices(thread: CommentThread, opened?: ReadonlySet<string>): { comment: CommentRecord; options: string[]; recommended: string | null } | null {
   for (const comment of [thread.root, ...thread.replies]) {
     if (comment.status === 'Deleted' || comment.answer || (comment.needs !== 'choice' && comment.needs !== 'check')) continue;
+    if (commentAskFollowed(thread, comment) && !opened?.has(comment.recordKey)) continue;
     const options = askChoices(comment).filter(option => !commentAttachmentFor(option, comment.attachments));
     if (options.length) {
       return { comment, options, recommended: comment.recommended && options.includes(comment.recommended) ? comment.recommended : null };
@@ -718,7 +745,14 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
   // off a button or a link, which keep their own), and, while no other shortcut (the review run's) took the key, with
   // the focus elsewhere in the Comments panel or nowhere, by the run's rules (`selectedCardTakesKeys`). Never from a
   // text field, the reply box, a menu or a dialog, and never a key held down.
-  const asking = controller.canWrite ? commentWaitingChoices(thread) : null;
+  // The questions whose folded options (SPC-2254) the person opened with Show more: only those take the keys.
+  const [openedAsks, setOpenedAsks] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleAsk = (key: string) => setOpenedAsks(current => {
+    const next = new Set(current);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
+  const asking = controller.canWrite ? commentWaitingChoices(thread, openedAsks) : null;
   const askKey = (event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'preventDefault' | 'stopPropagation'>
     & { isComposing?: boolean }): boolean => {
     if (!asking || !selected || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.isComposing) return false;
@@ -1002,7 +1036,17 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
     cardRef.current?.focus({ preventScroll: true });
   };
 
-  const entry = (comment: CommentRecord, isRoot: boolean) => (
+  const entry = (comment: CommentRecord, isRoot: boolean) => {
+    // An agent's question in a reply is answered here too, like one on the first comment.
+    const ask = (
+      <CommentAsk controller={controller} thread={thread} comment={comment} onOther={() => openOther(comment)}
+        enter={selected && asking?.comment === comment}
+        mark={markOn?.key === comment.recordKey && markOn.where === 'answer' ? readMark : null} />
+    );
+    // A question still waiting for a pick, with comments after it, folds its options into Show more (SPC-2254).
+    const foldsAsk = !comment.answer && (comment.needs === 'choice' || comment.needs === 'check')
+      && commentAskFollowed(thread, comment);
+    return (
     <li key={comment.recordKey} className="nui-comment-entry" data-comment={comment.recordKey} data-root={isRoot ? '' : undefined}>
       {/* Two lines beside the avatar: the name, then the agent's thread and the time in a quieter line. */}
       <div className="nui-comment-entry-head">
@@ -1030,15 +1074,16 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
         ) : null}
         {editing === comment.recordKey
           ? <CommentEditBox controller={controller} comment={comment} onDone={() => setEditing(null)} />
-          : <CommentBody body={comment.body} say={controller.say} />}
+          : foldsAsk ? (
+            <CommentBody body={comment.body} say={controller.say} folded={ask}
+              open={openedAsks.has(comment.recordKey)} onToggle={() => toggleAsk(comment.recordKey)} />
+          ) : <CommentBody body={comment.body} say={controller.say} />}
         {comment.needs !== 'none' && pictureAskOf(comment) ? null : <CommentAttachments controller={controller} comment={comment} />}
-        {/* An agent's question in a reply is answered here too, like one on the first comment. */}
-        <CommentAsk controller={controller} thread={thread} comment={comment} onOther={() => openOther(comment)}
-          enter={selected && asking?.comment === comment}
-          mark={markOn?.key === comment.recordKey && markOn.where === 'answer' ? readMark : null} />
+        {foldsAsk && editing !== comment.recordKey ? null : ask}
       </div>
     </li>
-  );
+    );
+  };
 
   return (
     <article

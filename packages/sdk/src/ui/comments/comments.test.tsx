@@ -3543,6 +3543,51 @@ test('A comment taller than about six lines is cropped, with Show more to open i
   assert.match(css, /@media \(max-width: 1023px\) \{ \.nui-comment-more \{ min-height: 40px; margin: -8px 0 -9px; padding: 0; \} \}/);
 });
 
+test('A question others came after folds its options into Show more, and takes no key until it is open (SPC-2254)', async () => {
+  const rects = dom.window.HTMLElement.prototype.getClientRects;
+  dom.window.HTMLElement.prototype.getClientRects = function shownRects() { return [{}] as unknown as DOMRectList; };
+  try {
+    const calls: Call[] = [];
+    await mount(<Harness {...base} />, fakeRuntime([
+      { ...row('q1', { body: 'Which direction?', author: 'Claude', slide: 'slide-1', needs: 'choice', options: 'Cut-out | Calmer | Dark',
+        createdAt: '2026-10-21T09:00:00.000Z' }), recommended: 'Cut-out' },
+      row('r1', { body: 'None, keep the 4:5.', slide: 'slide-1', thread: 'q1', createdAt: '2026-10-21T10:00:00.000Z' }),
+    ], calls));
+    const root = () => doc.querySelector('[data-comment="q1"]') as HTMLElement;
+    assert.equal(root().querySelector('.nui-comment-options'), null, 'the options are folded');
+    const more = root().querySelector<HTMLElement>('[data-part="show-more"]');
+    assert.ok(more, 'a short question still gets Show more, which holds its options');
+    assert.equal(more!.textContent, 'Show more');
+    assert.equal(more!.getAttribute('aria-expanded'), 'false');
+    await act(async () => { controller!.setThreadKey('q1'); });
+    await settle();
+    await key(doc.body, '1');
+    await key(doc.body, 'Enter');
+    assert.equal(calls.length, 0, 'folded options are never answered unseen');
+    await act(async () => { more!.click(); });
+    await settle();
+    assert.equal(root().querySelectorAll('.nui-comment-option').length, 4, 'open: the three options and Other');
+    assert.equal(root().querySelector('[data-part="show-more"]')!.textContent, 'Show less');
+    await act(async () => { root().querySelector<HTMLElement>('[data-part="show-more"]')!.click(); });
+    await settle();
+    assert.equal(root().querySelector('.nui-comment-options'), null, 'Show less folds them back');
+    await key(doc.body, '2');
+    assert.equal(calls.length, 0);
+    await act(async () => { root().querySelector<HTMLElement>('[data-part="show-more"]')!.click(); });
+    await settle();
+    await key(doc.body, '2');
+    assert.deepEqual(calls.at(-1), { op: 'answer', input: { id: 'q1', answer: 'Calmer' } });
+    // With nothing after it, the question keeps its options in view.
+    await mount(<Harness {...base} />, fakeRuntime([{ ...row('q2', { body: 'Which?', author: 'Claude', slide: 'slide-1', needs: 'choice',
+      options: 'A | B' }), recommended: 'A' }], calls));
+    const alone = doc.querySelector('[data-comment="q2"]') as HTMLElement;
+    assert.ok(alone.querySelector('.nui-comment-options'));
+    assert.equal(alone.querySelector('[data-part="show-more"]'), null);
+  } finally {
+    dom.window.HTMLElement.prototype.getClientRects = rects;
+  }
+});
+
 test('A selected card\'s question takes 1 to 9 and Enter wherever the focus is, never from a field or the reply box (SPC-2218)', async () => {
   // jsdom lays nothing out: every element is said to be drawn, as the panel shows.
   const rects = dom.window.HTMLElement.prototype.getClientRects;
@@ -3603,6 +3648,10 @@ test('A selected card\'s question takes 1 to 9 and Enter wherever the focus is, 
   await key(doc.body, '1');
   assert.equal(calls.length, 0);
   await openEarlier();
+  await key(doc.body, '1');
+  assert.equal(calls.length, 0, 'a reply came after it: its options are still folded into Show more (SPC-2254)');
+  await act(async () => { doc.querySelector<HTMLElement>('[data-comment="h2"] [data-part="show-more"]')!.click(); });
+  await settle();
   await key(doc.body, '1');
   assert.deepEqual(calls.at(-1), { op: 'answer', input: { id: 'h2', answer: 'A' } });
   // Browser proof, 2026-12-04: the numbers work from a button inside the card (an option, a header button: Later, Done) and
@@ -4156,6 +4205,9 @@ test('An agent question in a reply gets its answer controls, and the answer goes
   // A question between the first comment and the latest reply folds with the others (SPC-2220): opened, it is answered.
   assert.equal(doc.querySelector('[data-thread="q1"] [data-ask="q2"]'), null);
   await openEarlier();
+  assert.equal(doc.querySelector('[data-thread="q1"] [data-ask="q2"]'), null, 'a reply came after it: its buttons fold into Show more (SPC-2254)');
+  await act(async () => { doc.querySelector<HTMLElement>('[data-comment="q2"] [data-part="show-more"]')!.click(); });
+  await settle();
   assert.ok(doc.querySelector('[data-thread="q1"] [data-ask="q2"]'), 'the choice ask shows under its reply');
   await click(option('Green', doc.querySelector('[data-ask="q2"]')!)!);
   assert.deepEqual(calls.at(-1), { op: 'answer', input: { id: 'q2', answer: 'Green' } });
@@ -4488,15 +4540,19 @@ test('Review run: Enter held, or pressed again while a reply sends through the h
       await settle();
       assert.equal(writes(calls, 'reply').length, 1, 'the reply went, once');
 
-      // Sent: the card stays (the setting is off) and its question still waits for a pick.
+      // Sent: the card stays (the setting is off); its question, with the reply now after it, folds into Show more.
       await held(doc.body, 'Enter');
       await held(doc.body, '2');
       assert.equal(writes(calls, 'answer').length, 0, 'a key still held down from the send picks nothing');
       await key(field, 'Enter');
       assert.equal(writes(calls, 'answer').length, 0, 'a switched-off field is still a field');
       await key(doc.body, 'Enter');
+      assert.equal(writes(calls, 'answer').length, 0, 'the folded question takes no Enter (SPC-2254)');
+      await act(async () => { runRoot().querySelector<HTMLElement>('[data-thread="c3"] [data-part="show-more"]')!.click(); });
+      await settle();
+      await key(doc.body, 'Enter');
       assert.deepEqual(writes(calls, 'answer').map(call => (call.input as { answer: string }).answer), ['Bar'],
-        'a new press of Enter picks the recommended option');
+        'opened again, a new press of Enter picks the recommended option');
     });
   } finally {
     stopHost();
