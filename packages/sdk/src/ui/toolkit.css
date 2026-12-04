@@ -338,16 +338,16 @@ tr.nui-row[data-cursor], tr.nui-row[data-open], tr.nui-row[data-selected] { box-
 /* readerLayout 'fill': a tool fills the reader edge to edge at its full height and scrolls on its own. */
 .nui-lr-reader-body[data-fill] { display: flex; flex-direction: column; overflow: hidden; }
 .nui-lr-reader-inner[data-fill], .nui-lr-reader-body[data-fill] > .nui-lr-reader-inner { display: flex; flex-direction: column; flex: 1; min-height: 0; max-width: none; margin: 0; padding: 0; }
-/* Reader properties (RD5) and section heads (RD6). A field list (`.nui-fields-list`) keeps its own rows. */
-.nui-lr-reader-inner dl:not(.nui-fields-list) { display: grid; grid-template-columns: 8rem minmax(0, 1fr); margin: 24px 0 0; }
-.nui-lr-reader-inner dl:not(.nui-fields-list) > :is(dt, dd) { display: flex; align-items: center; min-height: 36px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.nui-lr-reader-inner dl:not(.nui-fields-list) > dt { font-size: 13px; color: hsl(var(--muted-foreground)); }
+/* Reader properties (RD5) and section heads (RD6). Fill-mode tools own their own typography and spacing; a field list (`.nui-fields-list`) keeps its own rows. */
+.nui-lr-reader-inner:not([data-fill]) dl:not(.nui-fields-list) { display: grid; grid-template-columns: 8rem minmax(0, 1fr); margin: 24px 0 0; }
+.nui-lr-reader-inner:not([data-fill]) dl:not(.nui-fields-list) > :is(dt, dd) { display: flex; align-items: center; min-height: 36px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.nui-lr-reader-inner:not([data-fill]) dl:not(.nui-fields-list) > dt { font-size: 13px; color: hsl(var(--muted-foreground)); }
 /* A long value (a URL) wraps inside its column instead of running past the reader's edge. */
 /* A dl may group each pair in a div (valid HTML): the group is one row on the same two columns, never a cell. */
-.nui-lr-reader-inner dl:not(.nui-fields-list) > div { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; gap: 0; align-items: center; min-width: 0; }
-.nui-lr-reader-inner dl:not(.nui-fields-list) > div > :is(dt, dd) { display: flex; align-items: center; min-height: 36px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.nui-lr-reader-inner dl:not(.nui-fields-list) > div > dt { font-size: 13px; color: hsl(var(--muted-foreground)); }
-.nui-lr-reader-inner h3 { margin: 32px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; }
+.nui-lr-reader-inner:not([data-fill]) dl:not(.nui-fields-list) > div { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; gap: 0; align-items: center; min-width: 0; }
+.nui-lr-reader-inner:not([data-fill]) dl:not(.nui-fields-list) > div > :is(dt, dd) { display: flex; align-items: center; min-height: 36px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.nui-lr-reader-inner:not([data-fill]) dl:not(.nui-fields-list) > div > dt { font-size: 13px; color: hsl(var(--muted-foreground)); }
+.nui-lr-reader-inner:not([data-fill]) h3 { margin: 32px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; }
 /* No item open (RD9): one line and the keys to pick one. */
 .nui-lr-pick { display: flex; flex: 1; min-height: 0; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 0 32px; text-align: center; font-size: 14px; line-height: 20px; color: hsl(var(--muted-foreground)); }
 .nui-lr-pick > p { margin: 0; text-wrap: pretty; }

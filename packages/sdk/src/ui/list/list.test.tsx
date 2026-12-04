@@ -1813,15 +1813,17 @@ function cssRule(selector: string): string | null {
 }
 test('reader properties: the plain dl grid never reaches a field list, whose rows keep their own columns', () => {
   assert.equal(cssRule('.nui-lr-reader-inner dl'), null, 'no unscoped reader dl rule');
-  assert.match(cssRule('.nui-lr-reader-inner dl:not(.nui-fields-list)') ?? '', /grid-template-columns: 8rem minmax\(0, 1fr\)/);
-  assert.match(cssRule('.nui-lr-reader-inner dl:not(.nui-fields-list) > :is(dt, dd)') ?? '', /min-height: 36px/);
+  assert.equal(cssRule('.nui-lr-reader-inner h3'), null, 'no unscoped reader h3 rule that bleeds into fill-mode tools');
+  assert.match(cssRule('.nui-lr-reader-inner:not([data-fill]) dl:not(.nui-fields-list)') ?? '', /grid-template-columns: 8rem minmax\(0, 1fr\)/);
+  assert.match(cssRule('.nui-lr-reader-inner:not([data-fill]) dl:not(.nui-fields-list) > :is(dt, dd)') ?? '', /min-height: 36px/);
   assert.equal(cssRule('.nui-lr-reader-inner dt, .nui-lr-reader-inner dd'), null);
   // A pair grouped in a div is one row across both columns, never a single 8rem cell (the FR picker cut).
-  assert.match(cssRule('.nui-lr-reader-inner dl:not(.nui-fields-list) > div') ?? '', /grid-column: 1 \/ -1; grid-template-columns: subgrid;/);
-  assert.match(cssRule('.nui-lr-reader-inner dl:not(.nui-fields-list) > div > :is(dt, dd)') ?? '', /min-height: 36px/);
+  assert.match(cssRule('.nui-lr-reader-inner:not([data-fill]) dl:not(.nui-fields-list) > div') ?? '', /grid-column: 1 \/ -1; grid-template-columns: subgrid;/);
+  assert.match(cssRule('.nui-lr-reader-inner:not([data-fill]) dl:not(.nui-fields-list) > div > :is(dt, dd)') ?? '', /min-height: 36px/);
   // A long value (a URL) wraps inside its column: a flex cell's text never runs past the reader's edge.
-  assert.match(cssRule('.nui-lr-reader-inner dl:not(.nui-fields-list) > :is(dt, dd)') ?? '', /overflow-wrap: anywhere/);
-  assert.match(cssRule('.nui-lr-reader-inner dl:not(.nui-fields-list) > div > :is(dt, dd)') ?? '', /overflow-wrap: anywhere/);
+  assert.match(cssRule('.nui-lr-reader-inner:not([data-fill]) dl:not(.nui-fields-list) > :is(dt, dd)') ?? '', /overflow-wrap: anywhere/);
+  assert.match(cssRule('.nui-lr-reader-inner:not([data-fill]) dl:not(.nui-fields-list) > div > :is(dt, dd)') ?? '', /overflow-wrap: anywhere/);
+  assert.match(cssRule('.nui-lr-reader-inner:not([data-fill]) h3') ?? '', /margin: 32px 0 0/);
 });
 test('row divider: a painted line, never a border, that steps aside around an open or cursor row', () => {
   assert.match(cssRule('div.nui-row + div.nui-row') ?? '', /background-image: linear-gradient\(hsl\(var\(--border\) \/ \.5\)/);
