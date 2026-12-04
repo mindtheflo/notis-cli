@@ -21,7 +21,10 @@ import {
   SpaceFileError, type SpaceCommentRow, type SpaceCommentsTransport, type SpaceCommentThreadRef, type SpaceCommentViewer,
 } from '../../space';
 import { clearCommentDrafts } from './commentDrafts';
-import { listHostComposers, registerHostComposerHost, setWaitingCommentCount, setWaitingCommentThreads } from './hostPanel';
+import {
+  COMMENT_VIEWS_ATTRIBUTE, commentPaneView, listHostComposers, registerHostComposerHost, setCommentLaterAction, setCommentThreadMarks,
+  setWaitingCommentCount, setWaitingCommentThreads,
+} from './hostPanel';
 import {
   REVIEW_RUN_TRAVEL_MS, cardThatTookThePlace, markReviewRunRevisit, registerReviewRunBack, reviewRunCommands, reviewRunHost, reviewRunPane,
   resetReviewRunAnswered, resetReviewRunRevisits, setReviewRunHost,
@@ -4221,7 +4224,7 @@ test('A phone\'s comments sheet: the host says its height, and at half the pane 
   // Low: the host draws its one line. Half: only the selected card, no header row, drawn as in the list: the same tint,
   // ring, corners and rows at every height (Flo, 2026-11-26).
   assert.match(css, /\.nui-comment-pane\[data-sheet="low"\] \{ display: none; \}/);
-  assert.match(css, /\.nui-comment-pane\[data-sheet="half"\] > :is\(\.nui-comment-bar, \.nui-comment-chips\),[\s\S]*?\.nui-comment-pane\[data-sheet="half"\]\[data-sheet-card\] \.nui-comment-card:not\(\[data-selected\]\),[\s\S]*?\{ display: none; \}/);
+  assert.match(css, /\.nui-comment-pane\[data-sheet="half"\] > :is\(\.nui-comment-bar, \.nui-comment-chips, \.nui-comment-views\),[\s\S]*?\.nui-comment-pane\[data-sheet="half"\]\[data-sheet-card\] \.nui-comment-card:not\(\[data-selected\]\),[\s\S]*?\{ display: none; \}/);
   assert.doesNotMatch(css, /\[data-sheet="half"\][^{]*\.nui-comment-card \{[^}]*(background|box-shadow|padding|border-radius)/,
     'the card at half keeps the look it has in the list');
   assert.doesNotMatch(css, /\[data-sheet="half"\][^{]*\.nui-comment-option\[data-other\]/, 'a question keeps its Other row at half');
@@ -4618,4 +4621,128 @@ test('After Done or Delete the next card comes into place; a filter change or Un
   } finally {
     if (before) proto.animate = before as never; else Reflect.deleteProperty(proto, 'animate');
   }
+});
+
+// ---------------------------------------------------------------------------
+// The Comments switch: Focus, Running, Later, All, Done (SPC-2170 to SPC-2174)
+// ---------------------------------------------------------------------------
+
+/** The host panel with the Comments switch: its shadow host says the host draws the switch (`views` slot). */
+const switchPanel: Partial<SpaceCommentsTransport> = {
+  attach(source) {
+    const host = doc.getElementById('panel')!;
+    host.setAttribute(COMMENT_VIEWS_ATTRIBUTE, '');
+    return runPanel.attach!(source);
+  },
+};
+
+async function withMarks(marks: { later: string[]; running: string[] }, waiting: string[], body: () => Promise<void>) {
+  setWaitingCommentThreads(waiting);
+  setCommentThreadMarks(marks);
+  try {
+    await body();
+  } finally {
+    setWaitingCommentThreads(null);
+    setCommentThreadMarks(null);
+    setCommentLaterAction(null);
+  }
+}
+
+test('Comments switch: each position lists its threads, Later leaves Focus, and picking a thread a position does not list shows it under All', async () => {
+  await withMarks({ later: ['c2'], running: ['c3', 'c4'] }, ['c1', 'c2', 'c3'], async () => {
+    await mount(<Harness {...base} />, fakeRuntime(ROWS, []));
+    await pickScope('all');
+    const at = async (view: Parameters<CommentController['setThreadView']>[0]) => {
+      await act(async () => { controller!.setThreadView(view); });
+      await settle();
+      assert.equal(controller!.threadView, view);
+      return cards();
+    };
+    assert.deepEqual(await at('focus'), ['c3', 'c1'], 'what waits, less what you put off (c2)');
+    assert.equal(controller!.waitingFilter, true, 'Focus is Waiting for you');
+    assert.deepEqual(await at('running'), ['c3'], 'open threads an agent works on (c4 is Done)');
+    assert.deepEqual(await at('later'), ['c2'], 'the threads you put off');
+    assert.deepEqual(await at('all'), ['c3', 'c2', 'c1'], 'every open thread');
+    assert.equal(controller!.statusFilter, 'open');
+    assert.deepEqual(await at('done'), ['c4']);
+    assert.deepEqual(controller!.viewCounts, { focus: 2, running: 1, later: 1 });
+    // Running and Later empty in their own words.
+    await act(async () => { setCommentThreadMarks({ later: [], running: [] }); });
+    assert.deepEqual(await at('running'), []);
+    assert.match(doc.querySelector('.nui-comment-empty')!.textContent!, /No agent is working on a comment here/);
+    assert.deepEqual(await at('later'), []);
+    assert.match(doc.querySelector('.nui-comment-empty')!.textContent!, /Nothing put off here/);
+    // A thread picked from the page that Later does not list shows: the switch moves to All.
+    await act(async () => { controller!.revealThread(controller!.threads.find(thread => thread.root.recordKey === 'c1')!); });
+    await settle();
+    assert.equal(controller!.threadView, 'all');
+    assert.ok(cards().includes('c1'));
+  });
+});
+
+test('Comments switch in the host panel: no "For you" toggle and no Open, Done, All in "..."; the pane says its position and numbers to the host', async () => {
+  await withMarks({ later: ['c2'], running: ['c3'] }, ['c1', 'c2', 'c3'], async () => {
+    await mount(<Harness {...base} />, fakeRuntime(ROWS, [], { comments: { ...switchPanel, waitingFirst: true } }));
+    const bar = runRoot().querySelector('.nui-comment-bar')!;
+    assert.equal(bar.querySelector('[data-part="waiting-toggle"]'), null, 'the switch replaces the toggle');
+    const row = runRoot().querySelector('[data-part="view-switch"]')!;
+    assert.ok(row && row.querySelector('slot[name="views"]'), 'a row of its own under the header, for the host\'s switch');
+    assert.equal(controller!.threadView, 'focus', 'Open in Focus mode: both panels start on Focus');
+    await act(async () => { (bar.querySelector('[data-part="more-button"]') as HTMLElement).dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })); });
+    await settle();
+    assert.equal(doc.querySelector('.nui-comment-filter-item[data-filter]'), null, 'Open, Done and All are positions of the switch now');
+    await closeMenu();
+    const shown = commentPaneView()!;
+    assert.equal(shown.view, 'focus');
+    assert.deepEqual(shown.counts, { focus: 1, running: 0, later: 1 }, 'this item\'s threads: c1 waits, c2 is put off, c3 sits on slide 2');
+    // Focus carries the host's own number, the one on Chat | Comments above it.
+    await act(async () => { setWaitingCommentCount(5); });
+    await settle();
+    assert.equal(commentPaneView()!.counts.focus, 5, 'the same number as the Chat | Comments switch');
+    await act(async () => { setWaitingCommentCount(null); });
+    await settle();
+    // A status of open and Done together (handed over) is not a position: All is the open threads.
+    await act(async () => { controller!.setStatusFilter('all'); });
+    await settle();
+    assert.equal(controller!.statusFilter, 'open');
+    await act(async () => { shown.setView('done'); });
+    await settle();
+    assert.equal(commentPaneView()!.view, 'done');
+    assert.deepEqual(runCards(), [], 'no Done thread on this item');
+    assert.equal(runRoot().querySelector('.nui-comment-chips'), null, 'the switch says Done: no chip repeats it');
+    await act(async () => { root!.unmount(); });
+    root = null;
+    assert.equal(commentPaneView(), null, 'a pane that goes takes its position back');
+  });
+});
+
+test('Later on a card and H: the host puts the thread off, and on a thread put off it reads Back to Focus', async () => {
+  const asked: Array<[string, boolean]> = [];
+  await withMarks({ later: [], running: [] }, ['c1', 'c2'], async () => {
+    setCommentLaterAction((id, later) => { asked.push([id, later]); });
+    await mount(<Harness {...base} />, fakeRuntime(ROWS, []));
+    const later = (keyName: string) => doc.querySelector(`[data-thread="${keyName}"] [data-part="later"]`) as HTMLButtonElement | null;
+    assert.ok(later('c1'), 'an open thread offers Later');
+    assert.equal(later('c1')!.getAttribute('aria-pressed'), 'false');
+    assert.equal(later('c1')!.getAttribute('aria-label'), 'Later: Tighten the title');
+    await click(later('c1')!);
+    assert.deepEqual(asked, [['c1', true]]);
+    const card = doc.querySelector('[data-thread="c2"]') as HTMLElement;
+    card.focus();
+    await key(card, 'h');
+    assert.deepEqual(asked.at(-1), ['c2', true], 'H, the conversations\' Later key');
+    await act(async () => { setCommentThreadMarks({ later: ['c1'], running: [] }); });
+    await settle();
+    assert.equal(controller!.waits(controller!.threads.find(thread => thread.root.recordKey === 'c1')!), false, 'put off: not in Focus');
+    assert.equal(later('c1')!.getAttribute('aria-pressed'), 'true');
+    assert.equal(later('c1')!.getAttribute('aria-label'), 'Back to Focus: Tighten the title');
+    await click(later('c1')!);
+    assert.deepEqual(asked.at(-1), ['c1', false]);
+    await pickFilter('done');
+    assert.equal(doc.querySelector('[data-part="later"]'), null, 'a Done thread has no Later');
+    // Without a host Later there is no button.
+    setCommentLaterAction(null);
+    await mount(<Harness {...base} />, fakeRuntime(ROWS, []));
+    assert.equal(doc.querySelector('[data-part="later"]'), null);
+  });
 });

@@ -22,6 +22,9 @@ export { commentGroupSlot, type CommentListOptions } from './paneParts';
 export {
   COMMENT_PANE_SLOTS, hostComposerAvailable, listHostComposers, registerHostComposerHost, setWaitingCommentCount,
   setWaitingCommentThreads, subscribeHostComposers, useWaitingCommentThreads, waitingCommentThreads,
+  COMMENT_THREAD_VIEWS, COMMENT_VIEWS_ATTRIBUTE, commentThreadMarks, publishCommentPaneView, setCommentLaterAction,
+  setCommentThreadMarks, useCommentPaneView, useCommentThreadMarks,
+  type CommentLaterAction, type CommentPaneView, type CommentThreadMarks, type CommentThreadView,
   type HostComposerProps, type HostComposerRequest, type HostComposerTo,
 } from './hostPanel';
 // The review run, shared between the pane and its host: what the host tells the pane, what the pane shows and reports.

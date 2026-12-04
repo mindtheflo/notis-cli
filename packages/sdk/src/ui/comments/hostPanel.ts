@@ -12,6 +12,12 @@
  * - Waiting for you. The host tells the pane which comment threads wait for the viewer, as the server counts them
  *   (`setWaitingCommentThreads`), so the pane's "Waiting for you" filter lists exactly what the host's numbers count,
  *   and the number on its switch (`setWaitingCommentCount`), which the Filter shows beside "Waiting for you".
+ * - The Comments switch (SPC-2170). A host that draws the five-position switch the conversations use (Focus,
+ *   Running, Later, All, Done) marks the pane's shadow host (`COMMENT_VIEWS_ATTRIBUTE`) and slots the switch into
+ *   `<slot name="views">`, a row under
+ *   the header; the pane then drops its own "For you" toggle and its Open, Done and All, and publishes which position it
+ *   shows with each one's number (`publishCommentPaneView`). The host tells it which threads are put off and which an
+ *   agent works on (`setCommentThreadMarks`), and how to put one off (`setCommentLaterAction`).
  * - Comment boxes. A new comment and a reply are written in the host's own composer (the chat box's parts: the pills,
  *   the / and @ menus, attach, Send). The pane asks for one (`useHostComposer`), which adds a slotted box to the shadow
  *   host; the host lists the requests (`subscribeHostComposers`) and draws its composer into each box, so the composer
@@ -32,6 +38,8 @@ export const COMMENT_PANE_SLOTS = Object.freeze({
   afterList: 'after-list',
   /** The top of the selected card, above its quoted words (the pane's foot while none is selected): the review run's bar. */
   runBar: 'run-bar',
+  /** A row under the header: the host's Comments switch (Focus, Running, Later, All, Done; SPC-2170). */
+  views: 'views',
 } as const);
 
 /** The shadow host of the host Comments panel `element` draws in, or null (a card a Space lays out itself). */
@@ -97,6 +105,89 @@ export function useWaitingCommentCount(): number | null {
   }, []);
   return value;
 }
+
+// ---------- The Comments switch: Focus, Running, Later, All, Done (SPC-2170) ----------
+
+/** A store both sides read: the value, set from anywhere, and a hook that follows it. */
+function sharedValue<T>(initial: T, same: (a: T, b: T) => boolean = Object.is) {
+  let value = initial;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => value,
+    set(next: T) {
+      if (same(value, next)) return;
+      value = next;
+      for (const listener of [...listeners]) listener();
+    },
+    use(): T {
+      // A function is a value here (the host's Later), never an initializer.
+      const [seen, setSeen] = useState(() => value);
+      useEffect(() => {
+        const listener = () => setSeen(() => value);
+        listeners.add(listener);
+        listener();
+        return () => { listeners.delete(listener); };
+      }, []);
+      return seen;
+    },
+  };
+}
+
+/** The switch's positions, in its order. */
+export type CommentThreadView = 'focus' | 'running' | 'later' | 'all' | 'done';
+export const COMMENT_THREAD_VIEWS: readonly CommentThreadView[] = Object.freeze(['focus', 'running', 'later', 'all', 'done']);
+
+/** The open comment threads (first comments' ids) the viewer put off with Later, and those an agent works on now. */
+export interface CommentThreadMarks {
+  later: ReadonlySet<string>;
+  running: ReadonlySet<string>;
+}
+
+const sameIds = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size === b.size && [...a].every(id => b.has(id));
+const marksStore = sharedValue<CommentThreadMarks | null>(null,
+  (a, b) => a === b || Boolean(a && b && sameIds(a.later, b.later) && sameIds(a.running, b.running)));
+
+/** Which threads are put off and which run, as the server says for the Space on screen; null: not read (none). */
+export function setCommentThreadMarks(marks: { later: readonly string[]; running: readonly string[] } | null): void {
+  marksStore.set(marks ? { later: new Set(marks.later), running: new Set(marks.running) } : null);
+}
+export function commentThreadMarks(): CommentThreadMarks | null { return marksStore.get(); }
+export function useCommentThreadMarks(): CommentThreadMarks | null { return marksStore.use(); }
+
+/** Puts one comment thread off (`later` true) or brings it back to Focus, for the viewer. */
+export type CommentLaterAction = (rootId: string, later: boolean) => void;
+const laterStore = sharedValue<CommentLaterAction | null>(null);
+/** The host's Later (the card's Later button and H); null: the pane shows none. */
+export function setCommentLaterAction(action: CommentLaterAction | null): void { laterStore.set(action); }
+export function useCommentLaterAction(): CommentLaterAction | null { return laterStore.use(); }
+
+/**
+ * The attribute a host puts on the shadow host of a pane it draws the Comments switch for (in the `views` slot). Only
+ * that pane drops its own "For you" toggle and Open, Done and All, and tells the host what it shows.
+ */
+export const COMMENT_VIEWS_ATTRIBUTE = 'data-comment-views';
+
+/** Whether the host draws the Comments switch for the pane `element` is in. */
+export function hostDrawsCommentViews(element: Element | null): boolean {
+  return Boolean(commentsShadowHost(element)?.hasAttribute(COMMENT_VIEWS_ATTRIBUTE));
+}
+
+/** What the pane in the host panel shows, for the host's switch: the position, each one's number, and how to move. */
+export interface CommentPaneView {
+  view: CommentThreadView;
+  counts: Readonly<Record<'focus' | 'running' | 'later', number>>;
+  setView(view: CommentThreadView): void;
+}
+const paneViewStore = sharedValue<CommentPaneView | null>(null, (a, b) => a === b || Boolean(a && b && a.view === b.view
+  && a.setView === b.setView && a.counts.focus === b.counts.focus && a.counts.running === b.counts.running
+  && a.counts.later === b.counts.later));
+export function publishCommentPaneView(view: CommentPaneView | null): void { paneViewStore.set(view); }
+/** A pane that goes away takes back what it published, never what a newer pane published since. */
+export function withdrawCommentPaneView(setView: CommentPaneView['setView']): void {
+  if (paneViewStore.get()?.setView === setView) paneViewStore.set(null);
+}
+export function useCommentPaneView(): CommentPaneView | null { return paneViewStore.use(); }
+export function commentPaneView(): CommentPaneView | null { return paneViewStore.get(); }
 
 // ---------- Comment boxes ----------
 

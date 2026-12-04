@@ -33,7 +33,7 @@ import { commentDraftKey, forgetCommentDraft, hasDraftContent, readCommentDraft,
 import { commentCopiedWords, commentWords, type CommentWordKey, type CommentWords } from './commentWords';
 import { inheritedCommentState, useCommentHandover } from './handover';
 import { COMMENT_FOCUS_PARAM, useCommentFocusParam } from './hostComments';
-import { useWaitingCommentThreads } from './hostPanel';
+import { useCommentLaterAction, useCommentThreadMarks, useWaitingCommentThreads, type CommentThreadView } from './hostPanel';
 import { reviewRunAnswered, reviewRunKept, reviewRunRevisited, useReviewRunAnswered } from './reviewRun';
 import { useCommentRouting, type CommentRouting } from './useCommentRouting';
 
@@ -226,6 +226,22 @@ export interface CommentController extends CommentActions {
   waits(thread: CommentThread): boolean;
   /** The open threads that wait for the viewer, for the current anchor filter: the one number the filter shows. */
   waitingCount: number;
+  /**
+   * The Comments switch's position (SPC-2170): Focus is "Waiting for you" (`waitingFilter`), Running the open threads
+   * an agent works on, Later the ones the viewer put off, All every open thread, Done the Done ones. A pane with no
+   * host switch keeps `waitingFilter` and `statusFilter`, which this follows.
+   */
+  threadView: CommentThreadView;
+  setThreadView(view: CommentThreadView): void;
+  /** Whether the switch's position (and the status underneath) lists this thread: `visibleThreads` is `scoped.filter(inView)`. */
+  inView(thread: CommentThread): boolean;
+  /** The numbers on Focus, Running and Later, for the current anchor filter. */
+  viewCounts: Readonly<Record<'focus' | 'running' | 'later', number>>;
+  /**
+   * Later (SPC-2173): the viewer puts an open thread off, out of Focus until a new reply comes, or brings it back.
+   * Null where the host offers none.
+   */
+  later: CommentLater | null;
   /** True when the controller covers the whole Space (`scope: null`, not the Space home): the pane groups threads by page. */
   wholeSpace: boolean;
   /** The page a thread sits on, for grouping on the Space home: its page, else its anchor, else the Space. */
@@ -616,11 +632,19 @@ function useCommentRows(host: SpaceCommentsTransport | undefined, page: SpaceCom
   };
 }
 
+export interface CommentLater {
+  /** Whether the viewer put this thread off. */
+  isLater(thread: CommentThread): boolean;
+  /** Puts it off (`later` true) or brings it back to Focus. */
+  set(thread: CommentThread, later: boolean): void;
+}
+
 /** What a comment controller hands the controller of the view that replaces its own (`handover`). */
 interface CommentPaneHandover {
   filter: CommentAnchorFilter;
   statusFilter: CommentStatusView;
   waitingFilter: boolean;
+  markView?: 'running' | 'later' | null;
   revealRequest: number;
   threadKey: string | null;
   draftPin: CommentDraftPin | null;
@@ -828,10 +852,13 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   const [statusFilter, setStatusFilterState] = useState<CommentStatusView>(handed?.statusFilter ?? 'open');
   // A pane starts on what waits for you when the host says so (the person's Focus mode setting), else on the open threads.
   const [waitingFilter, setWaitingFilterState] = useState(handed?.waitingFilter ?? host?.waitingFirst ?? false);
+  // Running and Later, the switch's positions that list threads the server marks (SPC-2170).
+  const [markView, setMarkView] = useState<'running' | 'later' | null>(handed?.markView ?? null);
   const setStatusFilter = useCallback((value: CommentStatusFilter) => {
     setStatusFilterState(value === 'resolved' ? 'done' : value);
     // Open, Done and All are the other choices of the same menu: picking one leaves "Waiting for you".
     setWaitingFilterState(false);
+    setMarkView(null);
   }, []);
   const [revealRequest, setRevealRequest] = useState(handed?.revealRequest ?? 0);
   const [threadKey, setThreadKey] = useState<string | null>(handed?.threadKey ?? null);
@@ -844,11 +871,12 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   };
   const [draftPin, setDraftPin] = useState<CommentDraftPin | null>(() => (handed ? handed.draftPin : restoredPin(newDraftKey)));
   useCommentHandover<CommentPaneHandover>(viewToken, handoverId,
-    () => ({ filter, statusFilter, waitingFilter, revealRequest, threadKey, draftPin }),
+    () => ({ filter, statusFilter, waitingFilter, markView, revealRequest, threadKey, draftPin }),
     (state) => {
       setFilter(state.filter);
       setStatusFilterState(state.statusFilter);
       setWaitingFilterState(state.waitingFilter);
+      setMarkView(state.markView ?? null);
       setRevealRequest(state.revealRequest);
       setThreadKey(state.threadKey);
       setDraftPin(state.draftPin);
@@ -880,7 +908,7 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   const scoped = useMemo(() => effectiveFilter === 'anchor' ? threadsOn(anchorKey) : threads,
     [effectiveFilter, threadsOn, anchorKey, threads]);
   // The Filter shows Done threads (Done, All): the pane then reads them too, a page at a time (`loadMore`).
-  const wantsDone = !waitingFilter && statusFilter !== 'open';
+  const wantsDone = !waitingFilter && !markView && statusFilter !== 'open';
   // How many Done threads were asked for, and how many of them the host answered: a page is asked for only once
   // the one before it is answered, whoever asks (the Filter, the end of the list).
   const doneAsked = useRef(doneWanted);
@@ -901,28 +929,58 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   }), [scoped, hostCounts]);
   // "Waiting for you": the host's list of what waits (as its numbers count it), else what the pane sees for itself.
   const waitingIds = useWaitingCommentThreads();
+  // What the viewer put off (out of Focus) and what an agent works on, as the host read them (SPC-2172, SPC-2174).
+  const marks = useCommentThreadMarks();
   // A thread answered here a moment ago no longer waits, before the host's list says so (`reviewRun`).
   const answeredHere = useReviewRunAnswered();
   const waits = useCallback((thread: CommentThread) => thread.root.status === 'Open' && !reviewRunAnswered(thread.root.recordKey)
+    && !marks?.later.has(thread.root.recordKey)
     && (waitingIds ? waitingIds.has(thread.root.recordKey)
       : [thread.root, ...thread.replies].some(comment => comment.needs !== 'none' && !comment.answer && comment.status !== 'Deleted')),
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  [waitingIds, answeredHere]);
+  [waitingIds, answeredHere, marks]);
+  const marked = useCallback((thread: CommentThread, kind: 'running' | 'later') => thread.root.status === 'Open'
+    && Boolean(marks?.[kind].has(thread.root.recordKey)), [marks]);
+  const markedRef = useRef(marked);
+  markedRef.current = marked;
+  const markViewRef = useRef(markView);
+  markViewRef.current = markView;
   const waitsRef = useRef(waits);
   waitsRef.current = waits;
   const setWaitingFilter = useCallback((on: boolean) => {
     setWaitingFilterState(on);
+    setMarkView(null);
     if (on) setStatusFilterState('open');
   }, []);
   const waitingCount = useMemo(() => scoped.filter(waits).length, [scoped, waits]);
+  // Later is the host's (the viewer's own mark, kept by the server): null where it offers none.
+  const laterAction = useCommentLaterAction();
+  const later = useMemo<CommentLater | null>(() => laterAction ? {
+    isLater: thread => Boolean(marks?.later.has(thread.root.recordKey)),
+    set: (thread, on) => laterAction(thread.root.recordKey, on),
+  } : null, [laterAction, marks]);
+  const viewCounts = useMemo(() => ({
+    focus: waitingCount,
+    running: scoped.filter(thread => marked(thread, 'running')).length,
+    later: scoped.filter(thread => marked(thread, 'later')).length,
+  }), [scoped, marked, waitingCount]);
+  // The switch's positions over the filters underneath: All is every open thread (the old Open), Done the Done ones.
+  const threadView: CommentThreadView = markView ?? (waitingFilter ? 'focus' : statusFilter === 'done' ? 'done' : 'all');
+  const setThreadView = useCallback((next: CommentThreadView) => {
+    if (next === 'focus') { setWaitingFilter(true); return; }
+    setWaitingFilterState(false);
+    setStatusFilterState(next === 'done' ? 'done' : 'open');
+    setMarkView(next === 'running' || next === 'later' ? next : null);
+  }, [setWaitingFilter]);
   // Under "Waiting for you" a card answered while nothing moves by itself stays listed, showing its answer, and a card
   // Previous went back to is listed whatever happened to it (SPC-2073).
-  const visibleThreads = useMemo(() => waitingFilter
-    ? scoped.filter(thread => waits(thread) || (thread.root.status === 'Open' && reviewRunKept(thread.root.recordKey))
-      || reviewRunRevisited(thread.root.recordKey))
-    : statusFilter === 'all' ? scoped
-      : scoped.filter(thread => thread.root.status === (statusFilter === 'done' ? 'Resolved' : 'Open')),
-  [waitingFilter, waits, statusFilter, scoped]);
+  const inView = useCallback((thread: CommentThread) => markView ? marked(thread, markView)
+    : waitingFilter
+      ? waits(thread) || (thread.root.status === 'Open' && reviewRunKept(thread.root.recordKey))
+        || reviewRunRevisited(thread.root.recordKey)
+      : statusFilter === 'all' || thread.root.status === (statusFilter === 'done' ? 'Resolved' : 'Open'),
+  [markView, marked, waitingFilter, waits, statusFilter]);
+  const visibleThreads = useMemo(() => scoped.filter(inView), [scoped, inView]);
   const scopeCounts = useMemo(() => {
     const shown = (thread: CommentThread) => statusFilter === 'all'
       || thread.root.status === (statusFilter === 'done' ? 'Resolved' : 'Open');
@@ -948,6 +1006,9 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
     if (!waitsRef.current(thread) && !reviewRunKept(thread.root.recordKey) && !reviewRunRevisited(thread.root.recordKey)) {
       setWaitingFilterState(false);
     }
+    // Running and Later likewise: a thread they do not list is shown under All (or Done).
+    const shownIn = markViewRef.current;
+    if (shownIn && !markedRef.current(thread, shownIn)) setMarkView(null);
     latest.current.onSelectThread?.(thread);
   }, []);
   const revealThread = useCallback((thread: CommentThread) => {
@@ -972,6 +1033,7 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
     if (thread.root.status === 'Resolved' && doneUnread && !readFailed) {
       setStatusFilterState(current => current === 'all' ? current : 'done');
       setWaitingFilterState(false);
+      setMarkView(null);
       return;
     }
     focused.current = focusKey;
@@ -1515,6 +1577,7 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
     comments: inScope, threads, visibleThreads, changes, checkpoint, isNew, threadsOn, numberOf,
     scope, anchors, anchorKey, anchor,
     filter: effectiveFilter, setFilter, pageFilter: pageKey ? 'page' : null, setPageFilter, statusFilter, setStatusFilter, counts, scopeCounts, waitingFilter, setWaitingFilter, waits, waitingCount,
+    threadView, setThreadView, inView, viewCounts, later,
     wholeSpace, groupOf,
     threadKey, setThreadKey, selectThread, revealThread, revealRequest, linkKey,
     ...actions, actions, viewer, canEdit, canDelete, canWrite, routing,

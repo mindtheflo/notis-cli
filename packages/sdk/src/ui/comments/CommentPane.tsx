@@ -778,6 +778,19 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
             onClick={() => openThread(openThreadId)}><Icon name="chat-circle-text" /></button>
         </Tooltip>
       ) : null}
+      {/* Later (SPC-2173): the viewer puts the open thread off, out of Focus until a new reply; pressed, it brings it
+          back. Only where the host keeps it (its Comments switch lists Later). */}
+      {controller.later && !resolved && !isDraft ? (() => {
+        const putOff = controller.later.isLater(thread);
+        const label = controller.say(putOff ? 'backToFocus' : 'laterHint');
+        return (
+          <Tooltip label={label} keys="h">
+            <button type="button" className="nui-comment-act" data-part="later" aria-pressed={putOff}
+              aria-label={namedAction(controller, putOff ? 'backToFocusNamed' : 'laterNamed', controller.say(putOff ? 'backToFocus' : 'later'), root)}
+              onClick={() => controller.later?.set(thread, !putOff)}><Icon name="clock" /></button>
+          </Tooltip>
+        );
+      })() : null}
       {resolved ? (
         <Tooltip label={controller.say('reopen')} keys="shift+e">
           <button type="button" className="nui-comment-act" disabled={busy} data-part="reopen"
@@ -1642,13 +1655,15 @@ function CommentPaneBody({ controller, title, showCopy = true, className, order,
   useThreadScroller(controller, scrollRef);
   const heading = title ?? controller.say('comments');
   const { visibleThreads, draftPin, filter, statusFilter, waitingFilter } = controller;
-  const emptyTitle = waitingFilter ? controller.say('emptyWaiting') : statusFilter === 'done' ? controller.say('emptyResolved')
+  const emptyTitle = controller.threadView === 'running' ? controller.say('emptyRunning')
+    : controller.threadView === 'later' ? controller.say('emptyLater')
+    : waitingFilter ? controller.say('emptyWaiting') : statusFilter === 'done' ? controller.say('emptyResolved')
     : filter === 'anchor' ? controller.say('emptyAnchor') : controller.say('emptyAll');
   // The hint shows only on an empty list of open comments, where the Space takes comments on words.
-  const emptyHint = !waitingFilter && statusFilter !== 'done' && controller.modes.includes('text');
+  const emptyHint = (controller.threadView === 'all') && controller.modes.includes('text');
   usePaneFocusKeeper(rootRef, visibleThreads);
   const run = useReviewRunPane({ controller, rootRef, threads: controller.threads, drafting: Boolean(draftPin), asking: commentWaitingChoices });
-  useNextCardComesIntoPlace(rootRef, `${controller.filter}|${controller.statusFilter}|${controller.waitingFilter}|${controller.anchorKey ?? ''}`);
+  useNextCardComesIntoPlace(rootRef, `${controller.filter}|${controller.statusFilter}|${controller.threadView}|${controller.anchorKey ?? ''}`);
 
   return (
     <CommentPaneKeys controller={controller} rootRef={rootRef}>

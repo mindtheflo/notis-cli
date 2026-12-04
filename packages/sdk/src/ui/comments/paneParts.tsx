@@ -22,7 +22,7 @@ import { elsewhere, outsideClaim, pickMentionText } from './useCommentRouting';
 import { COMMENT_HARNESS_NAMES, CommentHarnessLogo, isHarness } from './agentRuntime';
 import type { CommentMode } from './commentModel';
 import type { CommentController, CommentStatusView } from './useComments';
-import { commentsShadowHost, useWaitingCommentCount } from './hostPanel';
+import { commentsShadowHost, hostDrawsCommentViews, publishCommentPaneView, useWaitingCommentCount, withdrawCommentPaneView } from './hostPanel';
 
 export const COMMENT_MODE_ICON: Readonly<Record<CommentMode, string>> = {
   text: 'file-text', point: 'circle', box: 'square-center', items: 'copy', time: 'clock', page: 'file',
@@ -70,14 +70,35 @@ export interface CommentPaneBarProps {
  *   all items, on a page with items); then what the Space adds to its panel.
  * - A second row shows only while those choices are not the usual ones (open threads, this page, this item): one chip
  *   per choice that differs, and a press on it puts that choice back.
+ * - Where the host draws the Comments switch (the host panel, `hostDrawsCommentViews`; SPC-2170), the switch takes a
+ *   row of its own under this one (`<slot name="views">`): Focus, Running, Later, All and Done replace the toggle and
+ *   the Open, Done and All of "...", and the pane tells the host which position it shows (`publishCommentPaneView`).
  */
 export function CommentPaneBar({ controller, rootRef, showCopy = true, waitingCount: listed = controller.waitingCount, runCount = null }: CommentPaneBarProps) {
   // In the host panel the number is the host's own (what waits in the Space on screen), the same as on its switch.
   const hostCount = useWaitingCommentCount();
   const [hosted, setHosted] = useState(false);
-  useEffect(() => { setHosted(Boolean(commentsShadowHost(rootRef.current))); });
+  const [switched, setSwitched] = useState(false);
+  useEffect(() => {
+    setHosted(Boolean(commentsShadowHost(rootRef.current)));
+    setSwitched(hostDrawsCommentViews(rootRef.current));
+  });
   const waitingCount = hosted && hostCount !== null ? hostCount : listed;
-  const { modes, anchors, filter, changes, waitingFilter } = controller;
+  const { modes, anchors, filter, changes, waitingFilter, threadView, setThreadView, viewCounts } = controller;
+  // The host's switch shows what this pane lists: its position and the numbers on Running and Later; Focus carries
+  // the host's own number, the one on the Chat | Comments switch above it, so the two never disagree.
+  const focusCount = hostCount ?? viewCounts.focus;
+  useEffect(() => {
+    if (!switched) return undefined;
+    publishCommentPaneView({ view: threadView, counts: { ...viewCounts, focus: focusCount }, setView: setThreadView });
+    return undefined;
+  }, [switched, threadView, viewCounts, focusCount, setThreadView]);
+  // All is the open threads there: a status of open and Done together (handed over from a pane with "...") is not one
+  // of the switch's positions.
+  useEffect(() => {
+    if (switched && controller.statusFilter === 'all') controller.setStatusFilter('open');
+  }, [switched, controller]);
+  useEffect(() => (switched ? () => withdrawCommentPaneView(setThreadView) : undefined), [switched, setThreadView]);
   // Where the pane holds a part of the Space, the host counted the changes (`changeCount`).
   const changeCount = controller.changeCount ?? changes.length;
   const statusFilter: CommentStatusView = controller.statusFilter === 'resolved' ? 'done' : controller.statusFilter;
@@ -87,7 +108,7 @@ export function CommentPaneBar({ controller, rootRef, showCopy = true, waitingCo
   // Waiting for you shows on its own toggle only, in a review run too (Flo, 2026-11-25: "I don't like the filter
   // displayed like this"): the run's count is on its bar. A chip says only a choice of "...".
   const runWaiting = waitingFilter && runCount != null;
-  const statusChip = !waitingFilter && statusFilter !== 'open';
+  const statusChip = !switched && !waitingFilter && statusFilter !== 'open';
   const filtered = statusChip || (widened && !runWaiting);
   const shownStatus = statusLabel(statusFilter);
   const newLabel = controller.say('newCommentMenu');
@@ -127,7 +148,7 @@ export function CommentPaneBar({ controller, rootRef, showCopy = true, waitingCo
             the open comment threads. It says so in words ("For you"), with what it does on hover: a lone icon said
             nothing (Flo, 2026-12-02). The number is on the Comments side of the host's switch, not here; a pane with no
             host switch keeps it beside the words. */}
-        <Tooltip label={controller.say('waitingToggleHint')}>
+        {switched ? null : (<Tooltip label={controller.say('waitingToggleHint')}>
           <button type="button" className="nui-comment-bar-btn" data-part="waiting-toggle" aria-pressed={waitingFilter}
             data-count={!hosted && waitingCount > 0 && runCount == null ? '' : undefined}
             aria-label={waitingCount > 0 ? `${controller.say('waitingForYou')}, ${controller.say('waitingCount', { n: waitingCount })}` : controller.say('waitingForYou')}
@@ -136,10 +157,10 @@ export function CommentPaneBar({ controller, rootRef, showCopy = true, waitingCo
             <span className="nui-comment-bar-label" aria-hidden="true">{controller.say('waitingToggle')}</span>
             {!hosted && waitingCount > 0 && runCount == null ? <span className="nui-comment-count" data-waiting="" aria-hidden="true">{waitingCount}</span> : null}
           </button>
-        </Tooltip>
+        </Tooltip>)}
         {/* The rarer choices sit in "...": Open, Done or All, where (this page or the whole Space, this item or all
             items), then what the Space adds to its panel. */}
-        <Menu align="end" label={controller.words.paneMore} accelerators={false}
+        {switched && !scoped && !showCopy ? null : <Menu align="end" label={controller.words.paneMore} accelerators={false}
           trigger={(
             <button type="button" className="nui-comment-bar-btn" data-part="more-button" data-active={filtered ? '' : undefined}
               data-filter={waitingFilter ? 'waiting' : statusFilter}
@@ -147,12 +168,12 @@ export function CommentPaneBar({ controller, rootRef, showCopy = true, waitingCo
               <Icon name="dots-three" />
             </button>
           )}>
-          {STATUS_VIEWS.map(value => (
+          {switched ? null : STATUS_VIEWS.map(value => (
             <Menu.Item key={value} checked={!waitingFilter && statusFilter === value} onSelect={() => controller.setStatusFilter(value)}>
               <span className="nui-comment-filter-item" data-filter={value}><span>{statusLabel(value)}</span></span>
             </Menu.Item>
           ))}
-          {scoped ? <Menu.Separator /> : null}
+          {scoped && !switched ? <Menu.Separator /> : null}
           {scoped ? (['anchor', 'all'] as const).map(value => (
             <Menu.Item key={`scope-${value}`} checked={filter === value} onSelect={() => controller.setFilter(value)}>
               <span className="nui-comment-filter-item" data-scope={value}>
@@ -160,7 +181,7 @@ export function CommentPaneBar({ controller, rootRef, showCopy = true, waitingCo
               </span>
             </Menu.Item>
           )) : null}
-          {showCopy ? <Menu.Separator /> : null}
+          {showCopy && (scoped || !switched) ? <Menu.Separator /> : null}
           {showCopy ? (
             <Menu.Item icon="copy" disabled={!changeCount || controller.copying}
               onSelect={() => void controller.copyChanges(rootRef.current)}>
@@ -170,9 +191,10 @@ export function CommentPaneBar({ controller, rootRef, showCopy = true, waitingCo
               </span>
             </Menu.Item>
           ) : null}
-        </Menu>
+        </Menu>}
         <slot name="trail" />
       </div>
+      {switched ? <div className="nui-comment-views" data-part="view-switch"><slot name="views" /></div> : null}
       {filtered ? (
         <div className="nui-comment-chips" data-part="filter-chips">
           {statusChip ? (
@@ -657,6 +679,16 @@ function PaneKeys({ controller, rootRef }: { controller: CommentController; root
       run: () => {
         const thread = target();
         if (thread?.root.status === 'Resolved') controller.actions.unarchive(thread.root);
+        return true;
+      },
+    },
+    {
+      // Later, the conversations' key (SPC-2173): puts the open thread off, or brings it back to Focus.
+      id: 'comments.later', keys: 'h', scope: 'detail', label: controller.words.later,
+      when: () => Boolean(controller.later) && focusInside(rootRef.current),
+      run: () => {
+        const thread = target();
+        if (thread?.root.status === 'Open' && controller.later) controller.later.set(thread, !controller.later.isLater(thread));
         return true;
       },
     },

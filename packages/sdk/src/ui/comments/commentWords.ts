@@ -26,6 +26,15 @@ export const COMMENT_WORDS = Object.freeze({
   waitingToggle: w('For you', 'Pour toi'),
   waitingToggleHint: w('Show only the comments waiting for you', 'N’afficher que les commentaires qui t’attendent'),
   emptyWaiting: w('Nothing waits for you here.', 'Rien ne t’attend ici.'),
+  // The Comments switch's Running and Later (SPC-2174, SPC-2173), and the card's Later: the thread is put off for the
+  // viewer until a new reply comes, as the conversations' Later (H).
+  emptyRunning: w('No agent is working on a comment here.', 'Aucun agent ne travaille sur un commentaire ici.'),
+  emptyLater: w('Nothing put off here.', 'Rien de reporté ici.'),
+  later: w('Later', 'Plus tard'),
+  laterHint: w('Put off until a new reply', 'Reporter jusqu’à une nouvelle réponse'),
+  laterNamed: w('Later: {excerpt}', `Plus tard${NNBSP}: {excerpt}`),
+  backToFocus: w('Back to Focus', 'Remettre dans Focus'),
+  backToFocusNamed: w('Back to Focus: {excerpt}', `Remettre dans Focus${NNBSP}: {excerpt}`),
   removeFilter: w('Remove the filter: {filter}', `Retirer le filtre${NNBSP}: {filter}`),
   // The "..." of the pane's header row: what the Space adds to its panel (Copy changes since last turn).
   paneMore: w('More', 'Plus'),

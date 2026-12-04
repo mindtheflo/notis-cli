@@ -23,7 +23,7 @@ import { ESCAPE_PRIORITY } from '../engine/core';
 import { useEscapeLayer } from '../engine/hooks';
 import { cx } from '../util';
 import { CommentThreadCard, NewCommentBox, NewCommentFrame, commentWaitingChoices } from './CommentPane';
-import { reviewRunKept, reviewRunRevisited, useNextCardComesIntoPlace, useReviewRunPane } from './reviewRun';
+import { useNextCardComesIntoPlace, useReviewRunPane } from './reviewRun';
 import { commentDraftKey, useCommentDraftText } from './commentDrafts';
 import { useCommentFiles } from './commentFiles';
 import type { CommentOrder, CommentThread } from './commentModel';
@@ -582,18 +582,16 @@ function PassageCommentPaneBody({ comments, title, groups, onGroup, className, o
   const heading = title ?? controller.say('comments');
   const threads = comments.threads();
   const open = threads.filter(thread => thread.root.status === 'Open');
-  const resolved = threads.filter(thread => thread.root.status === 'Resolved');
   const status = controller.statusFilter;
   const waiting = open.filter(controller.waits);
-  // Under "Waiting for you" a card answered while nothing moves by itself stays listed, showing its answer.
-  const shown = controller.waitingFilter ? threads.filter(thread => (thread.root.status === 'Open' && (controller.waits(thread)
-    || reviewRunKept(thread.root.recordKey))) || reviewRunRevisited(thread.root.recordKey))
-    : status === 'all' ? threads : status === 'done' ? resolved : open;
+  // What the switch's position lists (`inView`): under Focus a card answered while nothing moves by itself stays listed,
+  // showing its answer.
+  const shown = threads.filter(controller.inView);
   const draftGroup = draft ? comments.field(draft.field)?.group ?? null : null;
   const draftHere = draft && (comments.group == null || draftGroup == null || draftGroup === comments.group) ? draft : null;
   usePaneFocusKeeper(rootRef, shown);
   const run = useReviewRunPane({ controller, rootRef, threads, drafting: Boolean(draftHere || controller.draftPin), asking: commentWaitingChoices });
-  useNextCardComesIntoPlace(rootRef, `${controller.filter}|${controller.statusFilter}|${controller.waitingFilter}|${controller.anchorKey ?? ''}`);
+  useNextCardComesIntoPlace(rootRef, `${controller.filter}|${controller.statusFilter}|${controller.threadView}|${controller.anchorKey ?? ''}`);
   const others = groups && onGroup ? Object.entries(groups).filter(([group]) => group !== comments.group).map(([group, label]) => ({
     group, label, count: comments.threads(group).filter(thread => thread.root.status === 'Open'
       && comments.passageOf(thread.root.recordKey) != null).length,
@@ -623,7 +621,9 @@ function PassageCommentPaneBody({ comments, title, groups, onGroup, className, o
   } else if (!shown.length && !draftHere && !controller.draftPin && controller.hasData) {
     // The hint shows only on an empty list of open comments.
     // In a review run the host says what the empty list means (the next page, or "All caught up").
-    body = controller.waitingFilter ? (run.running && run.count !== null ? null : (
+    body = controller.threadView === 'running' || controller.threadView === 'later' ? (
+      <EmptyState className="nui-comment-empty" icon="chat-circle-text" title={controller.say(controller.threadView === 'running' ? 'emptyRunning' : 'emptyLater')} />
+    ) : controller.waitingFilter ? (run.running && run.count !== null ? null : (
       <EmptyState className="nui-comment-empty" icon="chat-circle-text" title={controller.say('emptyWaiting')} />
     )) : (
       <EmptyState className="nui-comment-empty" icon="chat-circle-text"

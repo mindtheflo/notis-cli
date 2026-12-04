@@ -1329,6 +1329,10 @@ tr.nui-row[data-drop="after"] > td { box-shadow: inset 0 -2px 0 hsl(var(--nui-bl
 .nui-comment-bar-btn[data-active]::after { content: ""; position: absolute; top: 6px; right: 6px; width: 6px; height: 6px;
   border-radius: 50%; background: hsl(var(--primary)); }
 .nui-comment-chips { display: flex; flex: none; flex-wrap: wrap; gap: 6px; padding: 10px 16px 0; }
+/* The host's Comments switch (Focus, Running, Later, All, Done; SPC-2170) on its own row under the header, at the top
+   of the list, as the conversations' switch at the top of theirs. */
+.nui-comment-views { display: flex; flex: none; padding: 10px 16px 0; }
+.nui-comment-views ::slotted(*) { flex: none; max-width: 100%; }
 .nui-comment-chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 4px 0 10px; border: 0;
   border-radius: 12px; background: hsl(var(--foreground) / .06); color: hsl(var(--muted-foreground)); font: inherit;
   font-size: 12px; cursor: pointer; }
@@ -1342,6 +1346,7 @@ tr.nui-row[data-drop="after"] > td { box-shadow: inset 0 -2px 0 hsl(var(--nui-bl
   .nui-comment-bar-btn[data-active]::after { top: 10px; right: 8px; width: 7px; height: 7px; }
   .nui-comment-bar-btn[data-part="waiting-toggle"] { min-width: 36px; padding: 0 12px 0 10px; font-size: 14px; }
   .nui-comment-chips { gap: 8px; padding: 12px 16px 0; }
+  .nui-comment-views { padding: 8px 16px 0; }
   .nui-comment-chip { height: 36px; padding: 0 8px 0 14px; border-radius: 18px; font-size: 14px; }
   .nui-comment-chip .nui-icon { width: 16px; height: 16px; }
 }
@@ -1398,7 +1403,7 @@ slot[name="run-bar"]::slotted(:empty) { display: none !important; }
    the comment being written (`data-sheet-drafting`); with neither, what the list holds. Full: the list, its header row
    under the sheet's grabber. */
 .nui-comment-pane[data-sheet="low"] { display: none; }
-.nui-comment-pane[data-sheet="half"] > :is(.nui-comment-bar, .nui-comment-chips),
+.nui-comment-pane[data-sheet="half"] > :is(.nui-comment-bar, .nui-comment-chips, .nui-comment-views),
 .nui-comment-pane[data-sheet="half"] :is(.nui-comment-group, .nui-passage-other, .nui-comment-start),
 .nui-comment-pane[data-sheet="half"][data-sheet-card] .nui-comment-card:not([data-selected]),
 .nui-comment-pane[data-sheet="half"][data-sheet-card] slot[name="after-list"],
@@ -1433,6 +1438,8 @@ slot[name="run-bar"]::slotted(:empty) { display: none !important; }
   padding: 0; border: 0; border-radius: 6px; background: none; color: hsl(var(--muted-foreground)); cursor: pointer; }
 .nui-comment-act:is(:hover, :focus-visible, [aria-expanded="true"]) { background: hsl(var(--foreground) / .1); color: hsl(var(--foreground)); }
 .nui-comment-act:disabled { opacity: .4; cursor: default; }
+/* Later on a thread put off reads pressed, in the foreground. */
+.nui-comment-act[aria-pressed="true"] { background: hsl(var(--foreground) / .07); color: hsl(var(--foreground)); }
 .nui-comment-act .nui-icon { width: 14px; height: 14px; }
 .nui-comment-entries { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .nui-comment-entry { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
