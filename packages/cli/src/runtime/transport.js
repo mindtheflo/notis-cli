@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { dirname } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { CliError, EXIT_CODES } from './errors.js';
 import { agentIdentityHeaders } from './agent-identity.js';
 import { deadlineDispatcher, isTransportTimeout, networkCauseCode } from './http-agent.js';
@@ -401,42 +402,86 @@ export async function httpRequest({
     headers.Authorization = `Bearer ${runtime.jwt}`;
   }
 
-  const resolveBody = () => {
+  const GZIP_MIN_BYTES = 16 * 1024;
+  const gzipEligible = !multipart && Boolean(body) && typeof path === 'string'
+    && /^\/portal_spaces\/source-(?:verify|publish|stage)(?:\?|$)/.test(path);
+  const resolveBody = (allowGzip = true) => {
     if (!multipart) {
+      if (!body) return { body: undefined, headers: {}, gzipped: false };
+      const serialized = JSON.stringify(body);
+      if (allowGzip && gzipEligible && Buffer.byteLength(serialized, 'utf8') >= GZIP_MIN_BYTES) {
+        return {
+          body: gzipSync(serialized, { level: 6 }),
+          headers: { 'Content-Encoding': 'gzip' },
+          gzipped: true,
+        };
+      }
       return {
-        body: body ? JSON.stringify(body) : undefined,
+        body: serialized,
         headers: {},
+        gzipped: false,
       };
     }
     if (typeof body === 'function') {
-      return body();
+      return { ...body(), gzipped: false };
     }
     return {
       body,
       headers: {},
+      gzipped: false,
     };
   };
 
   // The AbortController above is this request's one deadline (http-agent.js).
   const dispatcher = await deadlineDispatcher();
-  try {
-    let requestBody = resolveBody();
-    let response = await fetch(`${runtime.apiBase}${path}`, {
+  const isOlderServerGzipRejection = (res, data, wasGzipped) => {
+    if (!wasGzipped) return false;
+    if (res.status === 415) return true;
+    if (res.status !== 400 || !body?.manifest || typeof body.manifest !== 'object') return false;
+    if (data?.error === 'invalid_space_release'
+      && typeof body.manifest.schema === 'string'
+      && /single-Space manifest|notis-space\/v1/i.test(String(data?.message || ''))) {
+      return true;
+    }
+    // Older servers on source-publish/source-stage check require_space_icon(body.get('manifest'))
+    // before validate_space_manifest, answering 400 `space_icon_required` when gzipped bytes drop to `{}`.
+    if (data?.error === 'space_icon_required'
+      && typeof body.manifest.icon === 'string'
+      && body.manifest.icon.trim().length > 0) {
+      return true;
+    }
+    return false;
+  };
+  const sendOnce = async (useGzip) => {
+    const reqBody = resolveBody(useGzip);
+    const res = await fetch(`${runtime.apiBase}${path}`, {
       method,
-      headers: { ...headers, ...requestBody.headers },
-      body: requestBody.body,
+      headers: { ...headers, ...reqBody.headers },
+      body: reqBody.body,
       signal: controller.signal,
       ...(dispatcher ? { dispatcher } : {}),
-      ...(requestBody.duplex ? { duplex: requestBody.duplex } : {}),
+      ...(reqBody.duplex ? { duplex: reqBody.duplex } : {}),
     });
-
-    let payload = null;
-    let payloadReadError = null;
+    let data = null;
+    let readErr = null;
     try {
-      payload = await response.json();
+      data = await res.json();
     } catch (error) {
-      payloadReadError = error;
-      payload = null;
+      readErr = error;
+      data = null;
+    }
+    return { requestBody: reqBody, response: res, payload: data, payloadReadError: readErr };
+  };
+
+  try {
+    let allowGzip = true;
+    let { requestBody, response, payload, payloadReadError } = await sendOnce(allowGzip);
+
+    // Transparent fallback if talking to an older server build that does not decode gzip JSON bodies.
+    if (isOlderServerGzipRejection(response, payload, requestBody.gzipped)) {
+      allowGzip = false;
+      resetTimeout();
+      ({ requestBody, response, payload, payloadReadError } = await sendOnce(false));
     }
 
     if (response.status === 401) {
@@ -448,21 +493,11 @@ export async function httpRequest({
           headers.Authorization = `Bearer ${runtime.jwt}`;
         }
         resetTimeout();
-        requestBody = resolveBody();
-        response = await fetch(`${runtime.apiBase}${path}`, {
-          method,
-          headers: { ...headers, ...requestBody.headers },
-          body: requestBody.body,
-          signal: controller.signal,
-          ...(dispatcher ? { dispatcher } : {}),
-          ...(requestBody.duplex ? { duplex: requestBody.duplex } : {}),
-        });
-        payloadReadError = null;
-        try {
-          payload = await response.json();
-        } catch (error) {
-          payloadReadError = error;
-          payload = null;
+        ({ requestBody, response, payload, payloadReadError } = await sendOnce(allowGzip));
+        if (isOlderServerGzipRejection(response, payload, requestBody.gzipped)) {
+          allowGzip = false;
+          resetTimeout();
+          ({ requestBody, response, payload, payloadReadError } = await sendOnce(false));
         }
       }
     }

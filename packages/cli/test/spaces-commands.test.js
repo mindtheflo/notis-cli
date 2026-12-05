@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -610,4 +611,265 @@ test('verify compiles each SQL read with the server and verifies the compiled by
   calls.length = 0;
   assert.equal((await ctx.spec.handler(ctx)).data.compiled_sql_reads, undefined);
   assert.deepEqual(calls.find(call => call.url.endsWith('/source-verify')).body.manifest.actions, { read: compiled, other });
+});
+
+test('spaces verify -> spaces deploy reuses cached render and invalidates on capabilities, screenshot, or source changes (PRF-212)', async t => {
+  const root = await sourceFixture(t);
+  mkdirSync(join(root, 'node_modules/.bin'), { recursive: true });
+  const viewMeta = "path:'one',description:'One fixture.',memory:{markdown:false,attachments:false,screenshot:false,snapshots:[]}";
+  writeFileSync(join(root, 'one.ts'), `export default {name:'One',icon:'phosphor:cube',${viewMeta},entry:'./view.tsx'};`);
+  writeFileSync(join(root, 'view.tsx'), 'export default function View(){return null;}\n');
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'source-fixture', type: 'module', scripts: { build: 'fixture-build' } }));
+  writeFileSync(join(root, 'node_modules/.bin/fixture-build'), `#!/usr/bin/env node
+const fs = require('node:fs');
+fs.mkdirSync('.notis/output/bundle', { recursive: true });
+fs.writeFileSync('.notis/output/bundle/app.js', 'export default function SpaceView() { return null; }');
+fs.writeFileSync('.notis/output/bundle/app.css', '[data-notis-app-root]{}');
+`, { mode: 0o755 });
+  await buildSpaceArtifact(root, 'one', { stdio: 'pipe', refreshSdk: false });
+
+  let capabilities = { actions: {}, bindings: {} };
+  let renderCalls = 0;
+  const loadSpaceRenderer = async () => ({
+    rendererDigest: 'fixture-renderer-digest-v1',
+    createBrowserPool: () => ({ close: async () => {} }),
+    renderView: async ({ width }) => {
+      renderCalls += 1;
+      return { markdown: '# One', screenshot: { data_base64: 'iVBORw0KGgo=', width, height: 900 } };
+    },
+  });
+  const calls = [];
+  const decodeBody = request => {
+    const raw = Buffer.isBuffer(request.body) ? gunzipSync(request.body).toString('utf8') : request.body;
+    return JSON.parse(raw);
+  };
+  t.mock.method(globalThis, 'fetch', async (url, request) => {
+    const body = decodeBody(request);
+    calls.push({ url, body });
+    if (url.endsWith('/source-verify')) {
+      return new Response(JSON.stringify({
+        valid: true, actor_id: 'fixture-user', space_id: body.space_id, revision: 0,
+        bindings: {}, reuse_grants: body.reuse_grants || {}, capabilities,
+        source_digest: appFilesDigest(body.source_files), artifact_digest: appFilesDigest(body.artifact_files),
+      }));
+    }
+    if (url.endsWith('/source-publish')) {
+      return new Response(JSON.stringify({ published_revision: 1, release_id: 'rel-1' }));
+    }
+    throw new Error(`unexpected ${url}`);
+  });
+
+  // 1. Run `spaces verify` (produces render verification cache + saved screenshots).
+  const verifyCtx = { ...context('spaces verify', { space: 'one', spaceId: 'fixture-space' }, { dir: root }), loadSpaceRenderer };
+  const verifyPhases = [];
+  verifyCtx.output.emitProgress = value => verifyPhases.push(value.phase);
+  const verified = await verifyCtx.spec.handler(verifyCtx);
+  assert.deepEqual(verifyPhases, ['source-verify', 'render']);
+  assert.equal(renderCalls, 4, 'verify renders 2 widths x 2 locales');
+  assert.equal(verified.data.render.renders.length, 4);
+
+  // 2. Immediate `spaces deploy` with identical build & capabilities skips duplicate render.
+  calls.length = 0;
+  renderCalls = 0;
+  const deployCtx = { ...context('spaces deploy', { space: 'one', spaceId: 'fixture-space', requestId: 'reuse-1' }, { dir: root }), loadSpaceRenderer };
+  const deployPhases = [];
+  deployCtx.output.emitProgress = value => deployPhases.push(value.phase);
+  const deployed = await deployCtx.spec.handler(deployCtx);
+  assert.equal(deployed.data.published_revision, 1);
+  assert.deepEqual(deployPhases, ['source-verify', 'source-publish'], 'matching verify cache must skip duplicate Chromium render');
+  assert.equal(renderCalls, 0, 'cached deploy must invoke zero browser renders');
+  assert.equal(calls.filter(c => c.url.endsWith('/source-verify')).length, 1);
+
+  // 3. Server capabilities change invalidates the verify cache -> deploy must re-render (without double source-verify).
+  capabilities = { actions: {}, bindings: {}, cloudComputer: 'read' };
+  calls.length = 0;
+  renderCalls = 0;
+  const deployChangedCaps = { ...context('spaces deploy', { space: 'one', spaceId: 'fixture-space', requestId: 'reuse-2' }, { dir: root }), loadSpaceRenderer };
+  const capPhases = [];
+  deployChangedCaps.output.emitProgress = value => capPhases.push(value.phase);
+  await deployChangedCaps.spec.handler(deployChangedCaps);
+  assert.deepEqual(capPhases, ['source-verify', 'render', 'source-publish'], 'changed server capabilities must force fresh render');
+  assert.equal(renderCalls, 4);
+
+  // 4. Deleting a cached screenshot invalidates cache -> deploy must re-render.
+  const verifyAgain = { ...context('spaces verify', { space: 'one', spaceId: 'fixture-space' }, { dir: root }), loadSpaceRenderer };
+  const verified2 = await verifyAgain.spec.handler(verifyAgain);
+  const shotPath = verified2.data.render.renders[0].screenshot_path;
+  assert.ok(shotPath, 'verify saves screenshot path');
+  unlinkSync(shotPath);
+  renderCalls = 0;
+  const deployMissingShot = { ...context('spaces deploy', { space: 'one', spaceId: 'fixture-space', requestId: 'reuse-3' }, { dir: root }), loadSpaceRenderer };
+  const shotPhases = [];
+  deployMissingShot.output.emitProgress = value => shotPhases.push(value.phase);
+  await deployMissingShot.spec.handler(deployMissingShot);
+  assert.deepEqual(shotPhases, ['source-verify', 'render', 'source-publish']);
+  assert.equal(renderCalls, 4);
+
+  // 5. Rebuilding source invalidates cache -> deploy must re-render.
+  await verifyAgain.spec.handler(verifyAgain);
+  writeFileSync(join(root, 'one.ts'), `export default {name:'One Updated',icon:'phosphor:cube',${viewMeta},entry:'./view.tsx'};`);
+  await buildSpaceArtifact(root, 'one', { stdio: 'pipe', refreshSdk: false });
+  renderCalls = 0;
+  const deployRebuilt = { ...context('spaces deploy', { space: 'one', spaceId: 'fixture-space', requestId: 'reuse-4' }, { dir: root }), loadSpaceRenderer };
+  const rebuiltPhases = [];
+  deployRebuilt.output.emitProgress = value => rebuiltPhases.push(value.phase);
+  await deployRebuilt.spec.handler(deployRebuilt);
+  assert.deepEqual(rebuiltPhases, ['source-verify', 'render', 'source-publish']);
+  assert.equal(renderCalls, 4);
+
+  // 6. Corrupt verify cache (non-string skeleton_json or non-array render.renders) falls back cleanly to fresh render.
+  await verifyAgain.spec.handler(verifyAgain);
+  const notisDir = join(root, '.notis');
+  const cacheFile = readdirSync(notisDir).find(name => name.startsWith('space-verify-') && name.endsWith('.json'));
+  assert.ok(cacheFile, 'verify cache file written');
+  const cachePath = join(notisDir, cacheFile);
+  const savedCache = JSON.parse(readFileSync(cachePath, 'utf8'));
+  for (const mutate of [
+    c => ({ ...c, skeleton_json: { bad: true } }),
+    c => ({ ...c, render: { ...c.render, renders: { bad: true } } }),
+  ]) {
+    writeFileSync(cachePath, JSON.stringify(mutate(savedCache)));
+    renderCalls = 0;
+    const deployCorrupt = { ...context('spaces deploy', { space: 'one', spaceId: 'fixture-space', requestId: `reuse-corrupt-${Math.random()}` }, { dir: root }), loadSpaceRenderer };
+    const corruptPhases = [];
+    deployCorrupt.output.emitProgress = value => corruptPhases.push(value.phase);
+    await deployCorrupt.spec.handler(deployCorrupt);
+    assert.deepEqual(corruptPhases, ['source-verify', 'render', 'source-publish'], 'corrupt verify cache must fall back cleanly');
+    assert.equal(renderCalls, 4);
+  }
+});
+
+test('large source-verify payload compresses with gzip on the wire and falls back uncompressed on older server refusal (PRF-212)', async t => {
+  const root = await sourceFixture(t);
+  // Make the source payload > 16 KiB so gzip compression engages.
+  const bigComment = '// ' + 'x'.repeat(24 * 1024);
+  writeFileSync(join(root, 'one.ts'), `${bigComment}\nexport default {name:'Big',icon:'phosphor:cube'};`);
+  await buildSpaceArtifact(root, 'one', { stdio: 'pipe', refreshSdk: false });
+
+  const wireCalls = [];
+  let rejectGzip = false;
+  t.mock.method(globalThis, 'fetch', async (url, request) => {
+    const encoding = request.headers['Content-Encoding'] || request.headers['content-encoding'] || null;
+    wireCalls.push({ url, encoding, isBuffer: Buffer.isBuffer(request.body), byteLength: Buffer.byteLength(request.body) });
+    if (rejectGzip && encoding === 'gzip') {
+      return new Response(JSON.stringify({ error: 'invalid_space_release', message: 'Use the current single-Space manifest.' }), { status: 400 });
+    }
+    const text = encoding === 'gzip' ? gunzipSync(request.body).toString('utf8') : request.body;
+    const body = JSON.parse(text);
+    return new Response(JSON.stringify({
+      valid: true, actor_id: 'fixture-user', space_id: body.space_id, revision: 0,
+      bindings: {}, reuse_grants: {},
+      source_digest: appFilesDigest(body.source_files), artifact_digest: appFilesDigest(body.artifact_files),
+    }));
+  });
+
+  const ctx = context('spaces verify', { space: 'one', spaceId: 'fixture-space' }, { dir: root });
+  await ctx.spec.handler(ctx);
+  assert.equal(wireCalls.length, 1);
+  assert.equal(wireCalls[0].encoding, 'gzip');
+  assert.equal(wireCalls[0].isBuffer, true);
+  assert.ok(wireCalls[0].byteLength < 8192, `expected gzipped body < 8 KiB, got ${wireCalls[0].byteLength}`);
+
+  // Older server rejecting gzip on source-verify triggers transparent uncompressed fallback.
+  wireCalls.length = 0;
+  rejectGzip = true;
+  await ctx.spec.handler(ctx);
+  assert.equal(wireCalls.length, 2);
+  assert.equal(wireCalls[0].encoding, 'gzip');
+  assert.equal(wireCalls[1].encoding, null);
+  assert.ok(wireCalls[1].byteLength > 24 * 1024);
+
+  // Older server rejecting gzip on source-publish with 400 space_icon_required also falls back uncompressed.
+  const publishCalls = [];
+  t.mock.method(globalThis, 'fetch', async (url, request) => {
+    const encoding = request.headers['Content-Encoding'] || request.headers['content-encoding'] || null;
+    publishCalls.push({ url, encoding });
+    if (url.endsWith('/source-publish') && encoding === 'gzip') {
+      return new Response(JSON.stringify({ error: 'space_icon_required', message: 'Set icon in this Space\'s space.config.ts before publishing.' }), { status: 400 });
+    }
+    const text = encoding === 'gzip' ? gunzipSync(request.body).toString('utf8') : request.body;
+    const body = JSON.parse(text);
+    if (url.endsWith('/source-verify')) {
+      return new Response(JSON.stringify({
+        valid: true, actor_id: 'fixture-user', space_id: body.space_id, revision: 0,
+        bindings: {}, reuse_grants: {},
+        source_digest: appFilesDigest(body.source_files), artifact_digest: appFilesDigest(body.artifact_files),
+      }));
+    }
+    return new Response(JSON.stringify({ published_revision: 1, release_id: 'rel-gzip-fallback' }));
+  });
+  const deployCtx = context('spaces deploy', { space: 'one', spaceId: 'fixture-space', requestId: 'gzip-pub-fallback' }, { dir: root });
+  const deployResult = await deployCtx.spec.handler(deployCtx);
+  assert.equal(deployResult.data.published_revision, 1);
+  const pubOnly = publishCalls.filter(c => c.url.endsWith('/source-publish'));
+  assert.deepEqual(pubOnly.map(c => c.encoding), ['gzip', null]);
+
+  // 415 Unsupported Media Type also falls back uncompressed.
+  const calls415 = [];
+  t.mock.method(globalThis, 'fetch', async (url, request) => {
+    const encoding = request.headers['Content-Encoding'] || request.headers['content-encoding'] || null;
+    calls415.push(encoding);
+    if (encoding === 'gzip') return new Response(JSON.stringify({ error: 'unsupported_media_type' }), { status: 415 });
+    const body = JSON.parse(request.body);
+    return new Response(JSON.stringify({
+      valid: true, actor_id: 'fixture-user', space_id: body.space_id, revision: 0,
+      bindings: {}, reuse_grants: {},
+      source_digest: appFilesDigest(body.source_files), artifact_digest: appFilesDigest(body.artifact_files),
+    }));
+  });
+  await ctx.spec.handler(ctx);
+  assert.deepEqual(calls415, ['gzip', null], '415 on gzipped payload retries uncompressed');
+
+  // 401 -> token refresh -> legacy 400 invalid_space_release also falls back uncompressed.
+  const cfgDir = mkdtempSync(join(tmpdir(), 'notis-cli-401-gzip-'));
+  const cfgPath = join(cfgDir, 'config.json');
+  const prevCfg = process.env.NOTIS_CLI_CONFIG_FILE;
+  const freshJwt = `header.${Buffer.from(JSON.stringify({ sub: 'fixture-user', exp: 4102444800 })).toString('base64url')}.sig`;
+  const staleJwt = `header.${Buffer.from(JSON.stringify({ sub: 'fixture-user', exp: 4102444700 })).toString('base64url')}.sig`;
+  const writeConfig = jwtValue => writeFileSync(cfgPath, JSON.stringify({
+    current_profile: 'spaces-unit-only',
+    profiles: {
+      'spaces-unit-only': {
+        api_base: 'https://fixture.invalid',
+        dev_access_token: jwtValue,
+        dev_access_expires_at: 4102444800,
+      },
+    },
+  }));
+  writeConfig(staleJwt);
+  process.env.NOTIS_CLI_CONFIG_FILE = cfgPath;
+  try {
+    const refreshCalls = [];
+    t.mock.method(globalThis, 'fetch', async (_url, request) => {
+      const encoding = request.headers['Content-Encoding'] || request.headers['content-encoding'] || null;
+      const auth = request.headers.Authorization;
+      refreshCalls.push({ auth, encoding });
+      if (auth === `Bearer ${staleJwt}`) {
+        writeConfig(freshJwt);
+        return new Response(JSON.stringify({ error: 'unauthorized', message: 'Expired' }), { status: 401 });
+      }
+      if (encoding === 'gzip') {
+        return new Response(JSON.stringify({ error: 'invalid_space_release', message: 'Use the current single-Space manifest.' }), { status: 400 });
+      }
+      const body = JSON.parse(request.body);
+      return new Response(JSON.stringify({
+        valid: true, actor_id: 'fixture-user', space_id: body.space_id, revision: 0,
+        bindings: {}, reuse_grants: {},
+        source_digest: appFilesDigest(body.source_files), artifact_digest: appFilesDigest(body.artifact_files),
+      }));
+    });
+    const refreshCtx = context('spaces verify', { space: 'one', spaceId: 'fixture-space' }, { dir: root });
+    refreshCtx.runtime.credentialKind = 'worktree';
+    refreshCtx.runtime.jwt = staleJwt;
+    await refreshCtx.spec.handler(refreshCtx);
+    assert.deepEqual(refreshCalls, [
+      { auth: `Bearer ${staleJwt}`, encoding: 'gzip' },
+      { auth: `Bearer ${freshJwt}`, encoding: 'gzip' },
+      { auth: `Bearer ${freshJwt}`, encoding: null },
+    ], 'post-401 refresh must still fall back uncompressed on legacy gzip refusal');
+  } finally {
+    if (prevCfg === undefined) delete process.env.NOTIS_CLI_CONFIG_FILE;
+    else process.env.NOTIS_CLI_CONFIG_FILE = prevCfg;
+    rmSync(cfgDir, { recursive: true, force: true });
+  }
 });

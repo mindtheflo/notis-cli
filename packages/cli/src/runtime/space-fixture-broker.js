@@ -31,6 +31,11 @@ export function fixtureContexts(release) {
     open: typeof context.params?.open === 'string' && context.params.open.length > 0 }));
 }
 
+/** Stable digest of the frozen release's fixtures and referenced fixture images, or null if unreadable. */
+export function fixtureDigestOf(release) {
+  try { return createSpaceFixtureEngine(release).digest; } catch { return null; }
+}
+
 /**
  * `context` names the fixture context to open the view with (default: the first). `audience: 'public'` draws the view as the public sees it: the editor's descriptor with View as the public on, so
  * the page applies the public floors itself (no editor-only lists, actions, params or columns), as in the Portal.

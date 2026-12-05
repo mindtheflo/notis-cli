@@ -1,7 +1,7 @@
 /** One authoring project, one selected immutable Space release at a time. */
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import { appFilesDigest, buildArtifact, freezeSourceWorkspace, prepareAppRelease, prepareSelectedBuild, saveSelectedBuild, syncSpaceSdk } from './app-platform.js';
+import { appFilesDigest, buildArtifact, collectSourceFiles, freezeSourceWorkspace, prepareAppRelease, prepareSelectedBuild, saveSelectedBuild, syncSpaceSdk } from './app-platform.js';
 import { validateProjectBoundary, validateProjectDesign, validateSourceDesign } from './app-boundary-validator.js';
 import { checkStoreShips, collectSelectedSpaceSource, loadSelectedSpace, storeManifest } from './space-source.js';
 import { viewManifestFields } from './space-view-manifest.js';
@@ -118,6 +118,7 @@ export async function buildSpaceRelease(projectDir, selectedKey, { stdio = 'inhe
   if (refreshSdk) syncSpaceSdk(projectDir);
   // After the SDK sync, so the install follows the lock file that sync keeps in step with the SDK.
   const installed = installDependencies ? ensureSpaceDependencies(projectDir, { log: installLog }) : null;
+  const workspaceFilesHashBefore = appFilesDigest(collectSourceFiles(projectDir));
   const selection = await loadSelectedSpace(projectDir, selectedKey);
   // A shipped view never uses a database that stays private (SPC-152): refused before anything is built.
   await checkStoreShips(projectDir, selection);
@@ -133,8 +134,10 @@ export async function buildSpaceRelease(projectDir, selectedKey, { stdio = 'inhe
     await buildArtifact(staging.projectDir, { stdio, refreshSdk: false, executable: Boolean(selection.entry),
       prepare: directory => prepareSelectedArtifact(directory, frozenSelection, { designBar, log: designLog }), finalize: directory => finalizeSelectedArtifact(directory, frozenSelection),
       ...(runBuild ? { runBuild } : {}) });
-    const current = await loadSelectedSpace(projectDir, selectedKey);
-    if (sourceHash !== appFilesDigest(collectSelectedSpaceSource(projectDir, current))) throw usageError('This Space source changed during the selected build. Build again.');
+    if (workspaceFilesHashBefore !== appFilesDigest(collectSourceFiles(projectDir))) {
+      const current = await loadSelectedSpace(projectDir, selectedKey);
+      if (sourceHash !== appFilesDigest(collectSelectedSpaceSource(projectDir, current))) throw usageError('This Space source changed during the selected build. Build again.');
+    }
     release = prepareAppRelease(staging.projectDir);
     const close = release.close;
     return { ...release, selectedKey, sourceHash, fixturePath: selection.fixturePath, ...(installed ? { installed } : {}),

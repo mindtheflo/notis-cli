@@ -11,7 +11,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants as fsConstants, copyFileSync, cpSync, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmdirSync, unlinkSync, writeFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, delimiter, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 
@@ -314,6 +314,53 @@ export async function runProjectScript({ projectDir, scriptName, args = [], env 
   });
 }
 
+function resolveProjectViteEntry(projectDir) {
+  try {
+    const req = createRequire(join(projectDir, 'package.json'));
+    const viteJs = realpathSync(req.resolve('vite/bin/vite.js'));
+    const nodeModulesReal = realpathSync(join(projectDir, 'node_modules'));
+    if (!viteJs.startsWith(nodeModulesReal + sep)) return null;
+    return viteJs;
+  } catch {
+    return null;
+  }
+}
+
+async function runDirectViteBuild({ projectDir, viteJs, args = [], env = {}, stdio = 'inherit' }) {
+  const localBin = join(projectDir, 'node_modules', '.bin');
+  const nodeBin = dirname(process.execPath);
+  const pathKey = Object.keys(process.env).find((key) => key.toLowerCase() === 'path') || 'PATH';
+  const existingPath = env[pathKey] ?? process.env[pathKey] ?? '';
+  const mergedPath = [localBin, nodeBin, existingPath].filter(Boolean).join(delimiter);
+  await new Promise((resolvePromise, rejectPromise) => {
+    const child = spawn(process.execPath, [viteJs, 'build', ...args], {
+      cwd: projectDir,
+      stdio,
+      env: { ...process.env, ...env, [pathKey]: mergedPath },
+      shell: false,
+    });
+    let capturedOutput = '';
+    for (const stream of [child.stdout, child.stderr]) {
+      stream?.on('data', (chunk) => {
+        capturedOutput += chunk.toString();
+      });
+    }
+    child.on('error', rejectPromise);
+    child.on('exit', (code) => {
+      if (code === 0) {
+        resolvePromise();
+        return;
+      }
+      const detail = capturedOutput.trim();
+      rejectPromise(
+        new Error(
+          `vite build failed with exit code ${code}${detail ? `:\n${detail}` : ''}`,
+        ),
+      );
+    });
+  });
+}
+
 /**
  * Build a bundle in place: `prepare` writes the entry file and manifest, the
  * build script packages into .notis/output/, then the build receipt is saved.
@@ -338,11 +385,24 @@ export async function buildArtifact(projectDir, { stdio = 'inherit', prepare,
   // config loader at execution for the old canonical script, without editing
   // pulled package.json files or interpreting custom shell commands.
   const pkg = JSON.parse(readFileSync(join(projectDir, 'package.json'), 'utf8'));
-  const args = String(pkg.scripts?.build || '').trim() === 'vite build'
-    ? ['--configLoader', 'runner']
-    : [];
+  const buildScript = String(pkg.scripts?.build || '').trim();
+  const canonicalLegacyVite = buildScript === 'vite build';
+  const canonicalRunnerVite = buildScript === 'vite build --configLoader runner';
+  const canonicalViteBuild = canonicalLegacyVite || canonicalRunnerVite;
+  const args = canonicalLegacyVite ? ['--configLoader', 'runner'] : [];
   // runBuild defaults to the PATH npm script. A confined caller supplies a pinned runner instead.
-  if (executable) await runBuild({ projectDir, scriptName: 'build', args, stdio });
+  // For the canonical Vite build script on the default runner, invoke process.execPath directly
+  // on the project-contained `vite/bin/vite.js` with `shell: false` to skip npm's wrapper overhead.
+  if (executable) {
+    const viteJs = canonicalViteBuild && runBuild === runProjectScript && !pkg.scripts?.prebuild && !pkg.scripts?.postbuild
+      ? resolveProjectViteEntry(projectDir)
+      : null;
+    if (viteJs) {
+      await runDirectViteBuild({ projectDir, viteJs, args: ['--configLoader', 'runner'], stdio });
+    } else {
+      await runBuild({ projectDir, scriptName: 'build', args, stdio });
+    }
+  }
 
   withAppReleaseWorkspace(projectDir, () => {}, { expected: workspace });
 
@@ -1210,6 +1270,7 @@ function shouldExcludeSourceEntry(name) {
     SOURCE_COPY_EXCLUDES_CASEFOLDED.has(casefolded)
     || casefolded.startsWith('.notis-app-pull-')
     || casefolded.startsWith('.notis-app-scaffold-')
+    || casefolded.startsWith('.node_modules-cache-')
     || casefolded.startsWith('._notis_config_')
     || casefolded.startsWith('.env')
     || casefolded.endsWith('.pyc')

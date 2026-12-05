@@ -1,15 +1,16 @@
 import { scaffoldSpaceCollection } from '../runtime/space-collection-scaffold.js';
-import { appFilesDigest, clearSpaceScreenshots, loadAppConfig, pullAppSource, resolveProjectDir, saveSpacePendingScreenshots, saveSpaceScreenshots, saveSpaceVerification, spacePublicationIntent, syncSpaceSdk } from '../runtime/app-platform.js';
+import { appFilesDigest, clearSpaceScreenshots, loadAppConfig, pullAppSource, readSpaceStateFile, resolveProjectDir, saveSpacePendingScreenshots, saveSpaceScreenshots, saveSpaceVerification, spacePublicationIntent, syncSpaceSdk, writeSpaceStateFile } from '../runtime/app-platform.js';
 import { buildSpaceArtifact, compileSpaceSqlReads, prepareSpaceRelease, requireSpaceIcon } from '../runtime/space-platform.js';
-import { verifySpaceRelease } from '../runtime/space-verification.js';
+import { loadSpaceVerificationRenderer, verifySpaceRelease } from '../runtime/space-verification.js';
+import { fixtureDigestOf } from '../runtime/space-fixture-broker.js';
 import { loadSelectedSpace } from '../runtime/space-source.js';
 import { refreshSpaceAuthoring } from '../runtime/space-database-structures.js';
 import { RESOURCES_FILE, SKILLS_DIR, applyPublication, collectSkillFolders, computeSpaceSourceChanges, describeAppliedChanges,
   lockAfterPull, readResourceList, readSpaceLock, resourceEntries, skillFolderFiles, writeResourceList, writeSkillFolder, writeSpaceLock, isFolderAlias } from '../runtime/space-lock.js';
 import { CliError, usageError } from '../runtime/errors.js';
 import { CLOUD_COMPUTER_ROOT, canonicalCloudPath, isCloudComputerPath } from '../runtime/cloud-computer-root.js';
-import { existsSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { join, resolve, sep } from 'node:path';
 import { httpRequest } from '../runtime/transport.js';
 import { assertSourceRoot } from '../runtime/source-root.js';
 import { parseJson } from './helpers.js';
@@ -226,14 +227,115 @@ function resumableReleaseError(error, ctx, intentKey) {
       : { command, reason: 'Run the same command again' }, ...(error.hints || [])], cause: error.cause });
 }
 
+const VERIFY_CACHE_SCHEMA = 'notis-space-verify-cache/v1';
+
+function canonicalJsonValue(value) {
+  if (Array.isArray(value)) return `[${value.map(canonicalJsonValue).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value).sort().map(k => `${JSON.stringify(k)}:${canonicalJsonValue(value[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+function sha256Text(text) {
+  return createHash('sha256').update(text).digest('hex');
+}
+
+function capabilitiesDigest(verification) {
+  return sha256Text(canonicalJsonValue({
+    capabilities: verification?.capabilities ?? null,
+    unavailable_actions: verification?.unavailable_actions ?? [],
+  }));
+}
+
+function verifyCacheFileName(key) {
+  return `space-verify-${sha256Text(String(key)).slice(0, 24)}.json`;
+}
+
+function verifyCachedScreenshotsIntact(directory, render) {
+  let notisDir;
+  try { notisDir = realpathSync(join(directory, '.notis')); } catch { return false; }
+  if (!Array.isArray(render?.renders)) return false;
+  if (render?.skeleton?.pending_screenshots !== undefined && !Array.isArray(render.skeleton.pending_screenshots)) {
+    return false;
+  }
+  const rendersList = render.renders;
+  const pendingList = render?.skeleton?.pending_screenshots ?? [];
+  const checks = [
+    ...rendersList.map(item => ({ path: item?.screenshot_path, sha256: item?.screenshot_sha256 })),
+    ...pendingList.map(item => ({ path: item?.path, sha256: item?.sha256 })),
+  ];
+  if (!checks.length) return false;
+  for (const item of checks) {
+    if (typeof item.path !== 'string' || typeof item.sha256 !== 'string') return false;
+    let resolvedPath;
+    try {
+      const st = lstatSync(item.path);
+      if (!st.isFile() || st.isSymbolicLink()) return false;
+      resolvedPath = realpathSync(item.path);
+    } catch { return false; }
+    if (!resolvedPath.startsWith(notisDir + sep)) return false;
+    try {
+      const digest = createHash('sha256').update(readFileSync(resolvedPath)).digest('hex');
+      if (digest !== item.sha256) return false;
+    } catch { return false; }
+  }
+  return true;
+}
+
+function validNotisFilePath(directory, filePath) {
+  if (typeof filePath !== 'string' || !filePath) return null;
+  try {
+    const notisDir = realpathSync(join(directory, '.notis'));
+    const st = lstatSync(filePath);
+    if (!st.isFile() || st.isSymbolicLink()) return null;
+    const resolvedPath = realpathSync(filePath);
+    return resolvedPath.startsWith(notisDir + sep) ? resolvedPath : null;
+  } catch {
+    return null;
+  }
+}
+
+async function tryMatchVerifyCache({ directory, key, spaceId, ctx, release, body, sourceDigest, builtDigest }) {
+  if (process.env.NOTIS_NO_VERIFY_CACHE === '1' || release.manifest.kind === 'container') return null;
+  let cached;
+  try { cached = readSpaceStateFile(directory, verifyCacheFileName(key)); } catch { return null; }
+  if (!cached || cached.schema !== VERIFY_CACHE_SCHEMA) return null;
+  const apiBase = ctx.runtime.apiBase.replace(/\/$/, '');
+  const authMode = body.authorization_mode ?? 'authorize_missing';
+  const reuseKey = JSON.stringify(Object.entries(body.reuse_grants || {}).sort());
+  if (cached.api_base !== apiBase || cached.profile !== ctx.runtime.profileName || cached.key !== key
+      || cached.space_id !== spaceId || cached.source_digest !== sourceDigest
+      || cached.built_artifact_digest !== builtDigest || cached.authorization_mode !== authMode
+      || cached.reuse_grants_key !== reuseKey || cached.render?.status !== 'passed'
+      || !Array.isArray(cached.render?.renders)
+      || (cached.skeleton_json != null && typeof cached.skeleton_json !== 'string')
+      || (cached.render?.skeleton != null && (typeof cached.render.skeleton !== 'object' || Array.isArray(cached.render.skeleton)))
+      || cached.render?.skeleton?.status === 'failed') {
+    return null;
+  }
+  const liveFixtureDigest = fixtureDigestOf(release);
+  if (!liveFixtureDigest || liveFixtureDigest !== cached.fixture_digest) return null;
+  const loadRenderer = typeof ctx.loadSpaceRenderer === 'function' ? ctx.loadSpaceRenderer : loadSpaceVerificationRenderer;
+  let rendererDigest;
+  try { rendererDigest = (await loadRenderer()).rendererDigest; } catch { return null; }
+  if (!rendererDigest || rendererDigest !== cached.renderer_digest) return null;
+  if (!verifyCachedScreenshotsIntact(directory, cached.render)) return null;
+  return cached;
+}
+
 async function sourceRelease(ctx, publish, stageOnly = false) {
   const { directory, key } = await selected(ctx);
   const spaceId = destinationSpaceId(ctx, directory);
   const intentKey = publish ? requestId(ctx) : null;
-  // A verify that stops at any point (a build older than its source, a refused source check, a cancelled render), or
-  // a release without a loading skeleton, leaves no image of an older build.
-  clearSpaceScreenshots(directory, key);
-  const release = await prepareSpaceRelease(directory, key);
+  // `spaces verify` always renders fresh and clears old images even if the build itself is stale.
+  if (!publish) clearSpaceScreenshots(directory, key);
+  let release;
+  try { release = await prepareSpaceRelease(directory, key); }
+  catch (error) {
+    if (publish) clearSpaceScreenshots(directory, key);
+    throw error;
+  }
   try {
     if (publish) requireSpaceIcon(release.manifest, key);
     const call = async (operation, data) => {
@@ -262,60 +364,138 @@ async function sourceRelease(ctx, publish, stageOnly = false) {
     // An intent stored before skeletons existed keeps the release exactly as it was built.
     const legacyRetry = retried && pinnedSkeleton === undefined;
     const mismatch = () => usageError('This request ID belongs to different source or grant choices. Keep the original bytes to retry, or use a new request ID for a new release.');
-    if (!verification) {
-      verification = (await call('source-verify', body)).payload;
-    }
-    // The artifact digest is compared once the measured skeleton is in the release (below).
-    if (!sameVerification(verification, body, sourceDigest) || (!retried && verification.artifact_digest !== builtDigest)) throw mismatch();
-    const controller = new AbortController();
-    const cancel = () => controller.abort();
-    process.once('SIGINT', cancel); process.once('SIGTERM', cancel);
-    let render;
-    ctx.output.emitProgress?.({ phase: 'render', message: 'Rendering the fixtures in a local browser' });
-    try { render = await verifySpaceRelease(release, { capabilities: verification.capabilities, signal: controller.signal,
-      authorizationMode: body.authorization_mode, unavailableActions: verification.unavailable_actions,
-      // Test seam only: the command context never carries it from user options.
-      ...(typeof ctx.loadSpaceRenderer === 'function' ? { loadRenderer: ctx.loadSpaceRenderer } : {}) }); }
-    finally { process.removeListener('SIGINT', cancel); process.removeListener('SIGTERM', cancel); }
-    const saved = saveSpaceScreenshots(directory, key, render.screenshots || []);
-    if (render.renders) render.renders = render.renders.map(value => {
-      const path = saved.find(item => item.width === value.width && item.locale === value.locale && item.context === value.context)?.path;
-      return path ? { ...value, screenshot_path: path } : value;
-    });
-    if (render.skeleton) {
-      const paths = saveSpacePendingScreenshots(directory, key, render.pendingScreenshots || []);
-      render.skeleton.pending_screenshots = render.skeleton.pending_screenshots.map((value, index) => ({ ...value, ...(paths[index] ? { path: paths[index] } : {}) }));
-    }
-    const diagnosticPath = saveSpaceVerification(directory, { ...render, space_id: body.space_id });
-    if (!['passed', 'not_applicable_container'].includes(render.status)) {
-      const reason = render.errors?.find(value => value.phase === 'fixture')?.message;
-      throw usageError(`The built Space did not pass offline render verification. Nothing was published.${reason ? ` ${reason}` : ''}${describeScreenshots(render)}`,
-        { render, diagnostic_path: diagnosticPath });
-    }
-    // The measured skeleton joins the release in memory, replacing any file at its path; nothing is written to disk.
-    const skeletonFile = pinnedSkeleton !== undefined ? pinnedSkeleton
-      : render.skeletonJson ? Buffer.from(render.skeletonJson, 'utf8').toString('base64') : null;
+
+    // On deploy/preview right after a passing `spaces verify` on identical bytes, fixtures, renderer,
+    // grants, and server capabilities, reuse the verified offline render & measured skeleton so
+    // `source-verify` runs once (with the skeleton already attached) and Chromium does not re-render.
+    const cachedVerify = publish && !ctx.options.dryRun && !retried
+      ? await tryMatchVerifyCache({ directory, key, spaceId, ctx, release, body, sourceDigest, builtDigest })
+      : null;
     const skeletonWarnings = [];
     const written = release.files[SKELETON_FILE];
-    if (!legacyRetry && (skeletonFile || written !== undefined)) {
-      const files = { ...release.files };
-      if (skeletonFile) {
-        files[SKELETON_FILE] = skeletonFile;
-        if (written !== undefined && written !== skeletonFile) skeletonWarnings.push(`Replaced ${SKELETON_FILE} with the skeleton verify measured; verify writes this file, do not add it by hand.`);
-      } else {
-        delete files[SKELETON_FILE];
-        skeletonWarnings.push(`Removed ${SKELETON_FILE} from the release: verify measured no loading skeleton for this build, so the file would be stale. Verify writes this file, do not add it by hand.`);
+    let reusedRender = null;
+    let diagnosticPath = null;
+
+    if (cachedVerify) {
+      const cachedSkeletonFile = cachedVerify.skeleton_json
+        ? Buffer.from(cachedVerify.skeleton_json, 'utf8').toString('base64')
+        : null;
+      const originalFiles = release.files;
+      const candidateFiles = { ...originalFiles };
+      if (cachedSkeletonFile) candidateFiles[SKELETON_FILE] = cachedSkeletonFile;
+      else if (written !== undefined) delete candidateFiles[SKELETON_FILE];
+      const candidateBody = { ...body, artifact_files: candidateFiles };
+      const candidateDigest = appFilesDigest(candidateFiles);
+      const liveVerification = (await call('source-verify', candidateBody)).payload;
+      if (sameVerification(liveVerification, candidateBody, sourceDigest)
+          && liveVerification.artifact_digest === candidateDigest
+          && capabilitiesDigest(liveVerification) === cachedVerify.capabilities_digest) {
+        verification = liveVerification;
+        if (cachedSkeletonFile || written !== undefined) {
+          if (cachedSkeletonFile && written !== undefined && written !== cachedSkeletonFile) {
+            skeletonWarnings.push(`Replaced ${SKELETON_FILE} with the skeleton verify measured; verify writes this file, do not add it by hand.`);
+          } else if (!cachedSkeletonFile && written !== undefined) {
+            skeletonWarnings.push(`Removed ${SKELETON_FILE} from the release: verify measured no loading skeleton for this build, so the file would be stale. Verify writes this file, do not add it by hand.`);
+          }
+          release.files = candidateFiles;
+          body.artifact_files = candidateFiles;
+        }
+        reusedRender = cachedVerify.render;
+        diagnosticPath = validNotisFilePath(directory, cachedVerify.diagnostic_path)
+          || saveSpaceVerification(directory, { ...reusedRender, space_id: body.space_id });
+      } else if (candidateDigest === builtDigest
+          && sameVerification(liveVerification, body, sourceDigest)
+          && liveVerification.artifact_digest === builtDigest) {
+        // Cache missed on live capabilities, but `candidateBody` was the unmodified built release:
+        // keep `liveVerification` so the fresh render path does not call `source-verify` twice.
+        verification = liveVerification;
       }
-      release.files = files;
-      body.artifact_files = files;
     }
-    const artifactDigest = appFilesDigest(body.artifact_files);
-    if (!retried && artifactDigest !== builtDigest) {
-      // The server binds the release that carries the skeleton, and checks the file itself.
-      verification = (await call('source-verify', body)).payload;
-      if (!sameVerification(verification, body, sourceDigest)) throw mismatch();
+
+    let render = reusedRender;
+    let skeletonFile = pinnedSkeleton !== undefined ? pinnedSkeleton
+      : reusedRender ? (cachedVerify.skeleton_json ? Buffer.from(cachedVerify.skeleton_json, 'utf8').toString('base64') : null)
+        : null;
+
+    if (!render) {
+      // A verify that stops at any point (a build older than its source, a refused source check, a cancelled render), or
+      // a release without a loading skeleton, leaves no image of an older build.
+      clearSpaceScreenshots(directory, key);
+      if (!verification) {
+        verification = (await call('source-verify', body)).payload;
+      }
+      // The artifact digest is compared once the measured skeleton is in the release (below).
+      if (!sameVerification(verification, body, sourceDigest) || (!retried && verification.artifact_digest !== builtDigest)) throw mismatch();
+      const controller = new AbortController();
+      const cancel = () => controller.abort();
+      process.once('SIGINT', cancel); process.once('SIGTERM', cancel);
+      ctx.output.emitProgress?.({ phase: 'render', message: 'Rendering the fixtures in a local browser' });
+      try { render = await verifySpaceRelease(release, { capabilities: verification.capabilities, signal: controller.signal,
+        authorizationMode: body.authorization_mode, unavailableActions: verification.unavailable_actions,
+        // Test seam only: the command context never carries it from user options.
+        ...(typeof ctx.loadSpaceRenderer === 'function' ? { loadRenderer: ctx.loadSpaceRenderer } : {}) }); }
+      finally { process.removeListener('SIGINT', cancel); process.removeListener('SIGTERM', cancel); }
+      const saved = saveSpaceScreenshots(directory, key, render.screenshots || []);
+      if (render.renders) render.renders = render.renders.map(value => {
+        const path = saved.find(item => item.width === value.width && item.locale === value.locale && item.context === value.context)?.path;
+        return path ? { ...value, screenshot_path: path } : value;
+      });
+      if (render.skeleton) {
+        const paths = saveSpacePendingScreenshots(directory, key, render.pendingScreenshots || []);
+        render.skeleton.pending_screenshots = render.skeleton.pending_screenshots.map((value, index) => ({ ...value, ...(paths[index] ? { path: paths[index] } : {}) }));
+      }
+      diagnosticPath = saveSpaceVerification(directory, { ...render, space_id: body.space_id });
+      if (!['passed', 'not_applicable_container'].includes(render.status)) {
+        const reason = render.errors?.find(value => value.phase === 'fixture')?.message;
+        throw usageError(`The built Space did not pass offline render verification. Nothing was published.${reason ? ` ${reason}` : ''}${describeScreenshots(render)}`,
+          { render, diagnostic_path: diagnosticPath });
+      }
+      // The measured skeleton joins the release in memory, replacing any file at its path; nothing is written to disk.
+      skeletonFile = pinnedSkeleton !== undefined ? pinnedSkeleton
+        : render.skeletonJson ? Buffer.from(render.skeletonJson, 'utf8').toString('base64') : null;
+      if (!legacyRetry && (skeletonFile || written !== undefined)) {
+        const files = { ...release.files };
+        if (skeletonFile) {
+          files[SKELETON_FILE] = skeletonFile;
+          if (written !== undefined && written !== skeletonFile) skeletonWarnings.push(`Replaced ${SKELETON_FILE} with the skeleton verify measured; verify writes this file, do not add it by hand.`);
+        } else {
+          delete files[SKELETON_FILE];
+          skeletonWarnings.push(`Removed ${SKELETON_FILE} from the release: verify measured no loading skeleton for this build, so the file would be stale. Verify writes this file, do not add it by hand.`);
+        }
+        release.files = files;
+        body.artifact_files = files;
+      }
+      const artifactDigest = appFilesDigest(body.artifact_files);
+      if (!retried && artifactDigest !== builtDigest) {
+        // The server binds the release that carries the skeleton, and checks the file itself.
+        verification = (await call('source-verify', body)).payload;
+        if (!sameVerification(verification, body, sourceDigest)) throw mismatch();
+      }
+      if (verification.artifact_digest !== artifactDigest) throw mismatch();
+      if (!publish && render.status === 'passed' && render.skeleton?.status !== 'failed') {
+        try {
+          writeSpaceStateFile(directory, verifyCacheFileName(key), {
+            schema: VERIFY_CACHE_SCHEMA,
+            api_base: ctx.runtime.apiBase.replace(/\/$/, ''),
+            profile: ctx.runtime.profileName,
+            key,
+            space_id: spaceId,
+            source_digest: sourceDigest,
+            built_artifact_digest: builtDigest,
+            fixture_digest: render.fixture_digest,
+            renderer_digest: render.renderer_digest,
+            authorization_mode: body.authorization_mode ?? 'authorize_missing',
+            reuse_grants_key: JSON.stringify(Object.entries(body.reuse_grants || {}).sort()),
+            capabilities_digest: capabilitiesDigest(verification),
+            skeleton_json: render.skeletonJson ?? null,
+            render,
+            diagnostic_path: diagnosticPath,
+          });
+        } catch {
+          // Cache write failure is purely advisory; verification itself already succeeded.
+        }
+      }
     }
-    if (verification.artifact_digest !== artifactDigest) throw mismatch();
     if (publish && !ctx.options.dryRun) {
       // The retained intent pins the local change set next to the server verification, with the
       // lock and list it was computed from: the lock and list this publication then rewrites can

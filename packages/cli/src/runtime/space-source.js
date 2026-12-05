@@ -23,33 +23,99 @@ function sourceCompiler(projectDir, files) {
   try { ts = require('typescript'); }
   catch { throw usageError('Install this workspace\'s TypeScript dependency before packaging Space source.'); }
   const codeFiles = Object.keys(files).filter(path => /\.[cm]?[jt]sx?$/.test(path)).map(path => join(projectDir, path));
-  let source, checker, syntax, close = () => {};
-  if (typeof ts.createProgram === 'function') {
+  if (typeof ts.createSourceFile === 'function' && typeof ts.resolveModuleName === 'function') {
+    // Fast single-file AST + TypeScript Bundler module resolution: parses only the Space files
+    // actually visited instead of loading all of lib.dom.d.ts and node_modules/@types into a
+    // full type-checked Program (~15 ms instead of ~1,000 ms per build/verify/deploy).
     let options = { moduleResolution: ts.ModuleResolutionKind.Bundler, allowJs: true };
     if (files['tsconfig.json']) {
       const config = ts.readConfigFile(join(projectDir, 'tsconfig.json'), ts.sys.readFile);
       if (config.error) throw usageError('Fix tsconfig.json before building this Space.');
       options = { ...options, ...ts.parseJsonConfigFileContent(config.config, ts.sys, projectDir).options, allowJs: true };
     }
-    const program = ts.createProgram(codeFiles, options), projectChecker = program.getTypeChecker();
-    source = file => program.getSourceFile(join(projectDir, file));
-    checker = () => projectChecker;
-    syntax = ts.SyntaxKind;
-  } else {
-    // TypeScript 7 ships the native compiler and moves JS APIs under unstable/.
-    // Keep one scoped API process, rather than falling back to regex parsing or
-    // assuming the old typescript package exports a parser.
-    const { API } = require('typescript/unstable/sync');
-    syntax = require('typescript/unstable/ast').SyntaxKind;
-    const api = new API({ cwd: projectDir });
-    try {
-      const snapshot = api.updateSnapshot({ openFiles: codeFiles });
-      const project = file => snapshot.getDefaultProjectForFile(join(projectDir, file));
-      source = file => project(file)?.program.getSourceFile(join(projectDir, file));
-      checker = file => project(file)?.checker;
-      close = () => { try { snapshot.dispose(); } finally { api.close(); } };
-    } catch (error) { api.close(); throw error; }
+    const syntax = ts.SyntaxKind;
+    const resolutionCache = typeof ts.createModuleResolutionCache === 'function'
+      ? ts.createModuleResolutionCache(projectDir, fileName => (ts.sys.useCaseSensitiveFileNames ? fileName : fileName.toLowerCase()), options)
+      : undefined;
+    const isStringLike = node => node && (node.kind === syntax.StringLiteral || node.kind === syntax.NoSubstitutionTemplateLiteral);
+    return {
+      close() {},
+      inspect(file) {
+        const encoded = files[file];
+        if (encoded === undefined) throw usageError(`The compiler could not inspect ${file}. Include it in this project's TypeScript configuration.`);
+        const fullPath = join(projectDir, file);
+        const text = Buffer.from(encoded, 'base64').toString('utf8');
+        const tree = ts.createSourceFile(fullPath, text, ts.ScriptTarget.Latest, true);
+        let dynamic = false;
+        const assets = [];
+        const specifiers = [];
+        const seenSpecifiers = new Set();
+        const addSpecifier = value => {
+          if (typeof value === 'string' && !seenSpecifiers.has(value)) {
+            seenSpecifiers.add(value);
+            specifiers.push(value);
+          }
+        };
+        const visit = node => {
+          if (node.kind === syntax.ImportDeclaration && isStringLike(node.moduleSpecifier)) {
+            addSpecifier(node.moduleSpecifier.text);
+          } else if (node.kind === syntax.ExportDeclaration && isStringLike(node.moduleSpecifier)) {
+            addSpecifier(node.moduleSpecifier.text);
+          } else if (node.kind === syntax.ImportEqualsDeclaration && node.moduleReference?.kind === syntax.ExternalModuleReference
+            && isStringLike(node.moduleReference.expression)) {
+            addSpecifier(node.moduleReference.expression.text);
+          } else if (node.kind === syntax.ImportType && node.argument?.kind === syntax.LiteralType && isStringLike(node.argument.literal)) {
+            addSpecifier(node.argument.literal.text);
+          }
+          if (node.kind === syntax.CallExpression && node.expression.kind === syntax.ImportKeyword) {
+            if (isStringLike(node.arguments[0])) addSpecifier(node.arguments[0].text);
+            else dynamic = true;
+          }
+          if (/\.[cm]?jsx?$/i.test(file)
+            && node.kind === syntax.CallExpression
+            && node.expression.kind === syntax.Identifier
+            && node.expression.text === 'require'
+            && node.arguments.length === 1
+            && isStringLike(node.arguments[0])) {
+            addSpecifier(node.arguments[0].text);
+          }
+          if (node.kind === syntax.NewExpression && node.expression.getText(tree) === 'URL' && node.arguments?.[1]?.getText(tree) === 'import.meta.url') {
+            if (isStringLike(node.arguments[0])) assets.push(node.arguments[0].text);
+            else dynamic = true;
+          }
+          if (node.kind === syntax.CallExpression && node.expression.getText(tree).startsWith('import.meta.glob')) dynamic = true;
+          node.forEachChild(visit);
+        };
+        visit(tree);
+        const references = (typeof ts.preProcessFile === 'function'
+          ? (ts.preProcessFile(text, true, true).referencedFiles || [])
+          : (tree.referencedFiles || [])).map(item => item.fileName);
+        return {
+          dynamic,
+          assets,
+          references,
+          imports: specifiers.map(specifier => {
+            const resolved = ts.resolveModuleName(specifier, fullPath, options, ts.sys, resolutionCache)?.resolvedModule?.resolvedFileName;
+            return { specifier, resolved };
+          }),
+        };
+      },
+    };
   }
+  let source, checker, syntax, close = () => {};
+  // TypeScript 7 ships the native compiler and moves JS APIs under unstable/.
+  // Keep one scoped API process, rather than falling back to regex parsing or
+  // assuming the old typescript package exports a parser.
+  const { API } = require('typescript/unstable/sync');
+  syntax = require('typescript/unstable/ast').SyntaxKind;
+  const api = new API({ cwd: projectDir });
+  try {
+    const snapshot = api.updateSnapshot({ openFiles: codeFiles });
+    const project = file => snapshot.getDefaultProjectForFile(join(projectDir, file));
+    source = file => project(file)?.program.getSourceFile(join(projectDir, file));
+    checker = file => project(file)?.checker;
+    close = () => { try { snapshot.dispose(); } finally { api.close(); } };
+  } catch (error) { api.close(); throw error; }
   return {
     close,
     inspect(file) {

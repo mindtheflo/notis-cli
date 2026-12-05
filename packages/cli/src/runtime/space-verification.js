@@ -27,8 +27,9 @@ export async function loadSpaceVerificationRenderer() {
   throw new Error('The shared view renderer is missing. Rebuild or reinstall this CLI package.');
 }
 
-// One browser per verification, two widths concurrently; no worker creates an
-// unbounded browser fanout. Up to two invocations may run simultaneously.
+// One browser per verification, up to 2 width x locale contexts concurrently; no worker creates
+// an unbounded browser fanout. Up to two invocations may run simultaneously.
+const VERIFY_POOL_CONCURRENCY = 2;
 let active = 0;
 const waiting = [];
 async function acquire(signal) {
@@ -79,16 +80,16 @@ export async function verifySpaceRelease(release, { capabilities, timeoutMs = 45
       } });
     await acquire(signal); held = true;
     const library = await loadRenderer(); rendererDigest = library.rendererDigest;
-    pool = library.createBrowserPool({ concurrency: 2, maxQueue: 2 });
+    pool = library.createBrowserPool({ concurrency: VERIFY_POOL_CONCURRENCY, maxQueue: VERIFY_POOL_CONCURRENCY });
     // The screenshots kept for the agent are taken once the view has finished loading its data, as `spaces screenshot`
     // waits; a view still loading after the bounded wait keeps a screenshot of what it showed, and says so.
     const readyTimeoutMs = readyWait(timeoutMs);
     const screenshots = [];
     const tag = ({ width, locale, context }) => ({ width, locale, ...(context ? { context } : {}) });
     const observations = [];
-    // Both widths of one context and locale render together: the pool holds two renders at a time.
-    for (let index = 0; index < brokers.length; index += VERIFY_WIDTHS.length) {
-      observations.push(...await Promise.allSettled(brokers.slice(index, index + VERIFY_WIDTHS.length).map(async (item) => {
+    // Run up to VERIFY_POOL_CONCURRENCY (2) renders per wave within the pool's bounded budget.
+    for (let index = 0; index < brokers.length; index += VERIFY_POOL_CONCURRENCY) {
+      observations.push(...await Promise.allSettled(brokers.slice(index, index + VERIFY_POOL_CONCURRENCY).map(async (item) => {
         const { width, locale, broker, stop } = item;
         const cancel = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal;
         const result = await library.renderView({ broker, pool, outputs: ['markdown', 'screenshot'], width, locale, timeoutMs, signal: cancel,
@@ -196,15 +197,16 @@ async function captureSpaceSkeleton({ library, pool, release, capabilities, time
     outputs: ['markdown'], authorizationMode, unavailableActions, params, audience, context }), pool, outputs: ['markdown'], width, timeoutMs, signal, ...options });
   // The pending landmarks end a region's measurement at the next one below it (a section head under a KPI row).
   const measuring = (regions, pending) => ({ measure: { regions, landmarks: pending?.landmarks || [] } });
-  // Both widths of one locale run together: the pool holds two renders at a time.
+  // Run width x locale combos concurrently up to pool concurrency (2) instead of one-by-one.
   const each = async (step) => {
-    for (const locale of locales) {
-      const settled = await Promise.allSettled(widths.map(width => step(combos.find(value => value.width === width && value.locale === locale))));
-      settled.forEach((value, index) => {
+    for (let index = 0; index < combos.length; index += VERIFY_POOL_CONCURRENCY) {
+      const batch = combos.slice(index, index + VERIFY_POOL_CONCURRENCY);
+      const settled = await Promise.allSettled(batch.map(combo => step(combo)));
+      settled.forEach((value, offset) => {
         if (value.status === 'fulfilled') return;
-        const combo = combos.find(item => item.width === widths[index] && item.locale === locale);
+        const combo = batch[offset];
         combo.error = value.reason; failed = true;
-        findings.push(captureFailure(combo.width, locale, value.reason));
+        findings.push(captureFailure(combo.width, combo.locale, value.reason));
       });
     }
   };
@@ -225,8 +227,10 @@ async function captureSpaceSkeleton({ library, pool, release, capabilities, time
     const extras = [...fixtureSkeletonParams(release).map(params => ({ params })),
       ...contexts.slice(1).map(value => ({ context: value.name }))];
     for (const { params, context } of extras) {
-      for (const locale of locales) {
-        const settled = await Promise.allSettled(widths.map(async (width) => {
+      const pairs = locales.flatMap(locale => widths.map(width => ({ width, locale })));
+      for (let index = 0; index < pairs.length; index += VERIFY_POOL_CONCURRENCY) {
+        const batch = pairs.slice(index, index + VERIFY_POOL_CONCURRENCY);
+        const settled = await Promise.allSettled(batch.map(async ({ width, locale }) => {
           const pending = (await render(width, { pending: true, locale }, params, context))?.pending;
           const known = new Set((measurements[width]?.[locale]?.regions || []).map(region => region.key));
           const valid = pending?.static ? [] : (pending?.regions || []).filter(region => region.valid && !known.has(region.key));
@@ -237,8 +241,8 @@ async function captureSpaceSkeleton({ library, pool, release, capabilities, time
           const entry = ((measurements[width] ||= {})[locale] ||= { regions: [] });
           entry.regions = [...entry.regions, ...added];
         }));
-        settled.forEach((value, index) => {
-          if (value.status === 'rejected') findings.push(captureFailure(widths[index], locale, value.reason, context && named ? { context } : {}));
+        settled.forEach((value, offset) => {
+          if (value.status === 'rejected') findings.push(captureFailure(batch[offset].width, batch[offset].locale, value.reason, context && named ? { context } : {}));
         });
       }
     }
