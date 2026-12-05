@@ -16,6 +16,7 @@ import { ccCommandSpecs } from './cc.js';
 import { computerCommandSpecs } from './computer.js';
 import { repositorySecretsCommandSpecs } from './repository-secrets.js';
 import { vaultCommandSpecs } from './vault.js';
+import { mcpCallCommandSpecs } from './mcp-call.js';
 
 export const GROUP_SUMMARIES = {
   cc: 'Run commands and background jobs on your Cloud Computer.',
@@ -54,5 +55,6 @@ export const COMMAND_SPECS = [
   ...toolsCommandSpecs,
   ...diagnosticCommandSpecs,
   ...smokeCommandSpecs,
+  ...mcpCallCommandSpecs,
   ...metaCommandSpecs,
 ];
