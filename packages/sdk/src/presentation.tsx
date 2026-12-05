@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useCallback, useId, useLayoutEffect, useRef, type CSSProperties, type ErrorInfo, type ReactNode } from 'react';
+import React, { useCallback, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ErrorInfo, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { NotisProvider } from './provider';
 import { citeSpaceSelection, copySpaceSelection } from './components/NotisSelectionBoundary';
 import { CiteSelectionBar } from './components/SelectionActionBar';
 import { SpaceTextComments, canCommentOnPage, commentOnSelection } from './components/SpaceTextComments';
+import { CommentPageRootProvider } from './ui/comments/pageRoot';
 import { SELECTION_BAR_COMMENTS_ATTR } from './ui/comments/passageModel';
 import type { NotisRuntime } from './runtime';
 import { ShortcutScope } from './ui/engine/KeyboardEngine';
@@ -79,15 +80,22 @@ export function SdkPresentation({ mount, runtime, component: Component, shell: S
   }, [active, mount]);
   // Every Space quotes copied text by default; a Site's runtime has no chat to quote into.
   const onCopy = useCallback((event: React.ClipboardEvent<HTMLDivElement>) => copySpaceSelection(event, runtime), [runtime]);
-  const appRoot = useRef<HTMLDivElement>(null);
+  const appRoot = useRef<HTMLDivElement | null>(null);
+  const [appRootEl, setAppRootEl] = useState<HTMLDivElement | null>(null);
+  const bindAppRoot = useCallback((node: HTMLDivElement | null) => {
+    appRoot.current = node;
+    setAppRootEl(node);
+  }, []);
   return <PresentationErrorBoundary resetKey={resetKey} fallback={fallback} onError={onError}>
     {mount && runtime && Component ? createPortal(<CommittedPresentation mount={mount} onCommit={onCommit}>
       {boundsCss ? <style data-notis-runtime-bounds>{boundsCss}</style> : null}
       <ShortcutScope owner={shortcutOwner} kind="space" available={shortcutsAvailable()}>
       <NotisProvider runtime={runtime} onProtocolError={onProtocolError} shortcutsAvailable={shortcutsAvailable}>
-        <div ref={appRoot} data-notis-app-root data-notis-theme={theme.mode} style={theme.style} onCopy={onCopy}
+        <div ref={bindAppRoot} data-notis-app-root data-notis-theme={theme.mode} style={theme.style} onCopy={onCopy}
           {...(runtime.spaceComments?.startComment ? { [SELECTION_BAR_COMMENTS_ATTR]: '' } : {})}>
-          {Shell ? <Shell><Component /></Shell> : <Component />}
+          <CommentPageRootProvider element={appRootEl}>
+            {Shell ? <Shell><Component /></Shell> : <Component />}
+          </CommentPageRootProvider>
           <SpaceSelectionCite root={appRoot} runtime={runtime} />
           <SpaceTextComments root={appRoot} runtime={runtime} />
         </div>

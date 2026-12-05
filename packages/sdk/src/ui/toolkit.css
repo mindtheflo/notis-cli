@@ -1659,8 +1659,10 @@ button.nui-comment-agent:hover { background: hsl(var(--muted)); color: hsl(var(-
 @media (max-width: 480px) { .nui-comment-file-name { max-width: 120px; }
 }
 
+[data-notis-app-root] { position: relative; }
+
 /* A pin: a numbered drop whose point sits on the commented spot. Put CommentPins in a positioned element. */
-.nui-comment-pin { position: absolute; z-index: 2; display: flex; align-items: center; justify-content: center; width: 26px;
+.nui-comment-pin { position: absolute; z-index: 3; display: flex; align-items: center; justify-content: center; width: 26px;
   height: 26px; padding: 0; border: 0; border-radius: 13px 13px 13px 3px; transform: translate(-4px, -100%);
   background: hsl(var(--foreground)); color: hsl(var(--background)); font: 700 12px/1 inherit; cursor: pointer;
   box-shadow: 0 0 0 2px hsl(var(--background)), 0 2px 8px rgb(0 0 0 / .35); }
@@ -1674,8 +1676,26 @@ button.nui-comment-agent:hover { background: hsl(var(--muted)); color: hsl(var(-
 .nui-comment-zone[data-selected] { background: hsl(var(--nui-blue, 217 91% 60%) / .2); }
 .nui-comment-zone[data-resolved] { opacity: .35; }
 /* Add comment mode covers the anchor: a click drops a pin, a press and drag marks a zone. */
-.nui-comment-capture { position: absolute; inset: 0; z-index: 1; cursor: crosshair; touch-action: none; user-select: none;
+.nui-comment-capture { position: absolute; inset: 0; z-index: 2; cursor: crosshair; touch-action: none; user-select: none;
   -webkit-user-select: none; }
+/* Dedicated cursors for point and box modes, visible on light, dark and photo surfaces (SPC-118). */
+.nui-comment-capture[data-mode="point"],
+[data-notis-app-root][data-comment-mode="point"],
+[data-notis-app-root][data-comment-mode="point"] *:not(.nui-comment-toolbar):not(.nui-comment-toolbar *):not(.nui-comment-pane):not(.nui-comment-pane *):not(.nui-comment-pin):not(.nui-toast):not(.nui-toast *) {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M4 19V11a8 8 0 1 1 8 8H4z' fill='%23111827' stroke='%23ffffff' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M12 8v6M9 11h6' stroke='%23ffffff' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") 4 19, crosshair !important;
+}
+.nui-comment-capture[data-mode="box"],
+[data-notis-app-root][data-comment-mode="box"],
+[data-notis-app-root][data-comment-mode="box"] *:not(.nui-comment-toolbar):not(.nui-comment-toolbar *):not(.nui-comment-pane):not(.nui-comment-pane *):not(.nui-comment-pin):not(.nui-toast):not(.nui-toast *) {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M12 3v18M3 12h18' stroke='%23ffffff' stroke-width='4' stroke-linecap='round'/%3E%3Cpath d='M12 3v18M3 12h18' stroke='%23111827' stroke-width='1.8' stroke-linecap='round'/%3E%3Crect x='14.5' y='14.5' width='7' height='7' rx='1.2' fill='%232563eb' fill-opacity='0.28' stroke='%23ffffff' stroke-width='2'/%3E%3Crect x='14.5' y='14.5' width='7' height='7' rx='1.2' fill='none' stroke='%232563eb' stroke-width='1.4'/%3E%3C/svg%3E") 12 12, crosshair !important;
+}
+[data-notis-app-root][data-comment-mode="point"],
+[data-notis-app-root][data-comment-mode="box"] {
+  user-select: none; -webkit-user-select: none;
+}
+[data-notis-app-root][data-comment-mode="box"] { touch-action: none; }
+[data-notis-app-root][data-comment-mode="text"] { cursor: text; }
+[data-notis-app-root][data-comment-mode="items"] [data-comment-anchor] { cursor: pointer; }
 
 /* Comments on passages: CommentableText, CommentableRichText and PassageCommentPane. Tints only, no rings. */
 .nui-passage-text { display: flex; flex-direction: column; gap: 8px; width: 100%; min-width: 0; }
@@ -1802,7 +1822,7 @@ button.nui-comment-to:hover { background: hsl(var(--foreground) / .1); }
   text-overflow: ellipsis; white-space: nowrap; }
 .nui-comment-toolbar-hint .nui-comment-hint-cancel { margin-inline-start: 4px; }
 /* Over the page card by default: an inset from its top left corner, never wider than the card (K36). */
-.nui-comment-toolbar[data-place="overlay"] { position: absolute; top: 8px; left: 8px; z-index: 3; max-width: calc(100% - 16px); }
+.nui-comment-toolbar[data-place="overlay"] { position: absolute; top: 8px; left: 8px; z-index: 4; max-width: calc(100% - 16px); }
 .nui-comment-toolbar-slot { display: none; }
 /* "Esc cancels" means nothing without a keyboard: gone on touch screens and on narrow screens (a phone, a phone-width panel). */
 @media (hover: none), (max-width: 767px) { .nui-comment-hint-cancel { display: none; }

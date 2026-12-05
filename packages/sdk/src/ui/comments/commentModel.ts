@@ -336,12 +336,14 @@ export function commentAnchorsOf(comment: CommentRecord, anchors: readonly Comme
 
 /**
  * True when a comment on `anchorIds` shows under the anchor `key`: an items comment shows under each of its items
- * (SPC-463). A null key is the comments on no anchor.
+ * (SPC-463). A null key is the comments on no anchor; an explicit key also matches directly when `anchors` is empty
+ * or does not list that surface (such as `<CommentPins anchorKey="hero" />` in a passage-comment Space).
  */
 export function isCommentOnAnchor(anchorIds: readonly string[], key: string | null | undefined,
   anchors: readonly CommentAnchor[]): boolean {
+  if (key == null) return anchorIds.length === 0;
   const on = anchors.filter(anchor => anchorIds.includes(anchor.id) || anchorIds.includes(anchor.recordKey));
-  return key == null ? !on.length : on.some(anchor => anchor.recordKey === key);
+  return on.some(anchor => anchor.recordKey === key) || anchorIds.includes(key);
 }
 
 /**

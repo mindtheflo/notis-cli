@@ -18,7 +18,7 @@ import { passageOffset, type PassageAnchor, type PassageField } from './passageM
 /** Where a thread was opened: its highlight in the text, its card or its quote in the pane, or a link to one comment. */
 export type PassageOpenedFrom = 'passage' | 'pane' | 'quote' | 'link';
 
-export interface UsePassageCommentsOptions extends Omit<UseCommentsOptions, 'anchors' | 'anchorKey' | 'onSelectThread'> {
+export interface UsePassageCommentsOptions extends Omit<UseCommentsOptions, 'onSelectThread'> {
   /** The text properties comments can sit on, in reading order. */
   fields: readonly PassageField[];
   /**
@@ -109,8 +109,8 @@ export function usePassageComments(options: UsePassageCommentsOptions): PassageC
   const passagesRef = useRef<Map<string, PassageAnchor>>(new Map());
   const controller = useComments({
     ...options,
-    anchors: undefined,
-    anchorKey: null,
+    anchors: options.anchors,
+    anchorKey: options.anchorKey ?? null,
     // This controller opens a linked comment itself, with its passage flash; its thread is still read for it.
     focusKey: null,
     linkKey: focusKey,
@@ -183,8 +183,9 @@ export function usePassageComments(options: UsePassageCommentsOptions): PassageC
   }, [placement]);
   const threads = useCallback((wanted?: string | null) => {
     const target = wanted === undefined ? group : wanted;
-    return ordered(controller.threads.filter(thread => inGroup(thread, target)));
-  }, [controller.threads, group, inGroup, ordered]);
+    const base = controller.filter === 'anchor' ? controller.threadsOn(controller.anchorKey) : controller.threads;
+    return ordered(base.filter(thread => inGroup(thread, target)));
+  }, [controller.filter, controller.anchorKey, controller.threadsOn, controller.threads, group, inGroup, ordered]);
   const threadsOn = useCallback((key: string) => ordered(controller.threads.filter(thread =>
     passages.get(thread.root.recordKey)?.field === key)), [controller.threads, passages, ordered]);
   const openCount = useCallback((wanted?: string | null) =>

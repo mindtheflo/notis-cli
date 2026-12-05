@@ -71,6 +71,7 @@ import {
   type CommentListOptions,
 } from './paneParts';
 import { elsewhere, outsideClaim, pickMentionText, withPickMention } from './useCommentRouting';
+import { isCommentUiTarget, isOnElementScrollbar, isSurfaceOverlayChild, measureCommentSurface, useCommentPageRoot, useHasExplicitPagePins } from './pageRoot';
 import type { CommentController, CommentFile } from './useComments';
 
 // ---------------------------------------------------------------------------
@@ -1412,8 +1413,12 @@ export function CommentPins(props: CommentPinsProps) {
   return useHostComments() ? <ShownCommentPins {...props} /> : null;
 }
 
-function ShownCommentPins({ controller, anchorKey, onOpen }: CommentPinsProps) {
+function ShownCommentPins({ controller, anchorKey, onOpen, capture = true, surfaceSize = null }: CommentPinsProps & {
+  capture?: boolean;
+  surfaceSize?: { width: number; height: number } | null;
+}) {
   const key = anchorKey === undefined ? controller.anchorKey : anchorKey;
+  const pageRoot = useCommentPageRoot();
   // Archived threads keep no pin on the page unless the pane lists them (the Done or All filter).
   const archivedShown = controller.statusFilter !== 'open';
   const pins = controller.threadsOn(key).filter(thread => thread.root.x != null && thread.root.y != null
@@ -1423,6 +1428,7 @@ function ShownCommentPins({ controller, anchorKey, onOpen }: CommentPinsProps) {
   const here = (key ?? null);
   const pressed = useRef<string | null>(null);
   const selectedPin = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => (capture && here === null && pageRoot ? pageRoot.registerPagePins() : undefined), [capture, here, pageRoot]);
   const open = (event: ReactMouseEvent, thread: CommentThread) => {
     event.stopPropagation();
     pressed.current = thread.root.recordKey;
@@ -1441,13 +1447,24 @@ function ShownCommentPins({ controller, anchorKey, onOpen }: CommentPinsProps) {
     const still = view.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     pin.scrollIntoView?.({ block: 'center', behavior: still ? 'auto' : 'smooth' });
   }, [controller.threadKey]);
-  const box = (zone: { x: number; y: number; w: number; h: number }) =>
-    ({ left: `${zone.x * 100}%`, top: `${zone.y * 100}%`, width: `${zone.w * 100}%`, height: `${zone.h * 100}%` });
+  const point = (x: number, y: number): CSSProperties => (surfaceSize
+    ? { left: `${(x * surfaceSize.width).toFixed(2)}px`, top: `${(y * surfaceSize.height).toFixed(2)}px` }
+    : { left: `${x * 100}%`, top: `${y * 100}%` });
+  const box = (zone: { x: number; y: number; w: number; h: number }): CSSProperties => (surfaceSize
+    ? {
+        left: `${(zone.x * surfaceSize.width).toFixed(2)}px`,
+        top: `${(zone.y * surfaceSize.height).toFixed(2)}px`,
+        width: `${(zone.w * surfaceSize.width).toFixed(2)}px`,
+        height: `${(zone.h * surfaceSize.height).toFixed(2)}px`,
+      }
+    : { left: `${zone.x * 100}%`, top: `${zone.y * 100}%`, width: `${zone.w * 100}%`, height: `${zone.h * 100}%` });
   return (
     <>
-      {controller.commenting ? (
-        <div className="nui-comment-capture" aria-hidden="true" {...controller.zoneHandlers(here)}
-          onClick={event => event.stopPropagation()} />
+      {capture && controller.commenting ? (
+        <div className="nui-comment-capture" data-mode={controller.commentMode ?? undefined} aria-hidden="true"
+          {...controller.zoneHandlers(here)}
+          onMouseDown={event => { event.preventDefault(); event.stopPropagation(); }}
+          onClick={event => { event.preventDefault(); event.stopPropagation(); }} />
       ) : null}
       {pins.filter(thread => isCommentZone(thread.root)).map(thread => (
         <span
@@ -1469,7 +1486,7 @@ function ShownCommentPins({ controller, anchorKey, onOpen }: CommentPinsProps) {
           ref={thread.root.recordKey === controller.threadKey ? selectedPin : undefined}
           data-selected={thread.root.recordKey === controller.threadKey ? '' : undefined}
           data-resolved={thread.root.status === 'Resolved' ? '' : undefined}
-          style={{ left: `${thread.root.x! * 100}%`, top: `${thread.root.y! * 100}%` }}
+          style={point(thread.root.x!, thread.root.y!)}
           aria-label={controller.say(isCommentZone(thread.root) ? 'zone' : 'pin', { who: agentDisplayName(thread.root.author), body: thread.root.body })}
           onClick={event => open(event, thread)}
         >
@@ -1486,11 +1503,198 @@ function ShownCommentPins({ controller, anchorKey, onOpen }: CommentPinsProps) {
               style={box({ x: draft.x, y: draft.y, w: draft.w!, h: draft.h! })} />
           ) : null}
           <span className="nui-comment-pin" data-draft="" data-selected="" aria-hidden="true"
-            style={{ left: `${draft.x * 100}%`, top: `${draft.y * 100}%` }}>+</span>
+            style={point(draft.x, draft.y)}>+</span>
         </>
       ) : null}
     </>
   );
+}
+
+/**
+ * Tracks a Space root's full content dimensions when `[data-notis-app-root]` acts as a scroll container
+ * (`height: 100%; overflow-y: auto`), so page-level pins and zones sit at their exact scrollable coordinates
+ * instead of collapsing into the first viewport slice (`clientHeight`).
+ */
+function useCommentSurfaceSize(root: HTMLDivElement | null, active: boolean): { width: number; height: number } | null {
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  useIsoLayoutEffect(() => {
+    if (!root || !active) { setSize(null); return undefined; }
+    const view = root.ownerDocument.defaultView;
+    const measure = () => {
+      const next = measureCommentSurface(root);
+      const value = next.scrollable && next.width > 0 && next.height > 0
+        ? { width: Math.round(next.width), height: Math.round(next.height) }
+        : null;
+      setSize(current => {
+        if (!current && !value) return current;
+        if (current && value && current.width === value.width && current.height === value.height) return current;
+        return value;
+      });
+    };
+    let rafId: number | null = null;
+    const scheduleMeasure = () => {
+      if (rafId !== null) return;
+      if (view && typeof view.requestAnimationFrame === 'function') {
+        rafId = view.requestAnimationFrame(() => { rafId = null; measure(); });
+      } else {
+        measure();
+      }
+    };
+    const observed = new Set<Element>();
+    const resizeObserver = view && typeof view.ResizeObserver !== 'undefined'
+      ? new view.ResizeObserver(scheduleMeasure) : null;
+    const syncObserved = () => {
+      if (!resizeObserver) return;
+      const wanted = new Set<Element>([root]);
+      for (const child of Array.from(root.children)) {
+        if (!isSurfaceOverlayChild(child)) wanted.add(child);
+      }
+      for (const item of [...observed]) {
+        if (!wanted.has(item)) { resizeObserver.unobserve(item); observed.delete(item); }
+      }
+      for (const item of wanted) {
+        if (!observed.has(item)) { resizeObserver.observe(item); observed.add(item); }
+      }
+    };
+    syncObserved();
+    measure();
+    const mutationObserver = view && typeof view.MutationObserver !== 'undefined'
+      ? new view.MutationObserver(() => { syncObserved(); scheduleMeasure(); }) : null;
+    mutationObserver?.observe(root, { childList: true, subtree: true });
+    root.addEventListener('scroll', scheduleMeasure, { passive: true });
+    view?.addEventListener('resize', scheduleMeasure);
+    return () => {
+      if (rafId !== null && view && typeof view.cancelAnimationFrame === 'function') {
+        view.cancelAnimationFrame(rafId);
+      }
+      resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
+      root.removeEventListener('scroll', scheduleMeasure);
+      view?.removeEventListener('resize', scheduleMeasure);
+    };
+  }, [root, active]);
+  return size;
+}
+
+/**
+ * Connects a mounted comment pane to `[data-notis-app-root]` so `point` and `box` modes work anywhere on the page
+ * (including over galleries and buttons without opening them), show a dedicated cursor, and portal page-level pins
+ * (`anchorKey={null}`) when no explicit `<CommentPins anchorKey={null} />` is mounted.
+ */
+export function CommentPageOverlay({ controller }: { controller: CommentController }) {
+  const shown = useHostComments();
+  const pageRoot = useCommentPageRoot();
+  const hasExplicitPagePins = useHasExplicitPagePins(pageRoot);
+  const root = shown ? pageRoot?.element ?? null : null;
+  const surfaceSize = useCommentSurfaceSize(root, Boolean(root && !hasExplicitPagePins));
+
+  const handlersRef = useRef(controller.zoneHandlers);
+  handlersRef.current = controller.zoneHandlers;
+  const commenting = shown && controller.commenting;
+  const mode = shown ? controller.commentMode : null;
+  const rootMode = hasExplicitPagePins && (mode === 'point' || mode === 'box') ? null : mode;
+
+  useEffect(() => {
+    if (!root || !rootMode) return undefined;
+    root.setAttribute('data-comment-mode', rootMode);
+    return () => {
+      if (root.getAttribute('data-comment-mode') === rootMode) {
+        root.removeAttribute('data-comment-mode');
+      }
+    };
+  }, [root, rootMode]);
+
+  useEffect(() => {
+    if (!root || !commenting || hasExplicitPagePins) return undefined;
+    const view = root.ownerDocument.defaultView;
+    let activeHandlers: ReturnType<CommentController['zoneHandlers']> | null = null;
+    let pointerId: number | null = null;
+
+    const wrap = (event: PointerEvent) => ({
+      button: event.button,
+      clientX: event.clientX,
+      clientY: event.clientY,
+      pointerId: event.pointerId,
+      target: (typeof event.composedPath === 'function' ? event.composedPath()[0] : null) ?? event.target,
+      currentTarget: root,
+      preventDefault: () => event.preventDefault(),
+      stopPropagation: () => event.stopPropagation(),
+    } as unknown as React.PointerEvent<HTMLElement>);
+
+    const detachDrag = () => {
+      activeHandlers = null;
+      pointerId = null;
+      view?.removeEventListener('pointermove', onWindowMove, true);
+      view?.removeEventListener('pointerup', onWindowUp, true);
+      view?.removeEventListener('pointercancel', onWindowCancel, true);
+    };
+
+    const onWindowMove = (event: PointerEvent) => {
+      if (!activeHandlers || (pointerId !== null && event.pointerId !== pointerId)) return;
+      activeHandlers.onPointerMove(wrap(event));
+    };
+
+    const onWindowUp = (event: PointerEvent) => {
+      if (!activeHandlers || (pointerId !== null && event.pointerId !== pointerId)) return;
+      const current = activeHandlers;
+      detachDrag();
+      current.onPointerUp(wrap(event));
+    };
+
+    const onWindowCancel = (event: PointerEvent) => {
+      if (!activeHandlers || (pointerId !== null && event.pointerId !== pointerId)) return;
+      const current = activeHandlers;
+      detachDrag();
+      current.onPointerCancel(wrap(event));
+    };
+
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      const hit = (typeof event.composedPath === 'function' ? event.composedPath()[0] : null) ?? event.target;
+      if (isCommentUiTarget(hit)) return;
+      if (hit === root && isOnElementScrollbar(root, event.clientX, event.clientY)) return;
+      const handlers = handlersRef.current(null);
+      activeHandlers = handlers;
+      pointerId = event.pointerId;
+      handlers.onPointerDown(wrap(event));
+      view?.addEventListener('pointermove', onWindowMove, true);
+      view?.addEventListener('pointerup', onWindowUp, true);
+      view?.addEventListener('pointercancel', onWindowCancel, true);
+    };
+
+    const onMouseDown = (event: MouseEvent) => {
+      if (event.button !== 0) return;
+      const hit = (typeof event.composedPath === 'function' ? event.composedPath()[0] : null) ?? event.target;
+      if (isCommentUiTarget(hit)) return;
+      if (hit === root && isOnElementScrollbar(root, event.clientX, event.clientY)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+
+    const onClick = (event: MouseEvent) => {
+      if (event.detail === 0) return;
+      const hit = (typeof event.composedPath === 'function' ? event.composedPath()[0] : null) ?? event.target;
+      if (isCommentUiTarget(hit)) return;
+      if (hit === root && isOnElementScrollbar(root, event.clientX, event.clientY)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+
+    root.addEventListener('pointerdown', onPointerDown, true);
+    root.addEventListener('mousedown', onMouseDown, true);
+    root.addEventListener('click', onClick, true);
+    return () => {
+      const active = activeHandlers;
+      detachDrag();
+      active?.onPointerCancel({} as React.PointerEvent<HTMLElement>);
+      root.removeEventListener('pointerdown', onPointerDown, true);
+      root.removeEventListener('mousedown', onMouseDown, true);
+      root.removeEventListener('click', onClick, true);
+    };
+  }, [root, commenting, hasExplicitPagePins]);
+
+  if (!root || hasExplicitPagePins) return null;
+  return createPortal(<ShownCommentPins controller={controller} anchorKey={null} capture={false} surfaceSize={surfaceSize} />, root);
 }
 
 // ---------------------------------------------------------------------------
@@ -1775,7 +1979,12 @@ export const CommentPane = markHostPane(function CommentPane(props: CommentPaneP
   const key = useHandedPaneKey(controller, 'pins');
   const body = <CommentPaneBody {...props} />;
   const hosted = usePaneOutlet(target, key, body, !controller.loading);
-  return target && !hosted ? createPortal(body, target) : null;
+  return (
+    <>
+      <CommentPageOverlay controller={controller} />
+      {target && !hosted ? createPortal(body, target) : null}
+    </>
+  );
 });
 
 function CommentPaneBody({ controller, title, showCopy = true, className, order, groupBy, groupHeadings }: CommentPaneProps) {

@@ -104,7 +104,7 @@ export function CommentPaneBar({ controller, rootRef, showCopy = true, waitingCo
   const changeCount = controller.changeCount ?? changes.length;
   const statusFilter: CommentStatusView = controller.statusFilter === 'resolved' ? 'done' : controller.statusFilter;
   const statusLabel = (value: CommentStatusView) => controller.say(value === 'open' ? 'open' : value === 'done' ? 'resolvedFilter' : 'all');
-  const scoped = anchors.length > 0;
+  const scoped = anchors.length > 0 && controller.anchorKey != null;
   const widened = scoped && filter !== 'anchor';
   // Waiting for you shows on its own toggle only, in a review run too (Flo, 2026-11-25: "I don't like the filter
   // displayed like this"): the run's count is on its bar. A chip says only a choice of "...".

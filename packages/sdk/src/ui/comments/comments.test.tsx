@@ -2,7 +2,7 @@ import { dom } from '../testDom';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { act, type ReactNode } from 'react';
+import { act, useState, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
 import { KeyboardEngine, KeyboardEngineCore, ShortcutScope } from '../engine';
@@ -31,6 +31,8 @@ import {
   subscribeReviewRunEvents, type ReviewRunEvent,
 } from './reviewRun';
 import { clearCommentRoutingCache } from './useCommentRouting';
+import { CommentPageRootProvider } from './pageRoot';
+import { isCommentOnAnchor } from './commentModel';
 import { commentRow, memoryCommentStore, type MemoryCommentOp, type MemoryCommentStore } from '../../../design-system/runtime/memoryComments';
 
 const doc = dom.window.document;
@@ -4974,4 +4976,302 @@ test('Later on a card and H: the host puts the thread off, and on a thread put o
     await mount(<Harness {...base} />, fakeRuntime(ROWS, []));
     assert.equal(doc.querySelector('[data-part="later"]'), null);
   });
+});
+
+test('Point and box modes: page overlay captures anywhere, shows dedicated cursors, and blocks gallery/button clicks', async () => {
+  const css = readFileSync(new URL('../toolkit.css', import.meta.url), 'utf8');
+  assert.match(css, /\[data-notis-app-root\]\[data-comment-mode="point"\]/, 'point mode sets a dedicated cursor on the Space root');
+  assert.match(css, /\[data-notis-app-root\]\[data-comment-mode="box"\]/, 'box mode sets a dedicated cursor on the Space root');
+  assert.match(css, /\.nui-comment-capture\[data-mode="point"\]/, 'point capture layer sets a dedicated cursor');
+  assert.match(css, /\.nui-comment-capture\[data-mode="box"\]/, 'box capture layer sets a dedicated cursor');
+
+  const calls: Call[] = [];
+  let galleryOpens = 0;
+  let rootEl: HTMLDivElement | null = null;
+  function PageWithGallery() {
+    const [el, setEl] = (ui as unknown as { __react?: never }) && [null, null];
+    void el; void setEl;
+    return null;
+  }
+  void PageWithGallery;
+  // Mount a Space page root with a gallery button inside and NO explicit <CommentPins> — CommentPageOverlay handles point & box.
+  const PageSurface = () => {
+    const ctrl = useComments({ modes: ['text', 'point', 'box', 'page'] });
+    controller = ctrl;
+    return (
+      <div
+        data-notis-app-root=""
+        ref={node => {
+          rootEl = node;
+          if (node) {
+            node.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 200, right: 400, bottom: 200, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+            node.setPointerCapture = () => {};
+          }
+        }}
+      >
+        <CommentPageRootProvider element={rootEl}>
+          <CommentPane controller={ctrl} />
+          <button type="button" data-gallery-thumb="" onClick={() => { galleryOpens += 1; }}>Open gallery</button>
+        </CommentPageRootProvider>
+      </div>
+    );
+  };
+  await mount(<PageSurface />, fakeRuntime([], calls));
+  // Trigger a second render after ref binds so CommentPageRootProvider carries the mounted element.
+  await act(async () => { controller!.startMode('point'); });
+  await settle();
+  assert.equal(rootEl!.getAttribute('data-comment-mode'), 'point', 'point mode marks the Space root for its special cursor');
+
+  // Click directly on the gallery button: places a page-level point and swallows the synthetic click so the gallery stays closed.
+  const thumb = doc.querySelector('[data-gallery-thumb]') as HTMLButtonElement;
+  await pointer(thumb, 'pointerdown', 100, 50);
+  await act(async () => { thumb.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: 100, clientY: 50, button: 0 })); });
+  await pointer(thumb, 'pointerup', 100, 50);
+  await act(async () => { thumb.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, clientX: 100, clientY: 50, detail: 1 })); });
+  await settle();
+  assert.equal(galleryOpens, 0, 'clicking a gallery thumbnail in point mode never opens the gallery');
+  assert.deepEqual(controller!.draftPin, { anchorKey: null, x: 0.25, y: 0.25, w: null, h: null });
+  assert.equal(rootEl!.getAttribute('data-comment-mode'), null, 'placing the pin leaves point mode');
+  assert.ok(rootEl!.querySelector('.nui-comment-pin[data-draft]'), 'draft pin renders on the page root');
+
+  // Explicit point mode never accidentally creates a box when box mode is also offered.
+  await act(async () => { controller!.cancelPin(); controller!.startMode('point'); });
+  await settle();
+  await pointer(thumb, 'pointerdown', 80, 40);
+  await pointer(thumb, 'pointermove', 160, 100);
+  await pointer(thumb, 'pointerup', 160, 100);
+  await act(async () => { thumb.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, clientX: 160, clientY: 100, detail: 1 })); });
+  await settle();
+  assert.equal(galleryOpens, 0);
+  assert.deepEqual(controller!.draftPin, { anchorKey: null, x: 0.2, y: 0.2, w: null, h: null }, 'explicit point mode always drops a point');
+
+  // Explicit box mode: bare click stays in box mode (and blocks gallery), drag creates a box.
+  await act(async () => { controller!.cancelPin(); controller!.startMode('box'); });
+  await settle();
+  assert.equal(rootEl!.getAttribute('data-comment-mode'), 'box');
+  await pointer(thumb, 'pointerdown', 100, 50);
+  await pointer(thumb, 'pointerup', 100, 50);
+  await act(async () => { thumb.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, clientX: 100, clientY: 50, detail: 1 })); });
+  await settle();
+  assert.equal(galleryOpens, 0, 'bare click in box mode never opens the gallery');
+  assert.equal(controller!.commentMode, 'box', 'bare click keeps box mode active');
+  assert.equal(controller!.draftPin, null);
+
+  await pointer(thumb, 'pointerdown', 40, 20);
+  await pointer(thumb, 'pointermove', 200, 120);
+  await pointer(thumb, 'pointerup', 200, 120);
+  await act(async () => { thumb.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, clientX: 200, clientY: 120, detail: 1 })); });
+  await settle();
+  assert.equal(galleryOpens, 0, 'dragging a box over a gallery never opens it');
+  assert.deepEqual(controller!.draftPin, { anchorKey: null, x: 0.1, y: 0.1, w: 0.4, h: 0.5 });
+
+  // Outside comment mode, clicking the gallery button works normally again.
+  await act(async () => { controller!.cancelPin(); });
+  await settle();
+  await click(thumb);
+  assert.equal(galleryOpens, 1, 'outside comment mode the gallery opens normally');
+});
+
+test('isCommentOnAnchor matches explicit anchor keys even when anchors list is empty, and null key matches only unanchored comments', () => {
+  assert.equal(isCommentOnAnchor(['screen-1'], 'screen-1', []), true);
+  assert.equal(isCommentOnAnchor(['screen-2'], 'screen-1', []), false);
+  assert.equal(isCommentOnAnchor([], null, []), true);
+  assert.equal(isCommentOnAnchor(['screen-1'], null, []), false);
+});
+
+test('CommentPageOverlay steps back when explicit <CommentPins anchorKey={null} /> is mounted and preserves z-index order', async () => {
+  const css = readFileSync(new URL('../toolkit.css', import.meta.url), 'utf8');
+  const zOf = (pattern: RegExp, label: string) => {
+    const match = css.match(pattern);
+    assert.ok(match, `missing z-index for ${label}`);
+    return Number(match[1]);
+  };
+  const zoneZ = zOf(/\.nui-comment-zone\s*\{[^}]*z-index:\s*(\d+)/, 'zone');
+  const captureZ = zOf(/\.nui-comment-capture\s*\{[^}]*z-index:\s*(\d+)/, 'capture');
+  const pinZ = zOf(/\.nui-comment-pin\s*\{[^}]*z-index:\s*(\d+)/, 'pin');
+  const toolbarZ = zOf(/\.nui-comment-toolbar\[data-place="overlay"\]\s*\{[^}]*z-index:\s*(\d+)/, 'overlay toolbar');
+  const scrimZ = zOf(/\.nui-lr-scrim\s*\{[^}]*z-index:\s*(\d+)/, 'scrim');
+  assert.ok(zoneZ < captureZ && captureZ < pinZ && pinZ < toolbarZ && toolbarZ < scrimZ,
+    `expected zone(${zoneZ}) < capture(${captureZ}) < pin(${pinZ}) < toolbar(${toolbarZ}) < scrim(${scrimZ})`);
+
+  let rootEl: HTMLDivElement | null = null;
+  let outsideClicks = 0;
+  const ExplicitCanvasPage = () => {
+    const [el, setEl] = useState<HTMLDivElement | null>(null);
+    const ctrl = useComments({ modes: ['point', 'box', 'page'] });
+    controller = ctrl;
+    return (
+      <div
+        data-notis-app-root=""
+        ref={node => {
+          rootEl = node;
+          if (node !== el) setEl(node);
+        }}
+      >
+        <CommentPageRootProvider element={el}>
+          <CommentPane controller={ctrl} />
+          <button type="button" data-outside="" onClick={() => { outsideClicks += 1; }}>Outside nav</button>
+          <div style={{ position: 'relative' }}>
+            <CommentPins controller={ctrl} anchorKey={null} />
+          </div>
+        </CommentPageRootProvider>
+      </div>
+    );
+  };
+  await mount(<ExplicitCanvasPage />, fakeRuntime([], []));
+  await act(async () => { controller!.startMode('point'); });
+  await settle();
+  assert.equal(rootEl!.getAttribute('data-comment-mode'), null, 'explicit page pins own point cursor instead of the full root');
+  const outside = doc.querySelector('[data-outside]') as HTMLButtonElement;
+  await pointer(outside, 'pointerdown', 10, 10);
+  await pointer(outside, 'pointerup', 10, 10);
+  await click(outside);
+  assert.equal(outsideClicks, 1, 'buttons outside an explicit page-pin canvas stay clickable');
+  assert.equal(controller!.draftPin, null, 'clicking outside an explicit page-pin canvas does not drop a root pin');
+});
+
+test('CommentPageOverlay: point and box coordinates follow scrollTop and full content height on a scrolling Space root', async () => {
+  let controller: CommentController | null = null;
+  let rootEl: HTMLDivElement | null = null;
+  const ScrolledPage = () => {
+    const [el, setEl] = useState<HTMLDivElement | null>(null);
+    const ctrl = useComments({ modes: ['point', 'box', 'page'] });
+    controller = ctrl;
+    const [bindRoot] = useState(() => (node: HTMLDivElement | null) => {
+      if (node) {
+        node.getBoundingClientRect = () => ({
+          left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600, x: 0, y: 0, toJSON() {},
+        } as DOMRect);
+        Object.defineProperties(node, {
+          clientWidth: { configurable: true, value: 800 },
+          clientHeight: { configurable: true, value: 600 },
+          scrollWidth: { configurable: true, value: 800 },
+          scrollHeight: { configurable: true, value: 4000 },
+          scrollTop: { configurable: true, writable: true, value: 1500 },
+        });
+      }
+      rootEl = node;
+      setEl(node);
+    });
+    return (
+      <div data-notis-app-root="" ref={bindRoot}>
+        <CommentPageRootProvider element={el}>
+          <CommentPane controller={ctrl} />
+          <div data-gallery-tile="">Gallery tile</div>
+        </CommentPageRootProvider>
+      </div>
+    );
+  };
+  await mount(<ScrolledPage />, fakeRuntime([], []));
+  const tile = doc.querySelector('[data-gallery-tile]') as HTMLElement;
+
+  // Point mode on scrolled page: clientY=300 with scrollTop=1500 on 4000px content -> y = 1800/4000 = 0.45, top = 1800px
+  await act(async () => { controller!.startMode('point'); });
+  await settle();
+  await pointer(tile, 'pointerdown', 200, 300);
+  await pointer(tile, 'pointerup', 200, 300);
+  await settle();
+  assert.equal(controller!.draftPin?.x, 0.25);
+  assert.equal(controller!.draftPin?.y, 0.45);
+  const draftPin = rootEl!.querySelector('.nui-comment-pin[data-draft]') as HTMLElement | null;
+  assert.ok(draftPin, 'draft pin renders on scrolled Space root');
+  assert.equal(draftPin!.style.top, '1800px', 'draft pin top uses full scrollable content height rather than clientHeight %');
+  assert.equal(draftPin!.style.left, '200px');
+
+  // Box mode on scrolled page: drag (100,200) -> (300,400) with scrollTop=1500 -> y=1700/4000=0.425, h=200/4000=0.05
+  await act(async () => { controller!.startMode('box'); });
+  await settle();
+  await pointer(tile, 'pointerdown', 100, 200);
+  await pointer(tile, 'pointermove', 300, 400);
+  await pointer(tile, 'pointerup', 300, 400);
+  await settle();
+  assert.equal(controller!.draftPin?.x, 0.125);
+  assert.equal(controller!.draftPin?.y, 0.425);
+  assert.equal(controller!.draftPin?.w, 0.25);
+  assert.ok(Math.abs((controller!.draftPin?.h ?? 0) - 0.05) < 1e-6, `expected h ~0.05, got ${controller!.draftPin?.h}`);
+  const draftZone = rootEl!.querySelector('.nui-comment-zone[data-draft]') as HTMLElement | null;
+  assert.ok(draftZone, 'draft zone renders on scrolled Space root');
+  assert.equal(draftZone!.style.top, '1700px');
+  assert.equal(draftZone!.style.height, '200px');
+});
+
+test('CommentPageOverlay: height:100% visible-overflow child uses child.scrollHeight, ignores root scrollbar clicks, and includes scroll delta in box drags', async () => {
+  let controller: CommentController | null = null;
+  let rootEl: HTMLDivElement | null = null;
+  const WrapperPage = () => {
+    const [el, setEl] = useState<HTMLDivElement | null>(null);
+    const ctrl = useComments({ modes: ['point', 'box', 'page'] });
+    controller = ctrl;
+    const [bindRoot] = useState(() => (node: HTMLDivElement | null) => {
+      if (node) {
+        node.getBoundingClientRect = () => ({
+          left: 0, top: 0, right: 816, bottom: 600, width: 816, height: 600, x: 0, y: 0, toJSON() {},
+        } as DOMRect);
+        Object.defineProperties(node, {
+          clientWidth: { configurable: true, value: 800 }, // 16px vertical scrollbar on right
+          clientHeight: { configurable: true, value: 600 },
+          scrollWidth: { configurable: true, value: 800 },
+          scrollHeight: { configurable: true, value: 2400 },
+          scrollTop: { configurable: true, writable: true, value: 1000 },
+        });
+      }
+      rootEl = node;
+      setEl(node);
+    });
+    const [bindChild] = useState(() => (node: HTMLDivElement | null) => {
+      if (node) {
+        node.style.overflow = 'visible';
+        // Simulates a height:100% direct child (e.g. SidePane / h-full wrapper) whose border box is 600px while descendants overflow to 2400px.
+        node.getBoundingClientRect = () => ({
+          left: 0, top: -1000, right: 800, bottom: -400, width: 800, height: 600, x: 0, y: -1000, toJSON() {},
+        } as DOMRect);
+        Object.defineProperties(node, {
+          scrollWidth: { configurable: true, value: 800 },
+          scrollHeight: { configurable: true, value: 2400 },
+        });
+      }
+    });
+    return (
+      <div data-notis-app-root="" ref={bindRoot}>
+        <CommentPageRootProvider element={el}>
+          <CommentPane controller={ctrl} />
+          <div data-h-full-wrapper="" ref={bindChild}>Tall overflowing wrapper</div>
+        </CommentPageRootProvider>
+      </div>
+    );
+  };
+  await mount(<WrapperPage />, fakeRuntime([], []));
+  const child = doc.querySelector('[data-h-full-wrapper]') as HTMLElement;
+
+  const draftPinOf = () => controller!.draftPin;
+
+  // 1. Clicking on root's vertical scrollbar (clientX=808 >= clientWidth=800) does NOT place a pin.
+  await act(async () => { controller!.startMode('point'); });
+  await settle();
+  await pointer(rootEl!, 'pointerdown', 808, 250);
+  await pointer(rootEl!, 'pointerup', 808, 250);
+  await settle();
+  assert.equal(draftPinOf(), null, 'clicking the Space root scrollbar must not place a pin');
+  assert.equal(controller!.commentMode, 'point', 'point mode stays active after scrollbar interaction');
+
+  // 2. Clicking inside the height:100% visible-overflow wrapper measures 2400px full height (y = (200+1000)/2400 = 0.5).
+  await pointer(child, 'pointerdown', 200, 200);
+  await pointer(child, 'pointerup', 200, 200);
+  await settle();
+  assert.equal(draftPinOf()?.x, 0.25);
+  assert.equal(draftPinOf()?.y, 0.5);
+  const draftPin = rootEl!.querySelector('.nui-comment-pin[data-draft]') as HTMLElement | null;
+  assert.ok(draftPin, 'draft pin renders on overflowing height:100% wrapper');
+  assert.equal(draftPin!.style.top, '1200px');
+
+  // 3. Box drag where vertical movement comes from scrolling mid-drag (clientY moves 4px < 12px, scrollTop grows +120px).
+  await act(async () => { controller!.startMode('box'); });
+  await settle();
+  await pointer(child, 'pointerdown', 100, 200);
+  rootEl!.scrollTop = 1120;
+  await pointer(child, 'pointermove', 220, 204);
+  await pointer(child, 'pointerup', 220, 204);
+  await settle();
+  assert.ok(draftPinOf()?.w && draftPinOf()?.h, 'mid-drag scroll delta satisfies ZONE_MIN_PX');
+  assert.ok(Math.abs((draftPinOf()?.h ?? 0) - (124 / 2400)) < 1e-6);
 });

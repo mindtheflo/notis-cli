@@ -93,6 +93,10 @@ person made: never pick the answer for them.
 each with its replies, 50 at a time (`status` `done` or `all` for the others,
 `next` back as `before` for the ones after, `counts` for the totals), never
 every comment the Space ever held.
+By default, do not post an acknowledgement reply just to say you saw a comment
+or started working on it: the Comments panel's Running view already shows
+comments being worked on. Reply in the comment thread only when you are blocked
+(need an answer or decision) or when the work is completed.
 Never query or upsert comments through a database tool. Agents never archive: that is the people's. An agent's
 comment is signed with its band name and never wakes it; the Notis
 assistant never writes comments itself (`orchestrator_comments_refused`)

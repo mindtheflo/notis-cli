@@ -22,7 +22,7 @@ import { Badge, Button, EmptyState, Notice } from '../blocks';
 import { ESCAPE_PRIORITY } from '../engine/core';
 import { useEscapeLayer } from '../engine/hooks';
 import { cx } from '../util';
-import { CommentThreadCard, NewCommentBox, NewCommentFrame, commentWaitingChoices } from './CommentPane';
+import { CommentPageOverlay, CommentThreadCard, NewCommentBox, NewCommentFrame, commentWaitingChoices } from './CommentPane';
 import { useNextCardComesIntoPlace, useReviewRunPane } from './reviewRun';
 import { commentDraftKey, useCommentDraftText } from './commentDrafts';
 import { useCommentFiles } from './commentFiles';
@@ -611,7 +611,12 @@ export const PassageCommentPane = markHostPane(function PassageCommentPane(props
   const key = useHandedPaneKey(inner, 'passage');
   const body = <PassageCommentPaneBody {...props} />;
   const hosted = usePaneOutlet(target, key, body, !inner.loading);
-  return target && !hosted ? createPortal(body, target) : null;
+  return (
+    <>
+      <CommentPageOverlay controller={inner} />
+      {target && !hosted ? createPortal(body, target) : null}
+    </>
+  );
 });
 
 function PassageCommentPaneBody({ comments, title, groups, onGroup, className, order = 'newest', groupBy }: PassageCommentPaneProps) {

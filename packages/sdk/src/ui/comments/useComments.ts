@@ -34,6 +34,7 @@ import { commentCopiedWords, commentWords, type CommentWordKey, type CommentWord
 import { inheritedCommentState, useCommentHandover } from './handover';
 import { COMMENT_FOCUS_PARAM, useCommentFocusParam } from './hostComments';
 import { useCommentLaterAction, useCommentThreadMarks, useWaitingCommentThreads, type CommentThreadView } from './hostPanel';
+import { measureCommentSurface, swallowNextClick, type CommentSurfaceMetrics } from './pageRoot';
 import { reviewRunAnswered, reviewRunKept, reviewRunRevisited, useReviewRunAnswered } from './reviewRun';
 import { useCommentRouting, type CommentRouting } from './useCommentRouting';
 
@@ -70,7 +71,7 @@ export interface CommentZoneHandlers {
 }
 
 /** A drag shorter than this (in pixels, either way) is a click: it drops a pin. */
-const ZONE_MIN_PX = 4;
+const ZONE_MIN_PX = 6;
 
 /**
  * A file uploaded for a comment that is not sent yet: what the host's upload returned (`path`, `type` and `size` go
@@ -905,8 +906,8 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   const [copying, setCopying] = useState(false);
   const commenting = commentMode === 'point' || commentMode === 'box';
 
-  // No anchors: the anchor filter would list nothing, so the pane shows every thread.
-  const effectiveFilter: CommentAnchorFilter = anchors.length ? filter : 'all';
+  // No anchors or no selected anchor: the anchor filter would hide anchored/items threads, so show every thread on the page.
+  const effectiveFilter: CommentAnchorFilter = anchors.length && anchorKey != null ? filter : 'all';
   const scoped = useMemo(() => effectiveFilter === 'anchor' ? threadsOn(anchorKey) : threads,
     [effectiveFilter, threadsOn, anchorKey, threads]);
   // The Filter shows Done threads (Done, All): the pane then reads them too, a page at a time (`loadMore`).
@@ -1363,9 +1364,9 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
 
   const placePinFromEvent = useCallback((event: ReactMouseEvent<HTMLElement>, key: string | null) => {
     if (!commenting) return false;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = rect.width ? Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)) : 0.5;
-    const y = rect.height ? Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height)) : 0.5;
+    const surface = measureCommentSurface(event.currentTarget);
+    const x = surface.width ? Math.min(1, Math.max(0, (event.clientX - surface.originLeft + surface.scrollLeft) / surface.width)) : 0.5;
+    const y = surface.height ? Math.min(1, Math.max(0, (event.clientY - surface.originTop + surface.scrollTop) / surface.height)) : 0.5;
     placePin(key, x, y);
     return true;
   }, [commenting, placePin]);
@@ -1374,20 +1375,53 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   // Cancel forgets what the new comment kept (text, files, pin), as Escape on an empty box does.
   const cancelPin = useCallback(() => { setDraftPin(null); clearPick(); forgetCommentDraft(newDraftKey); }, [clearPick, newDraftKey]);
 
-  // The store keeps a box on any anchor.
-  const zones = true;
+  // The modes this Space offers (SPC-118): its own list, else what its anchors and call-backs allow.
+  const modesKey = options.modes?.join('|') ?? null;
+  const hasItems = Boolean(options.onStartItems);
+  const hasTime = Boolean(options.currentTime);
+  const modes = useMemo<readonly CommentMode[]>(() => {
+    if (modesKey != null) {
+      const asked = modesKey ? modesKey.split('|') as CommentMode[] : [];
+      return asked.filter((mode, index) => MODE_ORDER.includes(mode) && asked.indexOf(mode) === index);
+    }
+    // As before the comment store: text comments start from a selection (Comment in the selection bar), not a mode.
+    const list: CommentMode[] = [];
+    if (anchors.length) list.push('point', 'box');
+    if (hasItems) list.push('items');
+    if (hasTime) list.push('time');
+    list.push('page');
+    return list;
+  }, [modesKey, anchors.length, hasItems, hasTime]);
+  const modesRef = useRef(modes);
+  modesRef.current = modes;
+
+  // Legacy setCommenting/toggleCommenting (and point-only Spaces) let click drop a pin and drag mark a zone;
+  // picking "On a point" explicitly when "On a box" is also offered always drops a crisp point.
+  const [pointDragAllowed, setPointDragAllowed] = useState(true);
+  const canDragZone = commentMode === 'box' || (commentMode === 'point' && pointDragAllowed);
+  const zones = commentMode == null ? true : canDragZone;
   const [dragZone, setDragZone] = useState<CommentDragZone | null>(null);
-  const dragRef = useRef<{ key: string | null; rect: DOMRect; x0: number; y0: number; pointerId: number; moved: boolean } | null>(null);
+  const dragRef = useRef<{
+    key: string | null;
+    target: HTMLElement;
+    surface: CommentSurfaceMetrics;
+    x0: number;
+    y0: number;
+    pointerId: number;
+    moved: boolean;
+  } | null>(null);
   const endDrag = useCallback(() => { dragRef.current = null; setDragZone(null); }, []);
 
   const zoneHandlers = useCallback((key: string | null): CommentZoneHandlers => {
     const zoneOf = (drag: NonNullable<typeof dragRef.current>, clientX: number, clientY: number): CommentDragZone => {
-      const { rect } = drag;
+      const { surface, target } = drag;
       const clamp = (value: number) => Math.min(1, Math.max(0, value));
-      const ax = clamp((drag.x0 - rect.left) / (rect.width || 1));
-      const ay = clamp((drag.y0 - rect.top) / (rect.height || 1));
-      const bx = clamp((clientX - rect.left) / (rect.width || 1));
-      const by = clamp((clientY - rect.top) / (rect.height || 1));
+      const scrollLeftNow = target.isConnected ? (target.scrollLeft || 0) : surface.scrollLeft;
+      const scrollTopNow = target.isConnected ? (target.scrollTop || 0) : surface.scrollTop;
+      const ax = clamp((drag.x0 - surface.originLeft + surface.scrollLeft) / (surface.width || 1));
+      const ay = clamp((drag.y0 - surface.originTop + surface.scrollTop) / (surface.height || 1));
+      const bx = clamp((clientX - surface.originLeft + scrollLeftNow) / (surface.width || 1));
+      const by = clamp((clientY - surface.originTop + scrollTopNow) / (surface.height || 1));
       return { anchorKey: drag.key, x: Math.min(ax, bx), y: Math.min(ay, by), w: Math.abs(bx - ax), h: Math.abs(by - ay) };
     };
     return {
@@ -1397,37 +1431,47 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
         event.stopPropagation();
         try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* capture is best effort */ }
         dragRef.current = {
-          key, rect: event.currentTarget.getBoundingClientRect(), x0: event.clientX, y0: event.clientY,
-          pointerId: event.pointerId, moved: false,
+          key, target: event.currentTarget, surface: measureCommentSurface(event.currentTarget),
+          x0: event.clientX, y0: event.clientY, pointerId: event.pointerId, moved: false,
         };
       },
       onPointerMove: event => {
         const drag = dragRef.current;
-        if (!drag || drag.pointerId !== event.pointerId || !zones) return;
-        if (!drag.moved && Math.abs(event.clientX - drag.x0) < ZONE_MIN_PX && Math.abs(event.clientY - drag.y0) < ZONE_MIN_PX) return;
+        if (!drag || drag.pointerId !== event.pointerId || !canDragZone) return;
+        const scrollLeftNow = drag.target.isConnected ? (drag.target.scrollLeft || 0) : drag.surface.scrollLeft;
+        const scrollTopNow = drag.target.isConnected ? (drag.target.scrollTop || 0) : drag.surface.scrollTop;
+        const dx = (event.clientX + scrollLeftNow) - (drag.x0 + drag.surface.scrollLeft);
+        const dy = (event.clientY + scrollTopNow) - (drag.y0 + drag.surface.scrollTop);
+        if (!drag.moved && Math.abs(dx) < ZONE_MIN_PX && Math.abs(dy) < ZONE_MIN_PX) return;
         drag.moved = true;
         setDragZone(zoneOf(drag, event.clientX, event.clientY));
       },
       onPointerUp: event => {
         const drag = dragRef.current;
         if (!drag || drag.pointerId !== event.pointerId) return;
+        event.preventDefault();
         event.stopPropagation();
-        const { rect } = drag;
-        const wide = Math.abs(event.clientX - drag.x0) >= ZONE_MIN_PX && rect.width > 0;
-        const high = Math.abs(event.clientY - drag.y0) >= ZONE_MIN_PX && rect.height > 0;
+        swallowNextClick(event.target, event.clientX, event.clientY);
+        const { surface } = drag;
+        const scrollLeftNow = drag.target.isConnected ? (drag.target.scrollLeft || 0) : surface.scrollLeft;
+        const scrollTopNow = drag.target.isConnected ? (drag.target.scrollTop || 0) : surface.scrollTop;
+        const wide = Math.abs((event.clientX + scrollLeftNow) - (drag.x0 + surface.scrollLeft)) >= ZONE_MIN_PX && surface.width > 0;
+        const high = Math.abs((event.clientY + scrollTopNow) - (drag.y0 + surface.scrollTop)) >= ZONE_MIN_PX && surface.height > 0;
         endDrag();
-        if (zones && drag.moved && wide && high) {
+        if (canDragZone && drag.moved && wide && high) {
           const zone = zoneOf(drag, event.clientX, event.clientY);
           placePin(drag.key, zone.x, zone.y, zone.w, zone.h);
           return;
         }
-        const x = rect.width ? Math.min(1, Math.max(0, (drag.x0 - rect.left) / rect.width)) : 0.5;
-        const y = rect.height ? Math.min(1, Math.max(0, (drag.y0 - rect.top) / rect.height)) : 0.5;
+        // In explicit box mode, a bare click without a drag keeps box mode active rather than silently placing a point.
+        if (commentMode === 'box') return;
+        const x = surface.width ? Math.min(1, Math.max(0, (drag.x0 - surface.originLeft + surface.scrollLeft) / surface.width)) : 0.5;
+        const y = surface.height ? Math.min(1, Math.max(0, (drag.y0 - surface.originTop + surface.scrollTop) / surface.height)) : 0.5;
         placePin(drag.key, x, y);
       },
       onPointerCancel: () => endDrag(),
     };
-  }, [commenting, zones, placePin, endDrag]);
+  }, [commenting, commentMode, canDragZone, placePin, endDrag]);
 
   const sendAt = useCallback(async (place: CommentDraftPin, body: string, files: readonly CommentFile[] = []) => {
     if (!body.trim() && !files.length) return null;
@@ -1454,33 +1498,16 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   }, [draftPin, sendAt]);
 
   const setCommenting = useCallback((on: boolean) => {
-    if (on) setDraftPin(null);
+    if (on) { setDraftPin(null); setPointDragAllowed(true); }
     else endDrag();
     setCommentMode(current => on ? current === 'box' ? 'box' : 'point' : current === 'point' || current === 'box' ? null : current);
   }, [endDrag]);
   const toggleCommenting = useCallback(() => {
     setDraftPin(null);
     endDrag();
+    setPointDragAllowed(true);
     setCommentMode(current => current === 'point' || current === 'box' ? null : 'point');
   }, [endDrag]);
-
-  // The modes this Space offers (SPC-118): its own list, else what its anchors and call-backs allow.
-  const modesKey = options.modes?.join('|') ?? null;
-  const hasItems = Boolean(options.onStartItems);
-  const hasTime = Boolean(options.currentTime);
-  const modes = useMemo<readonly CommentMode[]>(() => {
-    if (modesKey != null) {
-      const asked = modesKey ? modesKey.split('|') as CommentMode[] : [];
-      return asked.filter((mode, index) => MODE_ORDER.includes(mode) && asked.indexOf(mode) === index);
-    }
-    // As before the comment store: text comments start from a selection (Comment in the selection bar), not a mode.
-    const list: CommentMode[] = [];
-    if (anchors.length) list.push('point', 'box');
-    if (hasItems) list.push('items');
-    if (hasTime) list.push('time');
-    list.push('page');
-    return list;
-  }, [modesKey, anchors.length, hasItems, hasTime]);
 
   const cancelMode = useCallback(() => { endDrag(); setCommentMode(null); }, [endDrag]);
   const startItems = useCallback((items: readonly CommentAnchor[]) => {
@@ -1505,6 +1532,8 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
     }
     setDraftPin(null);
     setThreadKey(null);
+    if (mode === 'point') setPointDragAllowed(!modesRef.current.includes('box'));
+    else if (mode === 'box') setPointDragAllowed(true);
     setCommentMode(mode);
     if (mode === 'items') latest.current.onStartItems?.();
   }, [endDrag, openDraft]);

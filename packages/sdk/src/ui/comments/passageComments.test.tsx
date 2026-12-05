@@ -19,6 +19,7 @@ import {
 } from '../../../design-system/runtime/memoryComments';
 import { clearCommentDrafts, commentDraftKey, readCommentDraft, writeCommentDraft } from './commentDrafts';
 import { clearCommentRoutingCache } from './useCommentRouting';
+import { CommentPageRootProvider } from './pageRoot';
 import { PASSAGE_COMMENT_EVENT } from './passageModel';
 
 const doc = dom.window.document;
@@ -965,3 +966,103 @@ for (const via of ['controller', 'actions'] as const) {
     assert.equal(doc.querySelector('[data-page-ask="q9"] [data-answered]')?.textContent, 'B', 'the block shows the answer');
   });
 }
+
+test('usePassageComments supports all 6 modes (text, point, box, items, time, page), forwards anchors, and captures point/box over galleries', async () => {
+  const calls: Call[] = [];
+  let galleryOpens = 0;
+  let rootEl: HTMLDivElement | null = null;
+  let itemsStarted = 0;
+  const AllModesPage = () => {
+    const [el, setEl] = useState<HTMLDivElement | null>(null);
+    const comments = usePassageComments({
+      fields: FIELDS,
+      values: VALUES,
+      modes: ['text', 'point', 'box', 'items', 'time', 'page'],
+      anchors: [{ id: 'item-a', recordKey: 'item-a', order: 1, title: 'Card A' }],
+      onStartItems: () => { itemsStarted += 1; },
+      currentTime: () => 42.5,
+    });
+    current = comments;
+    return (
+      <div
+        data-notis-app-root=""
+        ref={node => {
+          rootEl = node;
+          if (node) {
+            node.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 200, right: 400, bottom: 200, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+            node.setPointerCapture = () => {};
+          }
+          if (node !== el) setEl(node);
+        }}
+      >
+        <CommentPageRootProvider element={el}>
+          <PassageCommentPane comments={comments} order="reading" />
+          <button type="button" data-gallery-card="" onClick={() => { galleryOpens += 1; }}>Gallery item</button>
+        </CommentPageRootProvider>
+      </div>
+    );
+  };
+  await mount(<AllModesPage />, fakeRuntime([], calls));
+  assert.deepEqual(current!.controller.modes, ['text', 'point', 'box', 'items', 'time', 'page']);
+  assert.equal(doc.querySelector('[data-part="filter-chip"]'), null, 'no spurious All items chip when anchorKey is null');
+
+  // Items mode calls onStartItems and saves selected items.
+  await act(async () => { current!.controller.startMode('items'); });
+  await settle();
+  assert.equal(itemsStarted, 1);
+  assert.equal(rootEl!.getAttribute('data-comment-mode'), 'items');
+  await act(async () => { current!.controller.startItems([{ id: 'item-a', recordKey: 'item-a', order: 1, title: 'Card A' }]); });
+  await settle();
+  assert.deepEqual(current!.controller.draftPin?.items?.map(i => i.recordKey), ['item-a']);
+  await act(async () => { current!.controller.cancelPin(); });
+
+  // Time mode captures currentTime immediately.
+  await act(async () => { current!.controller.startMode('time'); });
+  await settle();
+  assert.equal(current!.controller.draftPin?.time, 42.5);
+  await act(async () => { current!.controller.cancelPin(); });
+
+  // Point mode sets data-comment-mode and blocks gallery click.
+  await act(async () => { current!.controller.startMode('point'); });
+  await settle();
+  assert.equal(rootEl!.getAttribute('data-comment-mode'), 'point');
+  const card = doc.querySelector('[data-gallery-card]') as HTMLButtonElement;
+  const PointerCtor = (dom.window as unknown as { PointerEvent?: typeof MouseEvent }).PointerEvent ?? dom.window.MouseEvent;
+  const firePtr = async (type: string, x: number, y: number) => {
+    const ev = new PointerCtor(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
+    Object.defineProperty(ev, 'pointerId', { value: 1 });
+    await fire(card, ev);
+  };
+  await firePtr('pointerdown', 120, 60);
+  await fire(card, new dom.window.MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: 120, clientY: 60, button: 0 }));
+  await firePtr('pointerup', 120, 60);
+  await fire(card, new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, clientX: 120, clientY: 60, detail: 1 }));
+  assert.equal(galleryOpens, 0, 'gallery never opens in point mode');
+  assert.deepEqual(current!.controller.draftPin, { anchorKey: null, x: 0.3, y: 0.3, w: null, h: null });
+});
+
+test('usePassageComments.threads() respects controller.filter === anchor when anchorKey is active', async () => {
+  const rows = [
+    commentRow({ id: 'p1', page_key: PAGE, mode: 'text', field: 'bodyEn', quote: 'alpha', body: 'On item A', anchor_keys: ['item-a'] }),
+    commentRow({ id: 'p2', page_key: PAGE, mode: 'text', field: 'bodyEn', quote: 'beta', body: 'On item B', anchor_keys: ['item-b'] }),
+  ];
+  const AnchoredHarness = () => {
+    const comments = usePassageComments({
+      fields: [{ key: 'bodyEn', label: { en: 'Body', fr: 'Corps' } }],
+      values: { bodyEn: 'alpha and beta' },
+      scope: { id: 'issue-1', recordKey: PAGE, name: '10.26', checkpoint: null },
+      anchors: [
+        { id: 'item-a', recordKey: 'item-a', order: 1, title: 'Item A' },
+        { id: 'item-b', recordKey: 'item-b', order: 2, title: 'Item B' },
+      ],
+      anchorKey: 'item-a',
+    });
+    current = comments;
+    return <PassageCommentPane comments={comments} />;
+  };
+  await mount(<AnchoredHarness />, fakeRuntime(rows, []));
+  assert.deepEqual(current!.threads().map(t => t.root.recordKey), ['p1'], 'default anchor filter shows only active anchor threads');
+  await act(async () => { current!.controller.setFilter('all'); });
+  await settle();
+  assert.deepEqual(current!.threads().map(t => t.root.recordKey), ['p1', 'p2'], 'switching filter to all shows every anchor thread');
+});
