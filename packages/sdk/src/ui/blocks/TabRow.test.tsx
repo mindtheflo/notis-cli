@@ -285,16 +285,16 @@ test('TabRow shown again (Activity reveal): no width read in the commit; the Res
     disconnect() { observers.delete(this.entry); }
   };
   try {
-    const Page = ({ mode }: { mode: 'visible' | 'hidden' }) => (
-      <Activity mode={mode}><Harness role="filter" start="spam" /></Activity>
+    const Page = ({ mode, label }: { mode: 'visible' | 'hidden'; label?: string }) => (
+      <Activity mode={mode}><Harness role="filter" start="spam" label={label} /></Activity>
     );
     await mount(<Page mode="visible" />);
     assert.deepEqual(pillIds(), ['inbox', 'spam'], 'folded to the room on the first mount');
     assert.ok(reads > 0, 'the first mount measures');
 
-    const rerender = async (mode: 'visible' | 'hidden') => {
+    const rerender = async (mode: 'visible' | 'hidden', label?: string) => {
       await act(async () => {
-        root!.render(<KeyboardEngine host="preview" locale="en" platform="mac" engine={engine} document={doc} strict><Page mode={mode} /></KeyboardEngine>);
+        root!.render(<KeyboardEngine host="preview" locale="en" platform="mac" engine={engine} document={doc} strict><Page mode={mode} label={label} /></KeyboardEngine>);
       });
     };
     await rerender('hidden');
@@ -305,11 +305,20 @@ test('TabRow shown again (Activity reveal): no width read in the commit; the Res
     assert.deepEqual(pillIds(), ['inbox', 'spam'], 'the last fold is kept');
     assert.equal(observers.size, 1, 'the row observes its size again');
 
+    // A second unrelated parent re-render right after reveal reads no width either.
+    await rerender('visible', 'After reveal');
+    assert.equal(reads, 0, 'a follow-up parent re-render after reveal reads no width in commit');
+
     // The browser lays the revealed page out and reports the row: it refits to the room it has now.
     room = 400;
     await act(async () => { for (const observer of observers) observer.fire(); });
     assert.ok(reads > 0, 'the observer callback measures');
     assert.deepEqual(pillIds(), ['inbox', 'later', 'waiting', 'done', 'spam']);
+
+    // An unrelated parent re-render (e.g. sibling state update) reads no layout widths when ResizeObserver is active.
+    reads = 0;
+    await rerender('visible', 'Updated label');
+    assert.equal(reads, 0, 'unrelated parent re-render reads no width when ResizeObserver handles layout changes');
   } finally {
     for (const [name, descriptor] of saved) {
       if (descriptor) Object.defineProperty(proto, name, descriptor);
@@ -317,6 +326,102 @@ test('TabRow shown again (Activity reveal): no width read in the commit; the Res
     }
     if (savedObserver === undefined) delete g.ResizeObserver; else g.ResizeObserver = savedObserver;
     if (savedFonts) Object.defineProperty(doc, 'fonts', savedFonts); else delete (doc as unknown as Record<string, unknown>).fonts;
+  }
+});
+
+test('TabRow with ResizeObserver refits when lead fragment children change or More mounts with a non-default width', async () => {
+  let room = 400;
+  const proto = dom.window.HTMLElement.prototype;
+  const names = ['offsetWidth', 'clientWidth', 'scrollWidth'];
+  const saved = names.map((name) => [name, Object.getOwnPropertyDescriptor(proto, name)] as const);
+  Object.defineProperty(proto, 'offsetWidth', {
+    configurable: true,
+    get(this: HTMLElement) {
+      if (this.dataset.itemId !== undefined) return 80;
+      if (this.classList.contains('nui-tabrow-more')) return 96;
+      if (this.id === 'dyn-title') return 150;
+      if (this.classList.contains('nui-tabrow-end')) return this.querySelectorAll('button').length * 60;
+      return 0;
+    },
+  });
+  Object.defineProperty(proto, 'clientWidth', {
+    configurable: true,
+    get(this: HTMLElement) { return this.classList.contains('nui-tabrow') ? room : 0; },
+  });
+  Object.defineProperty(proto, 'scrollWidth', { configurable: true, get() { return 0; } });
+  const g = globalThis as unknown as { ResizeObserver?: unknown };
+  const savedObserver = g.ResizeObserver;
+  const observers = new Set<{ fire: () => void; targets: Element[] }>();
+  g.ResizeObserver = class {
+    private readonly entry: { fire: () => void; targets: Element[] };
+    constructor(callback: () => void) { this.entry = { fire: callback, targets: [] }; }
+    observe(target: Element) { this.entry.targets.push(target); observers.add(this.entry); }
+    disconnect() { observers.delete(this.entry); }
+  };
+  const four: TabRowItem<Id>[] = ITEMS.slice(0, 4);
+  try {
+    const Page = ({ showTitle, endButtons = 0 }: { showTitle: boolean; endButtons?: number }) => (
+      <Harness
+        role="filter"
+        start="inbox"
+        items={four}
+        lead={<><span id="chk" />{showTitle ? <h2 id="dyn-title">Title</h2> : null}</>}
+        end={endButtons > 0 ? (
+          <span className="nui-lr-tools">
+            {Array.from({ length: endButtons }, (_, i) => <button key={i} type="button" aria-label={`Action ${i}`}><svg /></button>)}
+          </span>
+        ) : undefined}
+      />
+    );
+    await mount(<Page showTitle={false} />);
+    assert.deepEqual(pillIds(), ['inbox', 'later', 'waiting', 'done'], 'all four pills fit when wide');
+    assert.equal(observers.size, 1);
+    const observedTargets = Array.from(observers)[0].targets;
+    assert.equal(observedTargets.length, 1, 'ResizeObserver observes only the row, never flex-shrinkable lead siblings');
+
+    // Narrow to 240px: initial RO estimates with MORE_GUESS (72px -> 2 pills), then the mounted More button (96px)
+    // must be measured synchronously so total width does not overflow 240px (folds to 1 pill).
+    room = 240;
+    await act(async () => { for (const observer of observers) observer.fire(); });
+    assert.deepEqual(pillIds(), ['inbox'], 'real 96px More width is measured on first mount instead of staying at MORE_GUESS');
+
+    // Widen back to 350px (fits all 4), then dynamically add a 150px title inside the lead fragment.
+    room = 350;
+    await act(async () => { for (const observer of observers) observer.fire(); });
+    assert.deepEqual(pillIds(), ['inbox', 'later', 'waiting', 'done']);
+    await act(async () => {
+      root!.render(
+        <KeyboardEngine host="preview" locale="en" platform="mac" engine={engine} document={doc} strict>
+          <Page showTitle />
+        </KeyboardEngine>,
+      );
+    });
+    assert.deepEqual(pillIds(), ['inbox'], 'adding a child inside a lead fragment triggers refit without overflowing');
+
+    // Adding icon-only buttons inside a wrapped end slot (.nui-tabrow-end > .nui-lr-tools) also triggers refit.
+    room = 340;
+    await act(async () => {
+      root!.render(
+        <KeyboardEngine host="preview" locale="en" platform="mac" engine={engine} document={doc} strict>
+          <Page showTitle={false} endButtons={1} />
+        </KeyboardEngine>,
+      );
+    });
+    assert.deepEqual(pillIds(), ['inbox', 'later'], 'one 60px icon button leaves room for two pills beside More');
+    await act(async () => {
+      root!.render(
+        <KeyboardEngine host="preview" locale="en" platform="mac" engine={engine} document={doc} strict>
+          <Page showTitle={false} endButtons={3} />
+        </KeyboardEngine>,
+      );
+    });
+    assert.deepEqual(pillIds(), ['inbox'], 'adding two icon-only buttons inside .nui-lr-tools refits to one pill');
+  } finally {
+    for (const [name, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(proto, name, descriptor);
+      else delete (proto as unknown as Record<string, unknown>)[name];
+    }
+    if (savedObserver === undefined) delete g.ResizeObserver; else g.ResizeObserver = savedObserver;
   }
 });
 

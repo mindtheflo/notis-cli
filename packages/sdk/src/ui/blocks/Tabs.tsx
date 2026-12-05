@@ -288,6 +288,8 @@ export function TabRow<V extends string>({
   const focusNext = useRef<string | null>(null);
   const widths = useRef(new Map<string, number>());
   const moreWidth = useRef(MORE_GUESS);
+  const moreLabel = t(TABROW_WORDS.more);
+  const measuredMoreLabel = useRef<string | null>(null);
   const fontsSeen = useRef(false);
   // The pills the row has room for (undefined: all of them), measured from every pill drawn once.
   const [fit, setFit] = useState<number | undefined>(undefined);
@@ -297,8 +299,8 @@ export function TabRow<V extends string>({
   const measuring = measuredKey !== sizeKey;
   const limit = measuring ? undefined : fit ?? maxVisible;
   const { shown, hidden } = useMemo(() => splitItems(items, value, limit), [items, value, limit]);
-  const latest = useRef({ items, value, onChange, maxVisible });
-  latest.current = { items, value, onChange, maxVisible };
+  const latest = useRef({ items, value, onChange, maxVisible, moreLabel });
+  latest.current = { items, value, onChange, maxVisible, moreLabel };
 
   const pill = useCallback((itemId: string) =>
     stripRef.current?.querySelector<HTMLElement>(`[data-item-id="${cssEscape(itemId)}"]`) ?? null, []);
@@ -310,12 +312,15 @@ export function TabRow<V extends string>({
     const row = tabs?.parentElement;
     const view = row?.ownerDocument.defaultView;
     if (!strip || !tabs || !row || !view) return;
-    const { items: list, value: current, maxVisible: cap } = latest.current;
+    const { items: list, value: current, maxVisible: cap, moreLabel: currentMoreLabel } = latest.current;
     const rowStyle = view.getComputedStyle(row);
     const stripStyle = view.getComputedStyle(strip);
     const gap = px(rowStyle.columnGap);
     const more = row.querySelector<HTMLElement>(':scope > .nui-tabrow-more');
-    if (more && more.offsetWidth > 0) moreWidth.current = more.offsetWidth;
+    if (more && more.offsetWidth > 0) {
+      moreWidth.current = more.offsetWidth;
+      measuredMoreLabel.current = currentMoreLabel;
+    }
     let room = row.clientWidth - px(rowStyle.paddingLeft, rowStyle.paddingRight);
     for (const kid of Array.from(row.children) as HTMLElement[]) {
       if (kid !== tabs && kid !== more) room -= kid.offsetWidth + gap;
@@ -347,20 +352,63 @@ export function TabRow<V extends string>({
   // the row once the browser has laid it out, and refits then.
   const mountedOnce = useRef(false);
   const revealed = useRef(false);
+  const prevLayoutInputs = useRef<{
+    measuring: boolean;
+    sizeKey: string;
+    value: V;
+    maxVisible: number | undefined;
+    moreLabel: string;
+    inset: TabRowProps<V>['inset'];
+    className: string | undefined;
+    siblings: Array<{ el: HTMLElement; text: string; descendantCount: number }>;
+  } | null>(null);
   useIsoLayoutEffect(() => {
     if (mountedOnce.current) revealed.current = true;
     mountedOnce.current = true;
   }, []);
 
-  // Every render: note the drawn pills' widths (all of them after a label or count changed), then fold to the room.
+  // Measure drawn pills after a label/count/selection/cap/sibling-slot change (or the first render of More so its
+  // real width replaces MORE_GUESS), then fold to the room. When ResizeObserver is present, skip unrelated parent
+  // re-renders once every item is measured so follow-up commits never force a synchronous full-page layout.
   // A squeezed active pill counts at its whole width (the part its cut label hides added back): its cut width would
   // make the row look roomy, unfold, fold again and never settle.
   useIsoLayoutEffect(() => {
     const reveal = revealed.current;
     revealed.current = false;
-    if (reveal && !measuring && typeof ResizeObserver !== 'undefined') return;
     const strip = stripRef.current;
-    const laidOut = !!strip?.parentElement?.parentElement && strip.parentElement.parentElement.clientWidth > 0;
+    const tabs = strip?.parentElement;
+    const row = tabs?.parentElement;
+    const siblings: Array<{ el: HTMLElement; text: string; descendantCount: number }> = [];
+    if (row && tabs) {
+      for (const kid of Array.from(row.children) as HTMLElement[]) {
+        if (kid === tabs || kid.classList.contains('nui-tabrow-more')) continue;
+        siblings.push({
+          el: kid,
+          text: kid.textContent ?? '',
+          descendantCount: kid.getElementsByTagName('*').length,
+        });
+      }
+    }
+    const prev = prevLayoutInputs.current;
+    const siblingsChanged = !prev
+      || prev.siblings.length !== siblings.length
+      || siblings.some((entry, idx) => {
+        const prior = prev.siblings[idx];
+        return prior.el !== entry.el || prior.text !== entry.text || prior.descendantCount !== entry.descendantCount;
+      });
+    const inputsChanged = !prev
+      || prev.measuring !== measuring
+      || prev.sizeKey !== sizeKey
+      || prev.value !== value
+      || prev.maxVisible !== maxVisible
+      || prev.moreLabel !== moreLabel
+      || prev.inset !== inset
+      || prev.className !== className
+      || siblingsChanged;
+    const needsMoreMeasure = hidden.length > 0 && measuredMoreLabel.current !== moreLabel;
+    prevLayoutInputs.current = { measuring, sizeKey, value, maxVisible, moreLabel, inset, className, siblings };
+    if (typeof ResizeObserver !== 'undefined' && !measuring && (reveal || (!inputsChanged && !needsMoreMeasure))) return;
+    const laidOut = !!row && row.clientWidth > 0;
     if (measuring) widths.current.clear();
     if (strip && laidOut) {
       for (const kid of Array.from(strip.children) as HTMLElement[]) {
@@ -386,6 +434,7 @@ export function TabRow<V extends string>({
       void row.ownerDocument.fonts?.ready.then(() => {
         if (!alive) return;
         fontsSeen.current = true;
+        measuredMoreLabel.current = null;
         setMeasuredKey(null);
       });
     }
