@@ -97,7 +97,8 @@ async function listHandler(ctx) {
     renderHuman: () =>
       [
         ...(envOverride
-          ? ['NOTIS_JWT is set and takes precedence over every profile below.', '']
+          ? ['NOTIS_JWT is set and takes precedence over every profile below,',
+              'except one named with --profile that is signed in to another account.', '']
           : []),
         ...profiles.map((entry) => {
           const marker = !envOverride && entry.name === ctx.runtime.profileName ? '*' : ' ';

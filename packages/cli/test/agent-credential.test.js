@@ -156,3 +156,41 @@ test('once the agent credential and its renewals lapsed, the expired error says 
   });
   assert.equal(seen.renewals + seen.bearers.length, 0);
 });
+
+// An explicit --profile for another signed-in account is that account, never the inherited NOTIS_JWT's user:
+// on a Cloud Computer `notis --profile <test user>` otherwise ran as the computer's owner.
+function storeProfiles(configFile, profiles) {
+  mkdirSync(join(configFile, '..'), { recursive: true });
+  writeFileSync(configFile, JSON.stringify({ current_profile: 'owner', profiles }));
+}
+const oauthProfile = (sub, apiBase) => ({
+  api_base: apiBase,
+  oauth_access_token: token({ sub, exp: now() + 3600 }),
+  oauth_access_expires_at: now() + 3600,
+  oauth_api_base: apiBase,
+  oauth_resource: `${apiBase}/cli`,
+  oauth_user_id: sub,
+});
+
+test('an explicit --profile of another account uses its own sign-in instead of NOTIS_JWT', (t) => {
+  const apiBase = 'https://api-nightly.notis.ai';
+  const configFile = withEnv(t, token({ sub: 'owner', exp: now() + 3600 }), apiBase);
+  storeProfiles(configFile, { owner: oauthProfile('owner', apiBase), 'test-a': oauthProfile('test-user-a', apiBase) });
+
+  const runtime = resolveRuntimeProfile({ profile: 'test-a' });
+  assert.equal(runtime.credentialSource, 'oauth');
+  assert.equal(JSON.parse(Buffer.from(runtime.jwt.split('.')[1], 'base64url')).sub, 'test-user-a');
+});
+
+test('NOTIS_JWT still wins for the current profile and for an explicit profile of the same account', (t) => {
+  const apiBase = 'https://api-nightly.notis.ai';
+  const envJwt = agentToken(now() + 3600);
+  const configFile = withEnv(t, envJwt, apiBase);
+  storeProfiles(configFile, { owner: oauthProfile('owner', apiBase), 'test-a': oauthProfile('test-user-a', apiBase) });
+
+  for (const options of [{}, { profile: 'owner' }]) {
+    const runtime = resolveRuntimeProfile(options);
+    assert.equal(runtime.credentialSource, 'env');
+    assert.equal(runtime.jwt, envJwt);
+  }
+});

@@ -917,9 +917,11 @@ export function resolveRuntimeProfile(
     ? devRuntime.api_base
     : getApiBase(config, profileName, globalOptions.apiBase);
   const profile = getProfile(config, profileName);
-  const envJwt = !devRuntime ? process.env.NOTIS_JWT : undefined;
   const devJwt = devRuntime?.dev_access_token || profile.dev_access_token;
   const oauthJwt = profile.oauth_access_token;
+  const envJwt = !devRuntime && !explicitProfileIsAnotherAccount(profileSource, profile, process.env.NOTIS_JWT)
+    ? process.env.NOTIS_JWT
+    : undefined;
   let jwt;
   let credentialKind;
   let agentEnvJwt = null;
@@ -1106,6 +1108,23 @@ export function getJwtExpiration(jwt) {
   } catch {
     return null;
   }
+}
+
+/**
+ * Whether `--profile <name>` names a signed-in account other than the inherited NOTIS_JWT's.
+ *
+ * NOTIS_JWT overrides every stored profile, so an agent's shell keeps acting as its user.
+ * A profile named on the command line for another account is the caller choosing that
+ * account: acting as the NOTIS_JWT user instead would send a test user's command to
+ * the real account. The same account keeps NOTIS_JWT, which can name the agent.
+ */
+export function explicitProfileIsAnotherAccount(profileSource, profile, envJwt) {
+  if (profileSource !== 'explicit' || !envJwt || !profile?.oauth_access_token) {
+    return false;
+  }
+  const account = profile.oauth_user_id || getJwtSubject(profile.oauth_access_token);
+  const inherited = getJwtSubject(envJwt);
+  return Boolean(account && inherited && account !== inherited);
 }
 
 export function getJwtSubject(jwt) {
