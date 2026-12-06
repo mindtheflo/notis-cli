@@ -1428,21 +1428,21 @@ tr.nui-row[data-drop="after"] > td { box-shadow: inset 0 -2px 0 hsl(var(--nui-bl
 .nui-comment-pane > slot[name="run-bar"]::slotted(*) { flex: none; border-top: 1px solid hsl(var(--border) / .4) !important; }
 slot[name="run-bar"]::slotted(:empty) { display: none !important; }
 /* A phone's comments sheet over the page: the host says the height it rests at (`data-sheet`). Low: the host draws its
-   one line and the pane nothing. Half: the selected card alone, drawn as in the list (the same tint, ring and corners
-   at every height, Flo 2026-11-26; `data-sheet-card`), or the box of
-   the comment being written (`data-sheet-drafting`); with neither, what the list holds. Full: the list, its header row
-   under the sheet's grabber. */
+   one line and the pane nothing. Half: every comment of the page, as on a computer (Flo, 2026-12-06: "show all the
+   comments from the space or the thread open"), the selected card ringed and scrolled into view as in the list; only
+   the box of a new comment being written (`data-sheet-drafting`) or a reply being written (below) takes the half sheet
+   alone. Full: the list, its header row under the sheet's grabber. */
 .nui-comment-pane[data-sheet="low"] { display: none; }
 .nui-comment-pane[data-sheet="half"] > :is(.nui-comment-bar, .nui-comment-chips),
 .nui-comment-pane[data-sheet="half"] :is(.nui-comment-group, .nui-passage-other, .nui-comment-start),
-.nui-comment-pane[data-sheet="half"][data-sheet-card] .nui-comment-card:not([data-selected]),
-.nui-comment-pane[data-sheet="half"][data-sheet-card] slot[name="after-list"],
 .nui-comment-pane[data-sheet="half"][data-sheet-drafting] :is(.nui-comment-card, slot[name="after-list"]) { display: none; }
 .nui-comment-pane[data-sheet="half"] > .nui-comment-pane-scroll { gap: 0; padding: 4px 16px calc(12px + env(safe-area-inset-bottom, 0px)); }
 .nui-comment-pane[data-sheet="half"] .nui-comment-list { gap: 0; }
-/* While the reply is written (the host marks itself `data-writing`) the sheet is the quoted words and the box, so the
-   keyboard leaves the page's words in view above it. */
-:host([data-writing]) .nui-comment-pane[data-sheet="half"] :is(.nui-comment-entries, .nui-comment-actions) { display: none; }
+/* While a reply is written (the host marks itself `data-writing`) the half sheet is that card alone, its quoted words
+   and the box: the other cards and the way on to the next page step aside, so the keyboard leaves the page's words in
+   view above it (SPC-2415). They come back with the keyboard's going. */
+:host([data-writing]) .nui-comment-pane[data-sheet] :is(.nui-comment-card:not(:focus-within), slot[name="after-list"]),
+:host([data-writing]) .nui-comment-pane[data-sheet] .nui-comment-card:focus-within :is(.nui-comment-entries, .nui-comment-actions) { display: none; }
 .nui-comment-pane[data-sheet="full"] > .nui-comment-bar { padding-top: 16px; }
 .nui-comment-anchor { flex: 1 1 auto; min-width: 0; padding-top: 3px; }
 /* Away from its page (a conversation's Comments, the Spaces root) where it sits is a press that opens the page there. */

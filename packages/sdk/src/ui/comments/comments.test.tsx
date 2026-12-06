@@ -4674,7 +4674,7 @@ test('Review run: the bar sits at the top of the selected card, above its quoted
   assert.match(css, /slot\[name="run-bar"\]::slotted\(:empty\) \{ display: none !important; \}/);
 });
 
-test('A phone\'s comments sheet: the host says its height, and at half the pane shows the selected card alone', async () => {
+test('A phone\'s comments sheet: the host says its height, and at half the pane lists every comment as on a computer', async () => {
   await withRun({ waiting: ['c1', 'c2', 'c3'], advance: false }, async () => {
     const pane = () => runRoot().querySelector('.nui-comment-pane')!;
     assert.equal(pane().hasAttribute('data-sheet'), false, 'no sheet: a computer, or a phone with no page beside');
@@ -4695,15 +4695,18 @@ test('A phone\'s comments sheet: the host says its height, and at half the pane 
     assert.equal(pane().hasAttribute('data-sheet'), false);
   });
   const css = readFileSync(new URL('../toolkit.css', import.meta.url), 'utf8');
-  // Low: the host draws its one line. Half: only the selected card, no header row, drawn as in the list: the same tint,
-  // ring, corners and rows at every height (Flo, 2026-11-26).
+  // Low: the host draws its one line. Half: every comment of the page, never the selected card alone (Flo, 2026-12-06:
+  // "show all the comments from the space or the thread open"); only a new comment's box takes the half sheet alone.
   assert.match(css, /\.nui-comment-pane\[data-sheet="low"\] \{ display: none; \}/);
-  assert.match(css, /\.nui-comment-pane\[data-sheet="half"\] > :is\(\.nui-comment-bar, \.nui-comment-chips\),[\s\S]*?\.nui-comment-pane\[data-sheet="half"\]\[data-sheet-card\] \.nui-comment-card:not\(\[data-selected\]\),[\s\S]*?\{ display: none; \}/);
+  assert.doesNotMatch(css, /\.nui-comment-card:not\(\[data-selected\]\)[^{]*\{[^}]*display: none/, 'no height hides the other cards');
+  assert.doesNotMatch(css, /\[data-sheet-card\][^{]*slot\[name="after-list"\]/, 'the way on to the next page stays under the list');
+  assert.match(css, /\.nui-comment-pane\[data-sheet="half"\]\[data-sheet-drafting\] :is\(\.nui-comment-card, slot\[name="after-list"\]\) \{ display: none; \}/);
   assert.doesNotMatch(css, /\[data-sheet="half"\][^{]*\.nui-comment-card \{[^}]*(background|box-shadow|padding|border-radius)/,
     'the card at half keeps the look it has in the list');
   assert.doesNotMatch(css, /\[data-sheet="half"\][^{]*\.nui-comment-option\[data-other\]/, 'a question keeps its Other row at half');
-  // While the reply is written: the quoted words and the box.
-  assert.match(css, /:host\(\[data-writing\]\) \.nui-comment-pane\[data-sheet="half"\] :is\(\.nui-comment-entries, \.nui-comment-actions\) \{ display: none; \}/);
+  // While a reply is written: that card alone, its quoted words and the box (SPC-2415), never every card cut to a stub.
+  assert.match(css, /:host\(\[data-writing\]\) \.nui-comment-pane\[data-sheet\] :is\(\.nui-comment-card:not\(:focus-within\), slot\[name="after-list"\]\),\n:host\(\[data-writing\]\) \.nui-comment-pane\[data-sheet\] \.nui-comment-card:focus-within :is\(\.nui-comment-entries, \.nui-comment-actions\) \{ display: none; \}/);
+  assert.doesNotMatch(css, /:host\(\[data-writing\]\) \.nui-comment-pane\[data-sheet\] :is\(\.nui-comment-entries/, 'no rule cuts every card at once');
 });
 
 test('Review run: a page that holds the focus keeps its keys, and a closed or inert panel takes none', async () => {
