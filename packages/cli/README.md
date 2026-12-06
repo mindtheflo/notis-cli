@@ -965,6 +965,67 @@ When to use: Check your Cloud Computer, for example when a command on it fails o
 Examples:
 - `npx --package @notis_ai/cli@latest -- notis computer status`
 
+### `npx --package @notis_ai/cli@latest -- notis computer register`
+
+Register this computer as a Notis local execution environment (shell + coding agent).
+
+When to use: Add this Mac, Linux workstation, or dev server to your Notis environments so any thread can run locally on it.
+
+Options:
+- `--name <name>` — Display name for this computer in Notis (defaults to host name).
+- `--privilege <mode>` — Privilege mode: sandboxed (default) or full_access.
+- `--dev-server` — Register this machine as a dev server environment (registration_source=dev_server).
+- `--local-logins` — Use local provider logins instead of Notis Central AI Proxy.
+- `--port <port>` — Optional preferred 127.0.0.1 fast-lane port.
+
+Examples:
+- `npx --package @notis_ai/cli@latest -- notis computer register`
+- `npx --package @notis_ai/cli@latest -- notis computer register --name "Studio Mac" --privilege full_access`
+- `npx --package @notis_ai/cli@latest -- notis computer register --dev-server`
+
+### `npx --package @notis_ai/cli@latest -- notis computer start`
+
+Run the Notis machine daemon for this registered computer (shell bridge + loopback fast lane).
+
+When to use: Keep this computer online for Notis threads and enable <50ms same-device execution.
+
+Options:
+- `--port <port>` — Loopback fast-lane port on 127.0.0.1 (0 picks an open port).
+- `--dev-server` — Run in dev server mode (registration_source=dev_server).
+- `--no-fast-lane` — Disable the 127.0.0.1 same-device fast lane server.
+- `--acp-socket <path>` — Optional Unix socket path of a running user-space acp-controller.
+
+Examples:
+- `npx --package @notis_ai/cli@latest -- notis computer start`
+- `npx --package @notis_ai/cli@latest -- notis computer start --port 43111`
+- `npx --package @notis_ai/cli@latest -- notis computer start --dev-server`
+
+### `npx --package @notis_ai/cli@latest -- notis computer disconnect`
+
+Disconnect this computer and revoke its machine token immediately.
+
+When to use: Remove a CLI or dev-server computer from your Notis environments and revoke its credentials.
+
+Options:
+- `--computer-id <id>` — Disconnect a specific computer id instead of this device.
+
+Examples:
+- `npx --package @notis_ai/cli@latest -- notis computer disconnect`
+- `npx --package @notis_ai/cli@latest -- notis computer disconnect --computer-id <id>`
+
+### `npx --package @notis_ai/cli@latest -- notis computer install`
+
+Install or remove a background startup service (launchd on macOS, systemd on Linux) for this computer.
+
+When to use: Keep this computer connected automatically after sign-in or reboot.
+
+Options:
+- `--uninstall` — Remove the installed background service definition.
+
+Examples:
+- `npx --package @notis_ai/cli@latest -- notis computer install`
+- `npx --package @notis_ai/cli@latest -- notis computer install --uninstall`
+
 ### `npx --package @notis_ai/cli@latest -- notis computer restart`
 
 Restart your Cloud Computer, awake or not responding. Its files are kept.
