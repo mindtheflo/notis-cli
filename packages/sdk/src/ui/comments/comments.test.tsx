@@ -1222,6 +1222,47 @@ test('Where the host draws the comment boxes, words that @mention only people sa
   }
 });
 
+test('Backspace on the host box\'s To pill sends the comment to no thread; on its place pill it is on the whole page (Flo, 2026-12-06)', async () => {
+  const linked: unknown[] = [];
+  const comments: Partial<SpaceCommentsTransport> = {
+    bestMatch: async () => ({ threadId: 't-best', title: 'Deck polish' }),
+    links: async () => ({}),
+    pickThread: async () => ({ threadId: 't-2', title: 'Other' }),
+    link: async input => { linked.push(input); return 'newThread' in input.pick && input.pick.newThread === 'none'
+      ? { threadId: null, title: 'No thread', harness: 'none', status: 'none' } : null; },
+  };
+  const stopHost = registerHostComposerHost();
+  const boxOf = () => listHostComposers().find(item => item.props().kind === 'new')!;
+  try {
+    const calls: Call[] = [];
+    const runtime = fakeRuntime(ROWS, calls, { comments: { ...runPanel, ...comments } });
+    await mount(<Harness {...base} />, runtime);
+    await act(async () => { controller!.placePin('sk1', 0.4, 0.3); });
+    await settle();
+    assert.equal(boxOf().props().to?.hidden, false);
+    assert.ok(boxOf().props().removePlace, 'a comment on a point can leave it');
+    await act(async () => { boxOf().props().removePlace!(); });
+    await settle();
+    assert.equal(controller!.draftPin?.x ?? null, null, 'on the whole page now');
+    assert.equal(boxOf().props().removePlace, undefined, '"Whole page" is no place to leave');
+    await act(async () => { boxOf().props().to!.remove!(); });
+    await settle();
+    assert.equal(boxOf().props().to?.hidden, true, 'no To pill');
+    assert.match(boxOf().props().to?.label ?? '', /To no thread/);
+    await act(async () => { boxOf().props().onText('a note for later'); });
+    await act(async () => { await controller!.sendNew('a note for later'); });
+    await settle();
+    const saved = storeOf(runtime).rows.at(-1)!;
+    assert.equal(saved.mode ?? 'page', 'page');
+    assert.deepEqual(linked, [{ rootId: saved.id, pick: { newThread: 'none' } }], 'linked to no thread: no agent wakes');
+    const sent = controller!.threads.find(item => item.root.recordKey === saved.id)!;
+    assert.equal(commentThreadHolder(controller!, sent)?.to, 'To no thread', 'its reply pill says it goes to no thread');
+    assert.equal(commentThreadHolder(controller!, sent)?.who, '', 'and its box is a plain Reply, never "Reply to Notis"');
+  } finally {
+    stopHost();
+  }
+});
+
 test('The Space home lists its own comments only; a whole-Space pane (scope null) groups threads by page; a scoped pane lists them flat', async () => {
   const rows = [
     row('g1', { body: 'On deck one', createdAt: '2026-10-21T09:00:00.000Z' }),

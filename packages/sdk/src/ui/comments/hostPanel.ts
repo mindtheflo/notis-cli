@@ -207,6 +207,12 @@ export interface HostComposerTo {
    */
   pick?: (anchor: HTMLElement) => Promise<boolean | string>;
   pickLabel: string;
+  /**
+   * Backspace on the pill, like on any text (Flo, 2026-12-06): the comment goes to no thread. Absent: the pill stays.
+   */
+  remove?: () => void;
+  /** The comment goes to no thread: the box shows no To pill (an @ first in the empty box still opens the picker). */
+  hidden?: boolean;
 }
 
 /** What the pane hands the host for one comment box. Read fresh by the host each time it draws. */
@@ -251,6 +257,11 @@ export interface HostComposerProps {
   mention?: { token: number; text: string } | null;
   /** A new comment takes the caret as it opens; a reply box waits for a press. */
   autoFocus: boolean;
+  /**
+   * Backspace on a new comment's quote or place pill, like on any text (Flo, 2026-12-06): the comment is on the whole
+   * page instead. Absent (a comment already on the whole page, a passage comment): the pill stays.
+   */
+  removePlace?: () => void;
 }
 
 export interface HostComposerRequest {

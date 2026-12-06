@@ -222,6 +222,8 @@ export const COMMENT_WORDS = Object.freeze({
   openThreadNamed: w('{open}, for the comment: {excerpt}', `{open}, pour le commentaire${NNBSP}: {excerpt}`),
   toThread: w('To {title}', 'À {title}'),
   toNew: w('To a new thread', 'À une nouvelle conversation'),
+  toNobody: w('To no thread', 'À aucune conversation'),
+  goesToNobody: w('no thread', 'aucune conversation'),
   toPick: w('Choose a thread', 'Choisis une conversation'),
   toNewHarness: w('To a new {harness} thread', 'À une nouvelle conversation {harness}'),
   // SPC-1540: words that @mention only people go to them; no agent wakes.

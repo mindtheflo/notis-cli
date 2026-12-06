@@ -18,7 +18,7 @@ import type { SpaceCommentThreadRef } from '../../space';
 import type { CommentWordKey } from './commentWords';
 import { archiveThenNext, commentPaneVisible, notifyReviewRunAction, notifyReviewRunAdvance, reviewRunHoldsKeys } from './reviewRun';
 import { revealInScroller } from './scrollReveal';
-import { elsewhere, outsideClaim } from './useCommentRouting';
+import { elsewhere, NO_THREAD, outsideClaim } from './useCommentRouting';
 import { COMMENT_HARNESS_NAMES, CommentHarnessLogo, isHarness } from './agentRuntime';
 import type { CommentMode } from './commentModel';
 import type { CommentController, CommentStatusView } from './useComments';
@@ -255,6 +255,8 @@ export function commentHarnessName(harness: string | null | undefined): string {
 export function commentThreadName(controller: CommentController, thread: SpaceCommentThreadRef | { newThread: string } | null):
   { title: string; to: string; pending: boolean } {
   const harness = thread && 'newThread' in thread ? thread.newThread : thread && !thread.threadId ? thread.harness : null;
+  // Sent to no thread (its To pill removed, Flo 2026-12-06): no agent wakes.
+  if (harness === NO_THREAD) return { title: controller.say('goesToNobody'), to: controller.say('toNobody'), pending: false };
   if (thread && 'threadId' in thread && thread.threadId) {
     return { title: thread.title, to: controller.say('toThread', { title: thread.title }), pending: false };
   }

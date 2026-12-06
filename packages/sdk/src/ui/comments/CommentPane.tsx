@@ -70,7 +70,7 @@ import {
   commentIdleHint, commentItemNames, useAtThreadPicker, usePaneFocusKeeper, useThreadScroller,
   type CommentListOptions,
 } from './paneParts';
-import { elsewhere, outsideClaim } from './useCommentRouting';
+import { elsewhere, NO_THREAD, outsideClaim } from './useCommentRouting';
 import { isCommentUiTarget, isOnElementScrollbar, isSurfaceOverlayChild, measureCommentSurface, useCommentPageRoot, useHasExplicitPagePins } from './pageRoot';
 import type { CommentController, CommentFile } from './useComments';
 
@@ -609,6 +609,8 @@ export function commentThreadHolder(controller: CommentController, thread: Comme
     return { who, outside: true, harness: target.harness ?? null, to: controller.say('toWho', { who }) };
   }
   const harness = target && !('newThread' in target) ? target.harness ?? null : null;
+  // Sent to no thread (SPC-2395): the reply box is a plain "Reply" and its pill says "To no thread".
+  if (harness === NO_THREAD) return { who: '', outside: false, harness: NO_THREAD, to: controller.say('toNobody') };
   return { who: commentHarnessName(harness) || controller.say('notis'), outside: false, harness: harness ?? 'notis',
     to: commentThreadName(controller, target).to };
 }
@@ -886,7 +888,7 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
     <CommentReadMark read={!outsideUnread}
       label={controller.say(outsideUnread ? 'outsideUnread' : 'outsideRead', { who: commentOutsideName(outside) })} />
   ) : null;
-  const replyLabel = holder ? controller.say('replyToWho', { who: holder.who })
+  const replyLabel = holder?.who ? controller.say('replyToWho', { who: holder.who })
     : resolved ? controller.say('replyToReopen') : controller.say('reply');
   const canChange = Boolean(holder) && controller.routing.canLink;
   // The reply box is the host's composer where the host draws comment boxes: one line at rest ("Reply to Claude"),
@@ -1269,12 +1271,17 @@ function newCommentTo(controller: CommentController): HostComposerTo | null {
       harness: null,
       pick: routing.canPick ? anchor => routing.pickForNew(anchor).then(picked => Boolean(picked)) : undefined,
       pickLabel: controller.say('pickThread'),
+      remove: routing.canLink && routing.noThread ? () => routing.noThread?.() : undefined,
     };
   }
   const pick = routing.newPick ?? routing.bestMatch;
   const ref = pick && 'threadId' in pick ? pick : null;
   const outside = outsideClaim(ref);
+  // Backspace on the pill, like on any text: the comment goes to no thread and the pill is gone (Flo, 2026-12-06).
+  const nobody = Boolean(routing.newPick && 'newThread' in routing.newPick && routing.newPick.newThread === NO_THREAD);
+  const remove = routing.canLink && routing.noThread ? () => routing.noThread?.() : undefined;
   return {
+    hidden: nobody, remove,
     label: outside ? controller.say('toWho', { who: commentOutsideName(ref!) })
       : unread ? controller.say('toPick') : commentThreadName(controller, pick).to,
     outside, outsideLabel: controller.say('outsideNotis'),
@@ -1309,6 +1316,8 @@ export interface NewCommentFrameProps {
    * come back after the pane was away or a save failed. Without it they live in the composer only.
    */
   draftKey?: string | null;
+  /** Backspace on the quote or place pill: the comment is on the whole page instead. Absent: the pill stays. */
+  removePlace?: () => void;
 }
 
 /**
@@ -1321,7 +1330,7 @@ export interface NewCommentFrameProps {
  * this plain box with the same parts, where an @ typed first opens the thread picker.
  */
 export function NewCommentFrame({ controller, label, quote, place, where, body, setBody, files, save, cancel, failed = false,
-  sending = false, draftKey = null }: NewCommentFrameProps) {
+  sending = false, draftKey = null, removePlace }: NewCommentFrameProps) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const marker = useRef<HTMLSpanElement>(null);
@@ -1339,8 +1348,9 @@ export function NewCommentFrame({ controller, label, quote, place, where, body, 
       return ok;
     }),
     dismiss: drop, canWrite: controller.canWrite, attach: controller.attach === 'on', transcribe: controller.transcribe ?? null,
-    focusToken: 0, autoFocus: true,
-  }, [where, label, to?.label, to?.outside, to?.harness, Boolean(to?.pick), quote, place, controller.canWrite, controller.attach, controller.transcribe]);
+    focusToken: 0, autoFocus: true, removePlace,
+  }, [where, label, to?.label, to?.outside, to?.harness, Boolean(to?.pick), to?.hidden, Boolean(to?.remove), quote, place,
+    Boolean(removePlace), controller.canWrite, controller.attach, controller.transcribe]);
   useEffect(() => { if (!slot) ref.current?.focus({ preventScroll: true }); }, [where, slot]);
   // The box opens at the top of the list: a list scrolled down scrolls up to show it whole, with its pills.
   useRevealOnOpen(boxRef, where);
@@ -1443,6 +1453,9 @@ export function NewCommentBox({ controller }: NewCommentBoxProps) {
   return (
     <NewCommentFrame controller={controller} label={heading} quote={pin.text?.quote ?? null} place={place} where={where}
       body={body} setBody={setBody} files={files} draftKey={draftKey} cancel={() => controller.cancelPin()}
+      // A comment on a place leaves it with Backspace on its pill, like on any text: it is on the whole page then.
+      removePlace={controller.unplacePin && (pin.anchorKey || pin.items?.length || pin.time != null || pin.x != null || pin.text?.quote)
+        ? () => controller.unplacePin?.() : undefined}
       save={async (text, uploaded) => {
         setSending(true);
         const ok = await controller.sendNew(text.trim(), uploaded);

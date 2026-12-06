@@ -322,6 +322,11 @@ export interface CommentController extends CommentActions {
   zoneHandlers(anchorKey: string | null): CommentZoneHandlers;
   /** Drops the new comment, and the thread picked for it. */
   cancelPin(): void;
+  /**
+   * The new comment leaves its place (its quote or place pill removed with Backspace, Flo 2026-12-06): it is on the
+   * whole page instead, keeping its words. Nothing without a new comment.
+   */
+  unplacePin?(): void;
   /** Saves the new comment with the files already uploaded for it. True once saved. */
   sendNew(body: string, files?: readonly CommentFile[]): Promise<boolean>;
   /**
@@ -1391,6 +1396,9 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   const clearPick = routing.clearPick;
   // Cancel forgets what the new comment kept (text, files, pin), as Escape on an empty box does.
   const cancelPin = useCallback(() => { setDraftPin(null); clearPick(); forgetCommentDraft(newDraftKey); }, [clearPick, newDraftKey]);
+  const unplacePin = useCallback(() => {
+    setDraftPin(pin => (pin ? { anchorKey: null, x: null, y: null, w: null, h: null } : pin));
+  }, []);
 
   // The modes this Space offers (SPC-118): its own list, else what its anchors and call-backs allow.
   const modesKey = options.modes?.join('|') ?? null;
@@ -1636,7 +1644,7 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
     threadKey, setThreadKey, selectThread, revealThread, revealRequest, linkKey,
     ...actions, actions, viewer, canEdit, canDelete, canWrite, routing,
     modes, commentMode, startMode, cancelMode, startItems, placeText, startAnchor, toolBar, setToolBar,
-    commenting, setCommenting, toggleCommenting, draftPin, draftScope, placePin, placePinFromEvent, cancelPin, sendNew, sendAt,
+    commenting, setCommenting, toggleCommenting, draftPin, draftScope, placePin, placePinFromEvent, cancelPin, unplacePin, sendNew, sendAt,
     deleting: null, cancelDelete: noop, confirmDelete,
     attach, maxFileBytes, uploadFile, refreshFiles, transcribe,
     zones, dragZone, zoneHandlers,

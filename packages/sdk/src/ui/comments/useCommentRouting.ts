@@ -60,6 +60,8 @@ export interface CommentRouting {
   pendingMention?(rootKey: string | null): string | null;
   /** Forgets a pending @ once the comment that carries it was sent. */
   clearMention?(rootKey: string | null): void;
+  /** The next new comment goes to no thread (its To pill removed with Backspace): no agent wakes for it. */
+  noThread?(): void;
   /** True when the host can link a comment thread to a thread: the Goes to line shows Change. */
   canLink: boolean;
   /**
@@ -120,6 +122,12 @@ function refOfPick(pick: SpaceCommentThreadDestination): SpaceCommentThreadRef {
   return 'newThread' in pick ? { threadId: null, title: '', harness: pick.newThread, status: 'pending' } : pick;
 }
 
+/**
+ * The harness of the "no thread" link (space_comments.NO_THREAD): a comment thread whose To pill was removed goes to
+ * no thread, and no agent wakes for it (Flo, 2026-12-06).
+ */
+export const NO_THREAD = 'none';
+
 /** A pick that names where the comment goes (a thread, a new thread): every pick but an outside agent's `mention`. */
 export type SpaceCommentThreadDestination = Exclude<SpaceCommentThreadPick, { mention: string }>;
 
@@ -146,7 +154,8 @@ function sameThread(a: SpaceCommentThreadRef, b: SpaceCommentThreadRef): boolean
  * again. */
 function settled(refs: readonly SpaceCommentThreadRef[] | undefined): boolean {
   const first = refs?.[0];
-  return Boolean(first && (elsewhere(first) || outsideClaim(first) || (first.threadId && first.status !== 'pending')));
+  return Boolean(first && (elsewhere(first) || outsideClaim(first) || first.harness === NO_THREAD
+    || (first.threadId && first.status !== 'pending')));
 }
 
 /**
@@ -555,6 +564,8 @@ export function useCommentRouting(input: {
 
   const clearPick = useCallback(() => { setNewPick(null, pickKey); setMention(mentionKey(null), null); },
     [pickKey, setNewPick, setMention, mentionKey]);
+  const noThread = useCallback(() => { setMention(mentionKey(null), null); setNewPick({ newThread: NO_THREAD }, pickKey); },
+    [pickKey, setNewPick, setMention, mentionKey]);
   const hostOpens = Boolean(transport?.openThread);
   const open = useMemo(() => hostOpens ? (threadId: string) => transportRef.current?.openThread?.(threadId) : fallbackOpen,
     [hostOpens, fallbackOpen]);
@@ -563,7 +574,7 @@ export function useCommentRouting(input: {
 
   return useMemo(() => ({
     links: canRead, linksOf, goesTo, bestMatch, bestMatchLost, hasBestMatch, newPick,
-    canPick, canLink, pendingMention, clearMention, pickForNew, clearPick, change, linkNew, saving, reread, known, lost, open,
+    canPick, canLink, pendingMention, clearMention, noThread, pickForNew, clearPick, change, linkNew, saving, reread, known, lost, open,
   }), [canRead, linksOf, goesTo, bestMatch, bestMatchLost, hasBestMatch, newPick, canPick, canLink, pendingMention, clearMention,
-    pickForNew, clearPick, change, linkNew, saving, reread, known, lost, open]);
+    noThread, pickForNew, clearPick, change, linkNew, saving, reread, known, lost, open]);
 }
