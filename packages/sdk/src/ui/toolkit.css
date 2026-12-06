@@ -1500,9 +1500,13 @@ slot[name="run-bar"]::slotted(:empty) { display: none !important; }
   .nui-comment-act::before { content: ""; position: absolute; inset: -10px -6px; }
 }
 .nui-comment-reply-box { display: flex; flex-direction: column; min-width: 0; cursor: default; }
-/* A card's reply field is one quiet line ("Reply to Claude"); its paperclip and Send show once it has the focus, words or files. */
+/* A card's reply field is one quiet line ("Reply to Launch spec"); its paperclip and Send show once it has the focus, words or files. */
 .nui-comment-reply-box .nui-comment-compose-box:not(:focus-within):not(:hover):not(:has(.nui-comment-file))
   .nui-comment-compose:has(> .nui-comment-input:placeholder-shown) > .nui-comment-icon-btn { display: none; }
+/* An empty reply field stays one line whatever its label: a long thread title ("Reply to <thread>") ends in an ellipsis
+   instead of growing the field (field-sizing: content sizes it to the placeholder). */
+.nui-comment-reply-box .nui-comment-input:placeholder-shown { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nui-comment-reply-box .nui-comment-input::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .nui-comment-author { font-weight: 600; }
 .nui-comment-meta { color: hsl(var(--muted-foreground)); font-size: 12px; }

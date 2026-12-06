@@ -585,8 +585,9 @@ function CommentReadMark({ read, label }: { read: boolean; label: string }) {
 }
 
 /**
- * Who holds a comment thread, as its reply box names it ("Reply to Claude"): the agent outside Notis that holds it, else
- * what runs the thread a reply goes to. Null while that is not known or names nothing (the box then reads "Reply").
+ * Who holds a comment thread, as its reply box names it: the agent outside Notis that holds it ("Reply to Velvet Margin
+ * Echo"), else the thread a reply goes to ("Reply to Launch spec", "Reply to a new Claude thread"), what runs it when
+ * that thread has no title. Null while that is not known or names nothing (the box then reads "Reply").
  */
 export function commentThreadHolder(controller: CommentController, thread: CommentThread): {
   who: string; outside: boolean; harness: string | null; to: string;
@@ -611,8 +612,11 @@ export function commentThreadHolder(controller: CommentController, thread: Comme
   const harness = target && !('newThread' in target) ? target.harness ?? null : null;
   // Sent to no thread (SPC-2395): the reply box is a plain "Reply" and its pill says "To no thread".
   if (harness === NO_THREAD) return { who: '', outside: false, harness: NO_THREAD, to: controller.say('toNobody') };
-  return { who: commentHarnessName(harness) || controller.say('notis'), outside: false, harness: harness ?? 'notis',
-    to: commentThreadName(controller, target).to };
+  // A Notis thread is one agent (single-layer 1:1): the box names the thread ("Reply to Launch spec", "Reply to a new
+  // Claude thread"), and what runs it only when the thread has no title.
+  const name = commentThreadName(controller, target);
+  return { who: name.title || commentHarnessName(harness) || controller.say('notis'), outside: false, harness: harness ?? 'notis',
+    to: name.to };
 }
 
 /** Where a thread sits when it quotes no words: its point, its moment, its items or its item, else "Whole page". */

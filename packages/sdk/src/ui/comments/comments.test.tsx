@@ -499,7 +499,7 @@ const filterEntries = async () => {
   return entries;
 };
 const toastUndo = () => doc.querySelector('.nui-toast-btn') as HTMLButtonElement | null;
-/** Who a card's reply box names ("Reply to Claude", or plain "Reply" while nobody is known): where a reply goes. */
+/** Who a card's reply box names ("Reply to Deck polish", or plain "Reply" while nobody is known): where a reply goes. */
 const replyTo = (key: string) => doc.querySelector(`[data-thread="${key}"] .nui-comment-reply-box textarea`)!.getAttribute('placeholder');
 /** The thread a reply in this comment thread goes to, as the routing knows it (its title; null: none or not known). */
 const goesToTitle = (key: string) => (controller!.routing.known?.(key) === false ? null : controller!.routing.goesTo(key)?.title ?? null);
@@ -808,12 +808,12 @@ test('Where a reply goes is said once, by the reply box; "..." opens that thread
   };
   await mount(<Harness {...base} />, fakeRuntime(ROWS, [], { comments }));
   const box = (key: string) => doc.querySelector(`[data-thread="${key}"] .nui-comment-reply-box textarea`)!;
-  assert.equal(box('c1').getAttribute('placeholder'), 'Reply to Claude', 'the linked thread runs on Claude');
-  assert.equal(box('c1').getAttribute('aria-label'), 'Reply to Claude');
-  assert.equal(box('c2').getAttribute('placeholder'), 'Reply to Notis', 'no link yet: the best match, a Notis thread');
+  assert.equal(box('c1').getAttribute('placeholder'), 'Reply to Deck polish', 'the box names the linked thread (single-layer 1:1)');
+  assert.equal(box('c1').getAttribute('aria-label'), 'Reply to Deck polish');
+  assert.equal(box('c2').getAttribute('placeholder'), 'Reply to Q4 deck', 'no link yet: the best match, by its title');
   const card = doc.querySelector('[data-thread="c1"]')!;
   assert.equal(card.querySelector('[data-part="goes-to"]'), null, 'no Thread or Goes to line on the card');
-  assert.doesNotMatch(card.textContent!, /Deck polish|Goes to/, 'the thread is not named on the card');
+  assert.doesNotMatch(card.textContent!, /Deck polish|Goes to/, 'the thread is named by the reply box only, not on the card');
   // "..." opens the thread a reply goes to, and changes it.
   assert.deepEqual(await threadActions('c1'), ['copy-link', 'open-thread', 'change', 'edit', 'delete']);
   assert.match((await threadMenu('c1'))['open-thread']!.textContent!, /Open Deck polish in the chat/);
@@ -823,14 +823,14 @@ test('Where a reply goes is said once, by the reply box; "..." opens that thread
   await threadAction('c1', 'change');
   assert.deepEqual(picks, ['t-1']);
   assert.deepEqual(linked, [{ rootId: 'c1', pick: { threadId: 't-2', title: 'Chart work' }, primary: true }]);
-  assert.equal(box('c1').getAttribute('placeholder'), 'Reply to Notis', 'the pick shows at once');
+  assert.equal(box('c1').getAttribute('placeholder'), 'Reply to Chart work', 'the pick shows at once');
   assert.match((await threadMenu('c1'))['open-thread']!.textContent!, /Open Chart work in the chat/);
   await closeMenu();
 
   // A pick the host could not link says so instead of silently staying on the old thread.
   await mount(<Harness {...base} />, fakeRuntime(ROWS, [], { comments: { ...comments, link: async () => null } }));
   await threadAction('c1', 'change');
-  assert.equal(box('c1').getAttribute('placeholder'), 'Reply to Claude');
+  assert.equal(box('c1').getAttribute('placeholder'), 'Reply to Deck polish');
   assert.match(doc.body.textContent!, /Could not save that change/);
 
   await mount(<Harness {...base} />, fakeRuntime(ROWS, []));
@@ -1051,7 +1051,7 @@ test('An agent outside Notis holds its thread: the box replies to it, and your r
   assert.ok(!(await threadActions('c1')).includes('open-thread'), 'an agent outside Notis has no thread to open here');
   await threadAction('c1', 'change');
   assert.deepEqual(linked, [{ rootId: 'c1', pick: { threadId: 't-2', title: 'Chart work' }, primary: true }]);
-  assert.equal(card().querySelector('textarea')!.getAttribute('placeholder'), 'Reply to Notis');
+  assert.equal(card().querySelector('textarea')!.getAttribute('placeholder'), 'Reply to Chart work', 'the Notis thread, by its title');
   assert.equal(card().hasAttribute('data-outside'), false);
   assert.equal(mark(), null);
 
@@ -2642,7 +2642,7 @@ test('Where a reply goes: a failed links read is tried again, and a late answer 
     await settle();
     assert.equal(tries, 2, 'read again once');
     assert.equal(goesToTitle('c1'), 'Deck polish');
-    assert.equal(replyTo('c1'), 'Reply to Notis');
+    assert.equal(replyTo('c1'), 'Reply to Deck polish');
   } finally {
     console.warn = warn;
   }
@@ -2661,7 +2661,7 @@ test('Where a reply goes: a failed links read is tried again, and a late answer 
   await settle();
   assert.equal(asked, 1, 'a new transport object reads nothing again');
   assert.equal(goesToTitle('c1'), 'Deck polish');
-  assert.equal(replyTo('c1'), 'Reply to Notis');
+  assert.equal(replyTo('c1'), 'Reply to Deck polish');
 });
 
 test('Where a reply goes: nobody is named while it loads, and a page shown again knows its threads at once (QA5)', async () => {
@@ -2683,13 +2683,13 @@ test('Where a reply goes: nobody is named while it loads, and a page shown again
   await act(async () => { answers[0]!({ c1: [{ threadId: 't-1', title: 'Deck polish' }] }); });
   await settle();
   assert.equal(goesToTitle('c1'), 'Deck polish', 'a linked thread names its link at once');
-  assert.equal(replyTo('c1'), 'Reply to Notis');
+  assert.equal(replyTo('c1'), 'Reply to Deck polish');
   assert.equal(controller!.routing.known?.('c2'), false, 'no link: loading until the best match answers');
   assert.equal(replyTo('c2'), 'Reply');
   await act(async () => { bests[0]!({ threadId: 't-best', title: 'Q4 deck' }); });
   await settle();
   assert.equal(goesToTitle('c2'), 'Q4 deck');
-  assert.equal(replyTo('c2'), 'Reply to Notis');
+  assert.equal(replyTo('c2'), 'Reply to Q4 deck');
 
   // Another page, then this one again: the session's last answers show at once while they are read again.
   await rerender(<span />, runtime);
@@ -2724,7 +2724,7 @@ test('Where a reply goes: a failed best match names nobody and the To chip asks 
     await mount(<Harness {...base} />, withHostPanel(fakeRuntime(ROWS, [], { comments })));
     await settle();
     assert.equal(goesToTitle('c1'), 'Deck polish', 'a linked thread still names its link');
-    assert.equal(replyTo('c1'), 'Reply to Notis');
+    assert.equal(replyTo('c1'), 'Reply to Deck polish');
     assert.equal(replyTo('c2'), 'Reply', 'no link and no best match read: nobody is named, never "a new thread"');
     assert.equal(controller!.routing.lost?.('c2'), true);
     assert.ok(!(await threadActions('c2')).includes('change'));
@@ -2741,7 +2741,7 @@ test('Where a reply goes: a failed best match names nobody and the To chip asks 
   await mount(<Harness {...base} />, withHostPanel(fakeRuntime(ROWS, [], { comments })));
   await settle();
   assert.equal(goesToTitle('c2'), 'Q4 deck');
-  assert.equal(replyTo('c2'), 'Reply to Notis');
+  assert.equal(replyTo('c2'), 'Reply to Q4 deck');
 });
 
 test('Where a reply goes: a reply that wakes another person\'s agent names nobody, and is not read again (SPC-467)', async () => {
@@ -2758,7 +2758,7 @@ test('Where a reply goes: a reply that wakes another person\'s agent names nobod
   assert.equal(replyTo('c1'), 'Reply', 'neither the viewer\'s own link nor the best match is named');
   assert.deepEqual(await threadActions('c1'), ['copy-link', 'edit', 'delete'], 'no thread to open or change from this card');
   assert.deepEqual(controller!.routing.linksOf('c1').map(link => link.threadId), ['t-1'], 'the link itself stays listed');
-  assert.equal(replyTo('c2'), 'Reply to Notis');
+  assert.equal(replyTo('c2'), 'Reply to Q4 deck');
   assert.equal(goesToTitle('c2'), 'Q4 deck');
   const before = reads;
   for (let i = 0; i < 4; i += 1) await act(async () => { await sleep(1_000); });
@@ -2787,6 +2787,8 @@ test('The pane in the host panel: no browser button borders, quiet buttons, one-
   // A card's reply field is one quiet line; the paperclip and Send show once it is used.
   assert.match(css, /\.nui-comment-reply-box \.nui-comment-compose-box:not\(:focus-within\):not\(:hover\):not\(:has\(\.nui-comment-file\)\)\s+\.nui-comment-compose:has\(> \.nui-comment-input:placeholder-shown\) > \.nui-comment-icon-btn \{ display: none; \}/,
     'shown on hover too, so a click never lands on a button that hid as the focus moved (Safari)');
+  // An empty reply field is one line whatever its label: a long "Reply to <thread>" ends in an ellipsis.
+  assert.match(rule('.nui-comment-reply-box .nui-comment-input:placeholder-shown'), /white-space: nowrap; overflow: hidden; text-overflow: ellipsis;/);
   assert.match(rule('.nui-comment-compose > .nui-comment-input, .nui-comment-compose > .nui-comment-input:hover'), /background: transparent;/,
     'the reply field holds its buttons: one surface');
   assert.match(rule('.nui-comment-input'), /background: hsl\(var\(--foreground\) \/ \.05\);/, 'an edit field keeps its fill');
@@ -2889,13 +2891,13 @@ test('Where a reply goes: the agent thread a reply wakes comes ahead of the link
   assert.deepEqual(controller!.routing.linksOf('c2').map(ref => ref.threadId), ['t-2', 't-1']);
 });
 
-test('Where a reply goes: a pending thread names its harness and opens nothing', async () => {
+test('Where a reply goes: a pending thread names the new thread and its harness, and opens nothing', async () => {
   const comments: Partial<SpaceCommentsTransport> = {
     links: async () => ({ c1: [{ threadId: null, title: '', harness: 'claude', status: 'pending' }] }),
     openThread: () => { throw new Error('nothing to open'); },
   };
   await mount(<Harness {...base} />, fakeRuntime(ROWS, [], { comments }));
-  assert.equal(replyTo('c1'), 'Reply to Claude', 'the harness the new thread will run on');
+  assert.equal(replyTo('c1'), 'Reply to a new Claude thread', 'the new thread, on the harness it will run on');
   assert.ok(!(await threadActions('c1')).includes('open-thread'), 'no thread yet: nothing to open');
 });
 
@@ -3060,6 +3062,49 @@ test('Change to an agent outside Notis names it on the replies\' pill and puts i
   assert.equal(writes(calls, 'reply')[0]!.input.body, '@fred-and-the-machine please check');
   assert.deepEqual(linked, [], 'nothing is linked for it');
   assert.equal(controller!.routing.pendingMention?.('p1') ?? null, null, 'the next reply goes where the thread goes again');
+});
+
+test('The reply box names the Notis thread a reply goes to, an agent outside Notis or a picked @ by name, and nobody with no thread (single-layer 1:1)', async () => {
+  const claim = { threadId: null, title: 'Velvet Margin Echo', harness: 'claude_code', status: 'outside', subagent: 'Velvet Margin Echo',
+    via: 'claimed' as const, outside: true, agentId: 'declared:7c1d', agentName: 'Velvet Margin Echo', threadName: 'PR #3851', readAt: null };
+  const cases: Array<[string, SpaceCommentThreadRef[] | null, string, string]> = [
+    ['a linked thread, by its title', [{ threadId: 't-1', title: 'Launch spec', harness: 'claude' }],
+      'Reply to Launch spec', 'Répondre à Launch spec'],
+    ['a linked thread with no title, by what runs it', [{ threadId: 't-1', title: '', harness: 'claude' }],
+      'Reply to Claude', 'Répondre à Claude'],
+    ['a pending new Claude thread', [{ threadId: null, title: '', harness: 'claude', status: 'pending' }],
+      'Reply to a new Claude thread', 'Répondre à une nouvelle conversation Claude'],
+    ['no link and no best match: a new thread', null, 'Reply to a new thread', 'Répondre à une nouvelle conversation'],
+    ['an agent outside Notis, by its name', [claim], 'Reply to Velvet Margin Echo', 'Répondre à Velvet Margin Echo'],
+    ['sent to no thread: a plain Reply', [{ threadId: null, title: 'No thread', harness: 'none', status: 'none' }], 'Reply', 'Répondre'],
+  ];
+  for (const [what, links, en, fr] of cases) {
+    const comments: Partial<SpaceCommentsTransport> = {
+      links: async ({ rootIds }) => (links ? Object.fromEntries(rootIds.filter(key => key === 'c1').map(key => [key, links])) : {}),
+      bestMatch: async () => null,
+      pickThread: async () => null,
+      link: async () => null,
+    };
+    for (const [locale, label] of [['en', en], ['fr', fr]] as const) {
+      await mount(<Harness {...base} />, fakeRuntime(ROWS, [], { comments, locale }), locale);
+      await settle();
+      assert.equal(replyTo('c1'), label, `${what} (${locale})`);
+      const box = doc.querySelector('[data-thread="c1"] .nui-comment-reply-box textarea')!;
+      assert.equal(box.getAttribute('aria-label'), label, `${what}: the box is named as it reads (${locale})`);
+    }
+  }
+
+  // An agent outside Notis or a person picked with Change: the box names them until the next reply carries their @.
+  const comments: Partial<SpaceCommentsTransport> = {
+    links: async () => ({ c1: [{ threadId: 't-1', title: 'Launch spec', harness: 'claude' }] }),
+    pickThread: async () => ({ mention: 'velvet-margin-echo' }),
+    link: async () => null,
+  };
+  await mount(<Harness {...base} />, fakeRuntime(ROWS, [], { comments }));
+  await settle();
+  await act(async () => { await controller!.routing.change('c1', doc.body); });
+  await settle();
+  assert.equal(replyTo('c1'), 'Reply to Velvet Margin Echo', 'a picked @ is named, not the thread');
 });
 
 test('Tool bar and empty states: the idle hint follows the modes, Done is empty in its own words, names are unique', async () => {
@@ -3936,7 +3981,7 @@ test('French: a chip label keeps a narrow space before its colon, and conversati
   await click(barButton('more-button')!);
   assert.match(doc.body.textContent!, /Copier les changements depuis le dernier tour/);
   await key(doc.activeElement ?? doc.body, 'Escape');
-  assert.equal(replyTo('c1'), 'Répondre à Claude', 'a pending Claude thread: the reply box names who gets it');
+  assert.equal(replyTo('c1'), 'Répondre à une nouvelle conversation Claude', 'a pending Claude thread: the reply box names who gets it');
 });
 
 test('The host hears of thread and draft changes, not of every pointer move', async () => {
@@ -4326,7 +4371,7 @@ test('Where a reply goes: the real thread once the wake starts it; a pending lin
     assert.deepEqual(asked.slice(0, 2).map(keys => keys.includes('c1')), [true, true]);
     assert.deepEqual(asked[1], ['c1'], 'the pending root alone is read again');
     assert.equal(goesToTitle('c1'), 'Title pass', 'the pending link is read again until it names the thread');
-    assert.equal(replyTo('c1'), 'Reply to Claude');
+    assert.equal(replyTo('c1'), 'Reply to Title pass', 'the started thread, by its title');
     const reads = asked.length;
     await settle();
     assert.equal(asked.length, reads, 'a settled link is not read again');
@@ -4370,9 +4415,9 @@ test('Two pending new threads for different harnesses stay two links', async () 
     link: async () => ({ threadId: null, title: '', harness: 'codex', status: 'pending' }),
   };
   await mount(<Harness {...base} />, fakeRuntime(ROWS, [], { comments }));
-  assert.equal(replyTo('c1'), 'Reply to Claude');
+  assert.equal(replyTo('c1'), 'Reply to a new Claude thread');
   await threadAction('c1', 'change');
-  assert.equal(replyTo('c1'), 'Reply to Codex', 'the new Codex thread gets the reply');
+  assert.equal(replyTo('c1'), 'Reply to a new Codex thread', 'the new Codex thread gets the reply');
   assert.deepEqual(controller!.routing.linksOf('c1').map(ref => ref.harness), ['codex', 'claude']);
 });
 
