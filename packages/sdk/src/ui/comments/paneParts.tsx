@@ -18,7 +18,7 @@ import type { SpaceCommentThreadRef } from '../../space';
 import type { CommentWordKey } from './commentWords';
 import { archiveThenNext, commentPaneVisible, notifyReviewRunAction, notifyReviewRunAdvance, reviewRunHoldsKeys } from './reviewRun';
 import { revealInScroller } from './scrollReveal';
-import { elsewhere, outsideClaim, pickMentionText } from './useCommentRouting';
+import { elsewhere, outsideClaim } from './useCommentRouting';
 import { COMMENT_HARNESS_NAMES, CommentHarnessLogo, isHarness } from './agentRuntime';
 import type { CommentMode } from './commentModel';
 import type { CommentController, CommentStatusView } from './useComments';
@@ -330,11 +330,7 @@ export function CommentForPeopleNote({ controller, text }: { controller: Comment
  * ends with an ellipsis (never cut mid-word without one); its title attribute has it in full. When the words being
  * written @mention only people (`text`, SPC-1540) it reads "To Florian · wakes no agent" instead: no agent wakes.
  */
-export function CommentToChip({ controller, text = '', onMention }: {
-  controller: CommentController; text?: string;
-  /** An agent outside Notis picked: the box writes its @ in front of the words (SPC-1546). */
-  onMention?: (mention: string) => void;
-}) {
+export function CommentToChip({ controller, text = '' }: { controller: CommentController; text?: string }) {
   const ref = useRef<HTMLButtonElement>(null);
   const routing = controller.routing;
   const people = commentForPeople(controller, text);
@@ -343,10 +339,12 @@ export function CommentToChip({ controller, text = '', onMention }: {
     return <span className="nui-comment-to" data-part="to-chip" data-people="" title={to}><span>{to}</span></span>;
   }
   if (!routing.hasBestMatch && !routing.canPick && !routing.newPick) return null;
+  const mention = routing.pendingMention?.(null);
   // The best match could not be read: the chip offers the picker without naming a thread (never "To a new thread").
-  const unread = !routing.newPick && routing.bestMatchLost === true;
+  const unread = !mention && !routing.newPick && routing.bestMatchLost === true;
   if (unread && !routing.canPick) return null;
-  const named = unread ? { to: controller.say('toPick') } : commentThreadName(controller, routing.newPick ?? routing.bestMatch);
+  const named = mention ? { to: controller.say('toWho', { who: commentMentionName(mention) }) }
+    : unread ? { to: controller.say('toPick') } : commentThreadName(controller, routing.newPick ?? routing.bestMatch);
   if (!routing.canPick) return <span className="nui-comment-to" data-part="to-chip" title={named.to}><span>{named.to}</span></span>;
   return (
     <button ref={ref} type="button" className="nui-comment-to" data-part="to-chip" title={`${named.to}. ${controller.say('pickThread')}`}
@@ -354,7 +352,8 @@ export function CommentToChip({ controller, text = '', onMention }: {
       onClick={event => {
         stop(event);
         if (!ref.current) return;
-        void routing.pickForNew(ref.current).then(pick => { const mention = pickMentionText(pick); if (mention) onMention?.(mention); });
+        // An agent outside Notis or a person picked takes the chip's place (pendingMention), never the words.
+        void routing.pickForNew(ref.current);
       }}>
       <Icon name="arrow-bend-up-right" /><span>{named.to}</span>
     </button>
@@ -372,9 +371,9 @@ export function useAtThreadPicker(controller: CommentController) {
   return useCallback((value: string, field: HTMLElement, setValue?: (value: string) => void): string => {
     if (value === '@' && routing.canPick) {
       void routing.pickForNew(field).then(pick => {
-        const mention = pickMentionText(pick);
-        if ((pick && !mention) || !setValue) return;
-        setValue(mention ?? '@');
+        // Any pick leaves the box empty: an agent outside Notis or a person takes the To chip's place.
+        if (pick || !setValue) return;
+        setValue('@');
         // After React writes the @ back: the caret goes after it.
         setTimeout(() => {
           if (!(field instanceof field.ownerDocument.defaultView!.HTMLTextAreaElement) || !field.isConnected) return;
@@ -386,6 +385,14 @@ export function useAtThreadPicker(controller: CommentController) {
     }
     return value;
   }, [routing]);
+}
+
+/** The name a pending @ reads on the To pill ("@fred-and-the-machine " reads "Fred And The Machine"). */
+export function commentMentionName(mention: string): string {
+  const words = mention.trim().replace(/^@/, '').split('-').filter(Boolean);
+  // Each word capitalised, as an agent's band name reads (agentDisplayName) and a person's name ("alexandre" reads
+  // "Alexandre").
+  return words.map(word => word.charAt(0).toLocaleUpperCase() + word.slice(1)).join(' ') || agentDisplayName(mention);
 }
 
 /** The name of the agent outside Notis a `claimed` ref names, as its comments sign it. */

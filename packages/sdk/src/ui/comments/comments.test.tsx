@@ -32,6 +32,7 @@ import {
   subscribeReviewRunEvents, type ReviewRunEvent,
 } from './reviewRun';
 import { clearCommentRoutingCache } from './useCommentRouting';
+import { commentThreadHolder } from './CommentPane';
 import { CommentPageRootProvider } from './pageRoot';
 import { isCommentOnAnchor } from './commentModel';
 import { commentRow, memoryCommentStore, type MemoryCommentOp, type MemoryCommentStore } from '../../../design-system/runtime/memoryComments';
@@ -2968,7 +2969,7 @@ test('The To chip: "To a new thread" without a best match, clickable at any time
   assert.equal(next.value, '@', 'a dismissed picker puts the @ back, for a mention');
 });
 
-test('An agent outside Notis picked from the Agents list writes its @ into the comment and links nothing (SPC-1546)', async () => {
+test('An agent outside Notis picked takes the To chip\'s place; its @ goes in front of the words when sent, and nothing is linked (Flo, 2026-12-06)', async () => {
   const linked: unknown[] = [];
   const comments: Partial<SpaceCommentsTransport> = {
     bestMatch: async () => ({ threadId: 't-best', title: 'Deck polish' }),
@@ -2984,17 +2985,40 @@ test('An agent outside Notis picked from the Agents list writes its @ into the c
   const field = doc.querySelector('.nui-comment-new-box textarea') as HTMLTextAreaElement;
   await type(field, '@');
   await settle();
-  assert.equal(field.value, '@fred-and-the-machine ', 'the @ typed in the empty box becomes the agent\'s @');
-  assert.equal(controller!.routing.newPick, null, 'it is not kept as where the comment goes');
-  assert.match(chip().textContent!, /To Deck polish/);
+  assert.equal(field.value, '', 'the @ typed in the empty box is not written: the agent takes the chip');
+  assert.equal(controller!.routing.newPick, null, 'no thread is where the comment goes');
+  assert.match(chip().textContent!, /To Fred And The Machine/, 'the chip names the agent, never the thread it replaced');
   await type(field, 'please check');
   await click(chip());
   await settle();
-  assert.equal(field.value, '@fred-and-the-machine please check', 'picked again from the chip, the @ is not written twice');
+  assert.equal(field.value, 'please check', 'picked again from the chip, nothing is written into the words');
   await key(field, 'Enter');
   assert.equal(writes(calls, 'insert').length, 1);
-  assert.deepEqual(linked, [{ rootId: storeOf(runtime).rows.at(-1)!.id, pick: { threadId: 't-best', title: 'Deck polish' } }],
-    'only the best match is linked, as for any comment; the @ reaches the agent outside Notis');
+  assert.equal(storeOf(runtime).rows.at(-1)!.body, '@fred-and-the-machine please check', 'its @ goes in front of the words sent');
+  await settle();
+  assert.deepEqual(linked, [], 'no thread of the viewer\'s is linked: the @ reaches the agent outside Notis (SPC-1540)');
+  assert.equal(controller!.routing.pendingMention?.(null) ?? null, null, 'the next comment goes to the best match again');
+});
+
+test('Change to an agent outside Notis names it on the replies\' pill and puts its @ in front of the next reply; nothing is linked (Flo, 2026-12-06)', async () => {
+  const linked: unknown[] = [];
+  const comments: Partial<SpaceCommentsTransport> = {
+    links: async () => ({ p1: [{ threadId: 't-1', title: 'Deck polish', harness: 'notis' }] }),
+    pickThread: async () => ({ mention: 'fred-and-the-machine' }),
+    link: async input => { linked.push(input); return null; },
+  };
+  const calls: Call[] = [];
+  await mount(<Harness {...base} />, fakeRuntime([row('p1', { body: 'Tighten', slide: 'slide-1' })], calls, { comments }));
+  await settle();
+  const thread = () => controller!.threads.find(item => item.root.recordKey === 'p1')!;
+  await act(async () => { await controller!.routing.change('p1', doc.body); });
+  await settle();
+  assert.equal(controller!.routing.pendingMention?.('p1'), '@fred-and-the-machine ');
+  assert.match(commentThreadHolder(controller!, thread())!.to, /To Fred And The Machine/, 'the pill names the agent, not the thread');
+  await act(async () => { await controller!.actions.reply(thread(), 'please check'); });
+  assert.equal(writes(calls, 'reply')[0]!.input.body, '@fred-and-the-machine please check');
+  assert.deepEqual(linked, [], 'nothing is linked for it');
+  assert.equal(controller!.routing.pendingMention?.('p1') ?? null, null, 'the next reply goes where the thread goes again');
 });
 
 test('Tool bar and empty states: the idle hint follows the modes, Done is empty in its own words, names are unique', async () => {

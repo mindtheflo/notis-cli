@@ -52,17 +52,25 @@ export interface CommentRouting {
   newPick: SpaceCommentThreadDestination | null;
   /** True when the host has the @ thread picker. */
   canPick: boolean;
+  /**
+   * The agent outside Notis (its @, "@fred-and-the-machine ") or the person picked as who a comment goes to, for the
+   * next new comment (`rootKey` null) or a thread's replies (Flo, 2026-12-06): it takes the To pill's place instead of
+   * being written into the words, and its @ goes in front of the words when they are sent (SPC-1540 reaches it).
+   */
+  pendingMention?(rootKey: string | null): string | null;
+  /** Forgets a pending @ once the comment that carries it was sent. */
+  clearMention?(rootKey: string | null): void;
   /** True when the host can link a comment thread to a thread: the Goes to line shows Change. */
   canLink: boolean;
   /**
    * Opens the picker for the next new comment, under `anchor`. Resolves with the pick, or null when dismissed. A
-   * `mention` pick (an agent outside Notis, SPC-1546) is not kept as the destination: the caller writes its @.
+   * `mention` pick (an agent outside Notis or a person) is kept as the pending @ (`pendingMention`), shown on the pill.
    */
   pickForNew(anchor: HTMLElement): Promise<SpaceCommentThreadPick | null>;
   clearPick(): void;
   /**
-   * Change: opens the picker for a thread's replies and links the pick as where they go. Resolves with the @ to write
-   * into the reply when an agent outside Notis was picked (nothing is linked for it, SPC-1546), else null.
+   * Change: opens the picker for a thread's replies and links the pick as where they go. An agent outside Notis or a
+   * person picked links nothing: it becomes the replies' pending @ (`pendingMention`). Resolves with null.
    */
   change(rootKey: string, anchor: HTMLElement): Promise<string | null>;
   /** Links a new comment thread, once its first comment is saved, to the pick or the best match. */
@@ -232,6 +240,18 @@ export function useCommentRouting(input: {
   });
   useCommentHandover<Readonly<Record<string, SpaceCommentThreadDestination>>>(viewToken, handoverId, () => picks, setPicks);
   const newPick = picks[pickKey] ?? null;
+  // The pending @ of each new comment (`new\u0000<pickKey>`) and thread's replies (`root\u0000<root>`).
+  const [mentions, setMentions] = useState<Readonly<Record<string, string>>>({});
+  const mentionKey = useCallback((rootKey: string | null) => rootKey ? `root\u0000${rootKey}` : `new\u0000${pickKey}`, [pickKey]);
+  const setMention = useCallback((key: string, mention: string | null) => setMentions(current => {
+    if (mention) return current[key] === mention ? current : { ...current, [key]: mention };
+    if (!(key in current)) return current;
+    const next = { ...current };
+    delete next[key];
+    return next;
+  }), []);
+  const pendingMention = useCallback((rootKey: string | null) => mentions[mentionKey(rootKey)] ?? null, [mentions, mentionKey]);
+  const clearMention = useCallback((rootKey: string | null) => setMention(mentionKey(rootKey), null), [mentionKey, setMention]);
   const pickHeld = useRef(false);
   useEffect(() => {
     if (!newPick && !pickHeld.current) return;
@@ -425,13 +445,17 @@ export function useCommentRouting(input: {
     if (!host?.pickThread) return null;
     try {
       const pick = await host.pickThread({ anchor, current: pickId(newPick) ?? bestMatch?.threadId ?? null });
-      if (pick && !pickMentionText(pick)) setNewPick(pick as SpaceCommentThreadDestination, pickKey);
+      const mention = pickMentionText(pick);
+      // An agent outside Notis or a person takes the pill's place (Flo, 2026-12-06), never the words: its @ is added
+      // when the comment is sent. A thread picked after it takes the place back.
+      if (mention) { setNewPick(null, pickKey); setMention(mentionKey(null), mention); }
+      else if (pick) { setNewPick(pick as SpaceCommentThreadDestination, pickKey); setMention(mentionKey(null), null); }
       return pick ?? null;
     } catch (error) {
       console.warn('[comments] thread picker failed', error);
       return null;
     }
-  }, [newPick, bestMatch, pickKey, setNewPick]);
+  }, [newPick, bestMatch, pickKey, setNewPick, setMention, mentionKey]);
 
   /** Puts `thread` first in a root's links and returns the write's number (a later read never overwrites it). */
   const remember = useCallback((rootKey: string, thread: SpaceCommentThreadRef) => {
@@ -509,22 +533,28 @@ export function useCommentRouting(input: {
     }
     if (!pick) return null;
     const mention = pickMentionText(pick);
-    if (mention) return mention;
+    // An agent outside Notis or a person: the replies' pill names it and its @ goes in front of the next reply.
+    if (mention) { setMention(mentionKey(rootKey), mention); return null; }
+    setMention(mentionKey(rootKey), null);
     await linkShown(rootKey, pick as SpaceCommentThreadDestination, true, true);
     return null;
-  }, [database, linkShown, knownLinks]);
+  }, [database, linkShown, knownLinks, setMention, mentionKey]);
 
   const linkNew = useCallback(async (rootKey: string) => {
-    const pick = newPick ?? bestMatch;
+    // A comment sent to an agent outside Notis or a person carries its @ and links no thread of the viewer's.
+    const mentioned = Boolean(mentions[mentionKey(null)]);
+    setMention(mentionKey(null), null);
+    const pick = mentioned ? null : newPick ?? bestMatch;
     setNewPick(null, pickKey);
     if (!pick || !transportRef.current?.link) return;
     // Only a pick someone made says it failed; the best match failing quietly leaves "a new thread".
     await linkShown(rootKey, pick, false, Boolean(newPick));
-  }, [newPick, bestMatch, linkShown, pickKey, setNewPick]);
+  }, [newPick, bestMatch, linkShown, pickKey, setNewPick, mentions, mentionKey, setMention]);
 
   const saving = useCallback((rootKey: string) => savingIds.has(linkId(database, rootKey)), [savingIds, database]);
 
-  const clearPick = useCallback(() => setNewPick(null, pickKey), [pickKey, setNewPick]);
+  const clearPick = useCallback(() => { setNewPick(null, pickKey); setMention(mentionKey(null), null); },
+    [pickKey, setNewPick, setMention, mentionKey]);
   const hostOpens = Boolean(transport?.openThread);
   const open = useMemo(() => hostOpens ? (threadId: string) => transportRef.current?.openThread?.(threadId) : fallbackOpen,
     [hostOpens, fallbackOpen]);
@@ -533,7 +563,7 @@ export function useCommentRouting(input: {
 
   return useMemo(() => ({
     links: canRead, linksOf, goesTo, bestMatch, bestMatchLost, hasBestMatch, newPick,
-    canPick, canLink, pickForNew, clearPick, change, linkNew, saving, reread, known, lost, open,
-  }), [canRead, linksOf, goesTo, bestMatch, bestMatchLost, hasBestMatch, newPick, canPick, canLink, pickForNew, clearPick,
-    change, linkNew, saving, reread, known, lost, open]);
+    canPick, canLink, pendingMention, clearMention, pickForNew, clearPick, change, linkNew, saving, reread, known, lost, open,
+  }), [canRead, linksOf, goesTo, bestMatch, bestMatchLost, hasBestMatch, newPick, canPick, canLink, pendingMention, clearMention,
+    pickForNew, clearPick, change, linkNew, saving, reread, known, lost, open]);
 }

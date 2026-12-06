@@ -65,12 +65,12 @@ import { useHandedPaneKey } from './handover';
 import { usePaneOutlet } from './paneOutlet';
 import { archiveThenNext, holdReviewRunKeys, notifyReviewRunAction, selectedCardTakesKeys, useNextCardComesIntoPlace, useReviewRunPane } from './reviewRun';
 import {
-  advanceCommentCard, COMMENT_MODE_ICON, COMMENT_MODE_WORD, commentHarnessName, commentOutsideClaim, commentOutsideName, commentOutsideUnread,
+  advanceCommentCard, COMMENT_MODE_ICON, COMMENT_MODE_WORD, commentHarnessName, commentMentionName, commentOutsideClaim, commentOutsideName, commentOutsideUnread,
   commentThreadName, CommentListLoading, CommentListMore, CommentModeHint, CommentPaneKeys, CommentThreadList, CommentPaneBar, CommentToChip, CommentForPeopleNote,
   commentIdleHint, commentItemNames, useAtThreadPicker, usePaneFocusKeeper, useThreadScroller,
   type CommentListOptions,
 } from './paneParts';
-import { elsewhere, outsideClaim, pickMentionText, withPickMention } from './useCommentRouting';
+import { elsewhere, outsideClaim } from './useCommentRouting';
 import { isCommentUiTarget, isOnElementScrollbar, isSurfaceOverlayChild, measureCommentSurface, useCommentPageRoot, useHasExplicitPagePins } from './pageRoot';
 import type { CommentController, CommentFile } from './useComments';
 
@@ -595,6 +595,12 @@ export function commentThreadHolder(controller: CommentController, thread: Comme
   const rootKey = thread.root.recordKey;
   if (!routing.links || rootKey.startsWith('draft-') || routing.lost?.(rootKey)) return null;
   if (routing.known && !routing.known(rootKey)) return null;
+  // An agent outside Notis or a person picked with Change: the pill names them until the next reply carries its @.
+  const mention = routing.pendingMention?.(rootKey);
+  if (mention) {
+    const who = commentMentionName(mention);
+    return { who, outside: false, harness: null, to: controller.say('toWho', { who }) };
+  }
   const target = routing.goesTo(rootKey);
   // A plain reply wakes an agent another person runs: no name rather than a thread it does not go to (SPC-467).
   if (elsewhere(target)) return null;
@@ -731,7 +737,6 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
   // Other on a question, and its number: the reply box takes the caret, whoever draws it.
   const [focusToken, setFocusToken] = useState(0);
   // A picked agent outside Notis's @ for a reply box the host draws (its text is the host's, SPC-1546).
-  const [replyMention, setReplyMention] = useState<{ token: number; text: string } | null>(null);
   const openReply = () => { setFocusToken(value => value + 1); replyRef.current?.focus({ preventScroll: true }); };
   // Other on a question (its row or its number): the reply written next answers that question in the person's own
   // words (`answer_to`), so it stops waiting like a picked option does. The choice is kept with the reply's draft key, so
@@ -920,8 +925,8 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
     }),
     dismiss: () => undefined,
     canWrite: controller.canWrite, attach: controller.attach === 'on', transcribe: controller.transcribe ?? null, focusToken,
-    autoFocus: false, mention: replyMention,
-  }, [replyLabel, holder?.to, holder?.outside, holder?.harness, canChange, controller.canWrite, controller.attach, controller.transcribe, focusToken, replyMention]);
+    autoFocus: false,
+  }, [replyLabel, holder?.to, holder?.outside, holder?.harness, canChange, controller.canWrite, controller.attach, controller.transcribe, focusToken]);
   // The thread an agent's comment came from, for its quieter line: the one it declared (an agent outside Notis), else
   // the title of the linked thread it ran in.
   const linkTitles = new Map(controller.routing.links ? controller.routing.linksOf(root.recordKey).map(link => [link.threadId, link.title]) : []);
@@ -1000,14 +1005,8 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
           <Menu.Item icon="arrow-bend-up-right" disabled={controller.routing.saving?.(root.recordKey)}
             onSelect={() => {
               if (!actionsRef.current) return;
-              // An agent outside Notis picked: its @ goes in front of the reply (SPC-1546).
-              void controller.routing.change(root.recordKey, actionsRef.current)
-                .then(mention => {
-                  if (!mention) return;
-                  // The host's box writes it (its text is its own); the pane's own box takes it in its draft.
-                  if (replySlot) setReplyMention(current => ({ token: (current?.token ?? 0) + 1, text: mention }));
-                  else setDraft(withPickMention(draftNow.current, mention));
-                });
+              // An agent outside Notis or a person picked takes the reply pill's place; its @ goes in front when sent.
+              void controller.routing.change(root.recordKey, actionsRef.current);
             }}>
             <span data-thread-action="change">{controller.say('changeWho')}</span>
           </Menu.Item>
@@ -1263,6 +1262,15 @@ function newCommentTo(controller: CommentController): HostComposerTo | null {
   if (!routing.hasBestMatch && !routing.canPick && !routing.newPick) return null;
   const unread = !routing.newPick && routing.bestMatchLost === true;
   if (unread && !routing.canPick) return null;
+  const mention = routing.pendingMention?.(null);
+  if (mention) {
+    return {
+      label: controller.say('toWho', { who: commentMentionName(mention) }), outside: false, outsideLabel: controller.say('outsideNotis'),
+      harness: null,
+      pick: routing.canPick ? anchor => routing.pickForNew(anchor).then(picked => Boolean(picked)) : undefined,
+      pickLabel: controller.say('pickThread'),
+    };
+  }
   const pick = routing.newPick ?? routing.bestMatch;
   const ref = pick && 'threadId' in pick ? pick : null;
   const outside = outsideClaim(ref);
@@ -1271,7 +1279,8 @@ function newCommentTo(controller: CommentController): HostComposerTo | null {
       : unread ? controller.say('toPick') : commentThreadName(controller, pick).to,
     outside, outsideLabel: controller.say('outsideNotis'),
     harness: ref?.harness ?? (pick && 'newThread' in pick ? pick.newThread : null),
-    pick: routing.canPick ? anchor => routing.pickForNew(anchor).then(picked => pickMentionText(picked) ?? Boolean(picked)) : undefined,
+    // A pick takes the pill's place, an agent outside Notis or a person too (its @ goes in front when sent).
+    pick: routing.canPick ? anchor => routing.pickForNew(anchor).then(picked => Boolean(picked)) : undefined,
     pickLabel: controller.say('pickThread'),
   };
 }
@@ -1362,7 +1371,7 @@ export function NewCommentFrame({ controller, label, quote, place, where, body, 
         <>
           {/* Where it goes, then what it is on: the pills of the box, never a title or a quote box of their own. */}
           <div className="nui-comment-box-pills" data-part="box-pills">
-            <CommentToChip controller={controller} text={body} onMention={mention => setBody(withPickMention(body, mention))} />
+            <CommentToChip controller={controller} text={body} />
             {quote ? (
               <span className="nui-comment-pill" data-pill="quote" title={quote}><Icon name={COMMENT_MODE_ICON.text} /><span>{quote}</span></span>
             ) : place ? (

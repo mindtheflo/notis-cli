@@ -36,7 +36,7 @@ import { COMMENT_FOCUS_PARAM, useCommentFocusParam } from './hostComments';
 import { useCommentLaterAction, useCommentThreadMarks, useWaitingCommentThreads, type CommentThreadView } from './hostPanel';
 import { measureCommentSurface, swallowNextClick, type CommentSurfaceMetrics } from './pageRoot';
 import { releaseReviewRunKept, reviewRunAnswered, reviewRunKept, reviewRunRevisited, useReviewRunAnswered } from './reviewRun';
-import { useCommentRouting, type CommentRouting } from './useCommentRouting';
+import { useCommentRouting, withPickMention, type CommentRouting } from './useCommentRouting';
 
 /** Which threads the pane lists: the current anchor's, or every thread in the scope. */
 export type CommentAnchorFilter = 'anchor' | 'all';
@@ -780,6 +780,7 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   });
   const linkNew = routing.linkNew;
   const rereadLinks = routing.reread;
+  const { pendingMention, clearMention } = routing;
 
   const checkpoint = useMemo(() => {
     const saved = scope?.checkpoint ?? null;
@@ -1170,9 +1171,13 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
     const requestId = newCommentId();
     const tempKey = `draft-${requestId}`;
     const where = input.reply ? null : commentAnchorOfDraft(input.place);
+    // The agent outside Notis or the person the pill names (a pick, Flo 2026-12-06): its @ goes in front of the words.
+    const mentionRoot = input.reply ? input.reply.root.recordKey : null;
+    const mention = pendingMention?.(mentionRoot) ?? null;
+    const body = mention ? withPickMention(input.body, mention) : input.body;
     const root = input.reply?.root ?? null;
     const comment: CommentRecord = {
-      id: tempKey, recordKey: tempKey, revision: 0, body: input.body,
+      id: tempKey, recordKey: tempKey, revision: 0, body,
       scopeIds: root ? [...root.scopeIds] : pageKey ? [pageKey] : [],
       anchorIds: root ? [...root.anchorIds] : [...(where?.anchor_keys ?? [])],
       thread: root ? root.recordKey : '', author: me,
@@ -1191,15 +1196,17 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
     try {
       let row: SpaceCommentRow;
       if (input.reply) {
-        row = await transport.reply({ root_id: input.reply.root.recordKey, body: input.body,
+        row = await transport.reply({ root_id: input.reply.root.recordKey, body,
           ...(input.reply.answerTo ? { answer_to: input.reply.answerTo } : {}),
           ...(files.length ? { attachments: sentFiles(files) } : {}), request_id: requestId });
       } else {
-        const insert: SpaceCommentInsert = { ...where!, page_key: pageKey, view, body: input.body,
+        const insert: SpaceCommentInsert = { ...where!, page_key: pageKey, view, body,
           ...(files.length ? { attachments: sentFiles(files) } : {}), request_id: requestId };
         row = await transport.insert(insert);
       }
       keep(row);
+      // A new comment's @ is forgotten when it is linked (linkNew); a reply's here.
+      if (mention && mentionRoot) clearMention?.(mentionRoot);
       return row;
     } catch (error) {
       fail(error);
@@ -1207,7 +1214,7 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
     } finally {
       setDrafts(current => current.filter(draft => draft.comment.recordKey !== tempKey));
     }
-  }, [canWrite, pageKey, view, me, viewer?.id, keep, fail]);
+  }, [canWrite, pageKey, view, me, viewer?.id, keep, fail, pendingMention, clearMention]);
 
   // Rights (SPC-128): your own comments; a whole thread or someone else's comment needs Space edit rights.
   const own = useCallback((comment: CommentRecord) => Boolean(viewer) && !comment.recordKey.startsWith('draft-')
