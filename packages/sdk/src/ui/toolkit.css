@@ -1304,18 +1304,16 @@ tr.nui-row[data-drop="after"] > td { box-shadow: inset 0 -2px 0 hsl(var(--nui-bl
    bottom of what shows, never inside the scrolled content. */
 .nui-comment-pane { position: relative; display: flex; flex-direction: column; box-sizing: border-box; height: 100%;
   min-width: 0; min-height: 0; overflow: hidden; font-size: 13px; line-height: 1.45; color: hsl(var(--foreground)); }
-/* The pane's one header row: the host's Chat | Comments switch (the `lead` slot), New comment, Filter, "...", then the
-   host's close button (the `trail` slot). It stays on top of the list with the pane's background, so a scrolled card
-   never shows through it. The same row on a phone and a computer; a phone's buttons are 44px tall. It is the query
-   container `comments-head` its host's slotted parts read (Flo, 2026-12-04: "It needs to fit on the first line"):
-   under 36rem the host draws Chat | Comments as icons with corner numbers, so the row is one line at 420px and 390px
-   with every number showing. Menus and hovers open in the pane's layer, outside the row. */
-.nui-comment-bar { container: comments-head / inline-size; position: relative; z-index: 2; display: flex; flex-wrap: wrap; justify-content: flex-end; flex: none; align-items: center; gap: 2px; box-sizing: border-box;
+/* The pane's one header row: the host's Chat | Comments switch (the `lead` slot), the five-position switch (`views`),
+   New comment, Filter, "...", then the host's pile position, help and close button (`trail`). It stays on top of the
+   list with the pane's background, so a scrolled card never shows through it. One line exclusively at every width
+   (Flo, 2026-12-05: "This needs to fit on one line exclusively"): it is the query container `comments-head` its host's
+   slotted parts read; under 44rem (704 px: the right panel's 420 px, 400 px tablet, 360 px minimum and phones) Chat |
+   Comments draws as icons with corner numbers and the row's own buttons tighten so every control fits on one line with
+   zero wrapping or clipping. Menus and hovers open in the pane's layer, outside the row. */
+.nui-comment-bar { container: comments-head / inline-size; position: relative; z-index: 2; display: flex; flex-wrap: nowrap; justify-content: flex-end; flex: none; align-items: center; gap: 0; box-sizing: border-box;
   min-height: 57px; padding: 12px 12px 12px 16px; border-bottom: 1px solid hsl(var(--border) / .4); background: hsl(var(--background)); }
-/* Only a row that still cannot hold every control (the list's row in a review run: New comment, "...", "‹ 2/5 ›" and
-   close together need about 450px) puts its last ones on a second line at the right edge, the size button last, rather
-   than past the edge. */
-.nui-comment-bar-gap { flex: 1 1 0; min-width: 4px; }
+.nui-comment-bar-gap { flex: 1 1 0; min-width: 2px; }
 .nui-comment-bar ::slotted(*) { flex: none; }
 .nui-comment-bar-btn { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center;
   width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: hsl(var(--foreground));
@@ -1364,6 +1362,30 @@ tr.nui-row[data-drop="after"] > td { box-shadow: inset 0 -2px 0 hsl(var(--nui-bl
      "...", the size button). */
   .nui-comment-bar-btn[data-part="waiting-toggle"] { width: 36px; min-width: 36px; padding: 0; }
   .nui-comment-bar-btn[data-part="waiting-toggle"] :is(.nui-comment-count, .nui-comment-bar-label) { display: none; }
+}
+@media (min-width: 576px) {
+  /* Desktop (420px default, 360px minimum) and tablet (400px slide-over): keep Chat | Comments, the five-position
+     switch, +, "...", "‹ 12/56 ›", ? and close strictly on one line with no wrapping or horizontal overflow. */
+  @container comments-head (max-width: 43.999rem) {
+    .nui-comment-bar-views { margin-left: 2px; }
+    .nui-comment-bar-gap { min-width: 0; }
+    .nui-comment-bar-btn { width: 24px; height: 28px; border-radius: 7px; }
+    .nui-comment-bar-btn .nui-icon { width: 15px; height: 15px; }
+    .nui-comment-bar-btn[data-active]::after { top: 4px; right: 4px; width: 5px; height: 5px; }
+    .nui-comment-bar-btn[data-part="waiting-toggle"] { width: auto; height: 32px; }
+  }
+  @container comments-head (max-width: 22.999rem) {
+    .nui-comment-bar-btn { width: 22px; }
+    .nui-comment-bar-btn[data-part="waiting-toggle"] { width: auto; }
+  }
+}
+@media (min-width: 576px) and (max-width: 1023px) {
+  @container comments-head (max-width: 43.999rem) {
+    /* Tablet slide-over (400px): compact width so all controls fit one line, touch-tall 44px height. */
+    .nui-comment-bar-btn { height: 44px; border-radius: 14px; }
+    .nui-comment-bar-btn[data-part="waiting-toggle"] { height: 44px; }
+    .nui-comment-bar-btn[data-active]::after { top: 10px; right: 4px; }
+  }
 }
 .nui-comment-pane-scroll { display: flex; flex: 1 1 auto; flex-direction: column; gap: 12px; min-height: 0;
   overflow-y: auto; overscroll-behavior: contain; padding: 12px 16px 16px; }

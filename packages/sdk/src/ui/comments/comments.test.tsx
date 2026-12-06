@@ -3196,11 +3196,15 @@ test('At 390 px the overlay tool bar draws in the layer root, so a card that cli
   }
 });
 
-test('CommentPane header on a phone: the toggle keeps only its icon, and a row too full wraps to the right edge, never past it', () => {
+test('CommentPane header stays on one line exclusively at every width, never wrapping to a second line (Flo, 2026-12-05)', () => {
   const css = readFileSync(new URL('../toolkit.css', import.meta.url), 'utf8');
   const bar = /\n\.nui-comment-bar \{([^}]*)\}/.exec(css)?.[1] ?? '';
-  assert.match(bar, /flex-wrap: wrap; justify-content: flex-end;/, 'a run\'s place on a 390px phone sends the last controls to a second line at the right');
+  assert.match(bar, /flex-wrap: nowrap; justify-content: flex-end;/, 'the header row never wraps onto a second line');
+  assert.doesNotMatch(bar, /flex-wrap: wrap/, 'never wraps to a second line');
   assert.doesNotMatch(bar, /overflow/, 'nothing is cut at the panel\'s edge');
+  assert.match(css, /@container comments-head \(max-width: 43\.999rem\)/, 'tightens bar controls under 44rem so all controls fit one line at 420px and 400px');
+  assert.match(css, /@container comments-head \(max-width: 22\.999rem\)/, 'tightens further under 23rem content box (396px panel width) down to the 360px minimum width');
+  assert.match(css, /@media \(min-width: 576px\) and \(max-width: 1023px\) \{[\s\S]*?\.nui-comment-bar-btn\[data-part="waiting-toggle"\] \{ height: 44px; \}/, 'tablet waiting-toggle keeps 44px touch height beside compact bar buttons');
   const phone = css.split('@media (max-width: 575px) {').slice(1).map(part => part.slice(0, part.indexOf('\n}\n')))
     .find(part => part.includes('waiting-toggle')) ?? '';
   assert.match(phone, /\.nui-comment-bar-btn\[data-part="waiting-toggle"\] \{ width: 36px; min-width: 36px; padding: 0; \}/);
