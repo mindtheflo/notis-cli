@@ -32,7 +32,7 @@ export {
   REVIEW_RUN_TRAVEL_MS, cardComesIntoPlace, cardThatTookThePlace, emitReviewRunEvent, markReviewRunAnswered, publishReviewRunPane, reviewRunAnswered, reviewRunCommands,
   markReviewRunRevisit, registerReviewRunBack, reviewRunHost, reviewRunPane, reviewRunRevisited, resetReviewRunAnswered, resetReviewRunRevisits, setReviewRunHost,
   subscribeReviewRunAnswered, subscribeReviewRunEvents,
-  subscribeReviewRunHost, subscribeReviewRunPane, unmarkReviewRunAnswered,
+  subscribeReviewRunHost, subscribeReviewRunPane, unmarkReviewRunAnswered, useReviewRunAnswered,
   type ReviewRunEvent, type ReviewRunHost, type ReviewRunPaneState, type ReviewRunSheet,
 } from './reviewRun';
 // A new version of an open page: the host draws the pane itself so it outlives the view (`paneOutlet`), hands what

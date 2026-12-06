@@ -201,6 +201,21 @@ export function resetReviewRunAnswered(): void {
   answered.clear();
   emitAnswered();
 }
+/** Stops keeping answered cards listed under Focus while preserving their waiting hold until the server catches up. */
+export function releaseReviewRunKept(keys?: Iterable<string>): void {
+  let changed = false;
+  if (keys) {
+    for (const key of keys) {
+      const entry = answered.get(key);
+      if (entry?.kept) { entry.kept = false; changed = true; }
+    }
+  } else {
+    for (const entry of answered.values()) {
+      if (entry.kept) { entry.kept = false; changed = true; }
+    }
+  }
+  if (changed) emitAnswered();
+}
 
 /**
  * The cards Previous went back to (SPC-2073): listed under "Waiting for you" whatever happened to them (answered, Done),
@@ -251,6 +266,8 @@ export type ReviewRunAction = {
   kind: 'answered' | 'replied' | 'done'; key: string;
   /** An option picked: whether its write was saved. A refused answer was never given: the thread waits again. */
   saved?: Promise<boolean>;
+  /** Whether the thread was waiting right before this action mutated optimistic thread state. */
+  wasWaiting?: boolean;
 };
 
 const actionListeners = new Set<(action: ReviewRunAction) => boolean>();
@@ -490,47 +507,84 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
     emitReviewRunEvent({ type: 'end', advance: true });
   };
 
+  // Leaving the pane (closing Comments, switching conversations or spaces) drops cards kept listed in Focus.
+  useEffect(() => () => {
+    releaseReviewRunKept(live.current.controller.threads.map(thread => thread.root.recordKey));
+  }, []);
+
   // What a card reports. Done always moves on; an answer and a sent reply move on with the setting, else they stay.
   useEffect(() => {
     const listener = (action: ReviewRunAction): boolean => {
       const now = live.current;
-      if (!mainPane(rootRef.current) || !now.controller.waitingFilter) return false;
+      const waitsNow = (thread: CommentThread | undefined) => action.wasWaiting ?? (thread ? now.controller.waits(thread) : false);
+      if (!mainPane(rootRef.current) || !now.controller.waitingFilter) {
+        const thread = threadOf(action.key);
+        if (!thread || reviewRunAnswered(action.key) || !waitsNow(thread)) return false;
+        if (action.kind === 'done') {
+          doneHere.current.set(action.key, false);
+          lastDone.current = action.key;
+          markReviewRunAnswered(action.key, false);
+          emitReviewRunEvent({ type: 'answered', key: action.key });
+          return false;
+        }
+        void action.saved?.then((ok) => {
+          if (ok) return;
+          unmarkReviewRunAnswered(action.key);
+          emitReviewRunEvent({ type: 'restored', key: action.key });
+        });
+        // Out of a run: no card moves, yet the thread stops waiting at once (under Focus in a conversation's Comments it
+        // stays listed in place with its answer or reply).
+        markReviewRunAnswered(action.key, now.controller.waitingFilter);
+        emitReviewRunEvent({ type: 'answered', key: action.key });
+        return false;
+      }
       if (action.kind === 'done') {
         const thread = threadOf(action.key);
         if (!thread || thread.root.status !== 'Open') return true;
+        const shouldEmit = !reviewRunAnswered(action.key) && waitsNow(thread);
         // The next card is read before the archive takes this one out of the list.
         const keys = cardKeys();
         const index = keys.indexOf(action.key);
         const next = keys[index + 1] ?? keys.find(item => item !== action.key);
         now.controller.actions.archive(thread.root);
-        doneHere.current.set(action.key, false);
         lastDone.current = action.key;
-        emitReviewRunEvent({ type: 'answered', key: action.key });
+        if (shouldEmit) {
+          doneHere.current.set(action.key, false);
+          emitReviewRunEvent({ type: 'answered', key: action.key });
+        }
         if (next && select(next, 'next', 'answer')) return true;
         now.controller.setThreadKey(null);
         emitReviewRunEvent({ type: 'end', advance: true });
         return true;
       }
+      const thread = threadOf(action.key);
+      const shouldEmit = !reviewRunAnswered(action.key) && waitsNow(thread);
       // An answer the server refuses was never given: the thread waits again and the host's numbers come back. When
       // the run has nothing selected by then (it had reached its end), the card that came back is selected.
-      void action.saved?.then((ok) => {
-        if (ok) return;
-        unmarkReviewRunAnswered(action.key);
-        emitReviewRunEvent({ type: 'restored', key: action.key });
-        if (live.current.controller.threadKey) return;
-        const view = rootRef.current?.ownerDocument.defaultView;
-        view?.setTimeout(() => { if (!live.current.controller.threadKey && cardOf(action.key)) select(action.key, 'previous', 'step'); }, 60);
-      });
+      if (shouldEmit) {
+        void action.saved?.then((ok) => {
+          if (ok) return;
+          unmarkReviewRunAnswered(action.key);
+          emitReviewRunEvent({ type: 'restored', key: action.key });
+          if (live.current.controller.threadKey) return;
+          const view = rootRef.current?.ownerDocument.defaultView;
+          view?.setTimeout(() => { if (!live.current.controller.threadKey && cardOf(action.key)) select(action.key, 'previous', 'step'); }, 60);
+        });
+      }
       if (!now.run.advance) {
         // The setting is off: the answer stays in view on its card, and only the count changes.
-        markReviewRunAnswered(action.key, true);
-        emitReviewRunEvent({ type: 'answered', key: action.key });
+        if (shouldEmit) {
+          markReviewRunAnswered(action.key, true);
+          emitReviewRunEvent({ type: 'answered', key: action.key });
+        }
         return true;
       }
       // The next card is read while this one is still listed, then it leaves the list.
       moveOn(action.key);
-      markReviewRunAnswered(action.key, false);
-      emitReviewRunEvent({ type: 'answered', key: action.key });
+      if (shouldEmit) {
+        markReviewRunAnswered(action.key, false);
+        emitReviewRunEvent({ type: 'answered', key: action.key });
+      }
       return true;
     };
     actionListeners.add(listener);
@@ -548,6 +602,7 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
       if (thread.root.status !== 'Open') { if (!archived) doneHere.current.set(key, true); continue; }
       if (!archived) continue;
       doneHere.current.delete(key);
+      unmarkReviewRunAnswered(key);
       emitReviewRunEvent({ type: 'restored', key });
     }
   });
@@ -574,7 +629,7 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
         return key ? select(key, 'previous', 'step') : false;
       },
       setWaiting: next => {
-        if (!next) { resetReviewRunAnswered(); resetReviewRunRevisits(); }
+        if (!next) { releaseReviewRunKept(); resetReviewRunRevisits(); }
         live.current.controller.setWaitingFilter(next);
       },
     });
@@ -587,7 +642,7 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
   useEffect(() => {
     if (!run.active || !ready || consumed.current === run.startToken || !mainPane(rootRef.current)) return undefined;
     if (!waitingOn) {
-      resetReviewRunAnswered();
+      releaseReviewRunKept();
       controller.setWaitingFilter(true);
       if (controller.anchors.length) controller.setFilter('all');
       return undefined;

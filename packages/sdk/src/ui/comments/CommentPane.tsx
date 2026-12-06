@@ -689,11 +689,17 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
     // The reply shows in the thread at once, so the box empties at once too; a failed save puts the text back, and the
     // attached files stay until the save succeeds.
     const text = draft.trim();
+    const wasWaiting = controller.waits(thread);
+    const previousOpened = openedAsks;
     setDraft('');
+    setOpenedAsks(current => current.size ? new Set() : current);
     const ok = await actions.reply(thread, text, files.ready, otherAnswers());
     setSending(false);
-    if (ok) { armedOther.delete(otherKey); files.clear(); notifyReviewRunAction({ kind: 'replied', key: root.recordKey }); }
-    else setDraft(draftNow.current.trim() ? `${text}\n${draftNow.current}` : text);
+    if (ok) { armedOther.delete(otherKey); files.clear(); notifyReviewRunAction({ kind: 'replied', key: root.recordKey, wasWaiting }); }
+    else {
+      setDraft(draftNow.current.trim() ? `${text}\n${draftNow.current}` : text);
+      if (previousOpened.size) setOpenedAsks(current => (current.size ? current : previousOpened));
+    }
   };
   // Other on a question, and its number: the reply box takes the caret, whoever draws it.
   const [focusToken, setFocusToken] = useState(0);
@@ -732,11 +738,15 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
   const answer = (comment: CommentRecord, choice: string) => {
     // One answer per question: a second key or press in the same instant, before the first shows, does nothing.
     if (actions.answering(comment.recordKey)) return;
+    const wasWaiting = controller.waits(thread);
     const saved = actions.answer(comment, choice);
-    notifyReviewRunAction({ kind: 'answered', key: root.recordKey, saved });
+    notifyReviewRunAction({ kind: 'answered', key: root.recordKey, saved, wasWaiting });
   };
   // Done: in a review run the run archives and moves on; else the card archives and the next one takes the selection.
-  const done = () => { if (!notifyReviewRunAction({ kind: 'done', key: root.recordKey })) archiveThenNext(controller, root, cardRef.current); };
+  const done = () => {
+    const wasWaiting = controller.waits(thread);
+    if (!notifyReviewRunAction({ kind: 'done', key: root.recordKey, wasWaiting })) archiveThenNext(controller, root, cardRef.current);
+  };
 
   const select = () => { if (onSelect) onSelect(thread); else controller.selectThread(thread); };
   const showsOnPage = Boolean(controller.showOnPage) && !isDraft;
@@ -862,9 +872,13 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
     initialFiles: readHostDraftFiles(replyKey), onFiles: picked => writeHostDraftFiles(replyKey, picked),
     send: (text, picked) => withUploads(controller, picked, async uploaded => {
       setSending(true);
+      const wasWaiting = controller.waits(thread);
+      const previousOpened = openedAsks;
+      setOpenedAsks(current => current.size ? new Set() : current);
       const ok = await actions.reply(thread, text.trim(), uploaded, otherAnswers());
       setSending(false);
-      if (ok) { armedOther.delete(otherKey); setDraft(''); writeHostDraftFiles(replyKey, []); notifyReviewRunAction({ kind: 'replied', key: root.recordKey }); }
+      if (ok) { armedOther.delete(otherKey); setDraft(''); writeHostDraftFiles(replyKey, []); notifyReviewRunAction({ kind: 'replied', key: root.recordKey, wasWaiting }); }
+      else if (previousOpened.size) setOpenedAsks(current => (current.size ? current : previousOpened));
       return ok;
     }),
     dismiss: () => undefined,

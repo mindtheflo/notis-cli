@@ -35,7 +35,7 @@ import { inheritedCommentState, useCommentHandover } from './handover';
 import { COMMENT_FOCUS_PARAM, useCommentFocusParam } from './hostComments';
 import { useCommentLaterAction, useCommentThreadMarks, useWaitingCommentThreads, type CommentThreadView } from './hostPanel';
 import { measureCommentSurface, swallowNextClick, type CommentSurfaceMetrics } from './pageRoot';
-import { reviewRunAnswered, reviewRunKept, reviewRunRevisited, useReviewRunAnswered } from './reviewRun';
+import { releaseReviewRunKept, reviewRunAnswered, reviewRunKept, reviewRunRevisited, useReviewRunAnswered } from './reviewRun';
 import { useCommentRouting, type CommentRouting } from './useCommentRouting';
 
 /** Which threads the pane lists: the current anchor's, or every thread in the scope. */
@@ -936,12 +936,20 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   const marks = useCommentThreadMarks();
   // A thread answered here a moment ago no longer waits, before the host's list says so (`reviewRun`).
   const answeredHere = useReviewRunAnswered();
-  const waits = useCallback((thread: CommentThread) => thread.root.status === 'Open' && !reviewRunAnswered(thread.root.recordKey)
-    && !marks?.later.has(thread.root.recordKey)
-    && (waitingIds ? waitingIds.has(thread.root.recordKey)
-      : [thread.root, ...thread.replies].some(comment => comment.needs !== 'none' && !comment.answer && comment.status !== 'Deleted')),
+  const waits = useCallback((thread: CommentThread) => {
+    if (thread.root.status !== 'Open' || reviewRunAnswered(thread.root.recordKey) || marks?.later.has(thread.root.recordKey)) return false;
+    if (waitingIds) return waitingIds.has(thread.root.recordKey);
+    const items = [thread.root, ...thread.replies];
+    for (let index = items.length - 1; index >= 0; index -= 1) {
+      const comment = items[index]!;
+      if (comment.status === 'Deleted') continue;
+      if (byViewer(comment)) return false;
+      if (comment.needs !== 'none' && !comment.answer) return true;
+    }
+    return false;
+  },
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  [waitingIds, answeredHere, marks]);
+  [waitingIds, answeredHere, marks, byViewer]);
   const marked = useCallback((thread: CommentThread, kind: 'running' | 'later') => thread.root.status === 'Open'
     && Boolean(marks?.[kind].has(thread.root.recordKey)), [marks]);
   const markedRef = useRef(marked);
@@ -951,6 +959,7 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   const waitsRef = useRef(waits);
   waitsRef.current = waits;
   const setWaitingFilter = useCallback((on: boolean) => {
+    if (!on) releaseReviewRunKept();
     setWaitingFilterState(on);
     setMarkView(null);
     if (on) setStatusFilterState('open');
@@ -971,6 +980,7 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   const threadView: CommentThreadView = markView ?? (waitingFilter ? 'focus' : statusFilter === 'done' ? 'done' : 'all');
   const setThreadView = useCallback((next: CommentThreadView) => {
     if (next === 'focus') { setWaitingFilter(true); return; }
+    releaseReviewRunKept();
     setWaitingFilterState(false);
     setStatusFilterState(next === 'done' ? 'done' : 'open');
     setMarkView(next === 'running' || next === 'later' ? next : null);

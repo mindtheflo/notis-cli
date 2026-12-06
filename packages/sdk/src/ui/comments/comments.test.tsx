@@ -26,7 +26,8 @@ import {
   setWaitingCommentCount, setWaitingCommentThreads,
 } from './hostPanel';
 import {
-  REVIEW_RUN_TRAVEL_MS, cardThatTookThePlace, markReviewRunRevisit, registerReviewRunBack, reviewRunCommands, reviewRunHost, reviewRunPane,
+  REVIEW_RUN_TRAVEL_MS, cardThatTookThePlace, markReviewRunAnswered, markReviewRunRevisit, registerReviewRunBack,
+  reviewRunAnswered, reviewRunCommands, reviewRunHost, reviewRunKept, reviewRunPane,
   resetReviewRunAnswered, resetReviewRunRevisits, setReviewRunHost,
   subscribeReviewRunEvents, type ReviewRunEvent,
 } from './reviewRun';
@@ -302,6 +303,10 @@ function fakeRuntime(rows: readonly SpaceCommentRow[], calls: Call[],
 
 let root: Root | null = null;
 let controller: CommentController | null = null;
+
+test.afterEach(() => {
+  resetReviewRunAnswered();
+});
 
 test.after(async () => {
   if (root) await act(async () => { root!.unmount(); });
@@ -3590,6 +3595,131 @@ test('A question others came after folds its options into Show more, and takes n
     assert.ok(alone.querySelector('.nui-comment-options'));
     assert.equal(alone.querySelector('[data-part="show-more"]'), null);
   } finally {
+    dom.window.HTMLElement.prototype.getClientRects = rects;
+  }
+});
+
+test('Dropping a reply on a question with buttons collapses them into Show more and stops showing the thread as waiting', async () => {
+  const rects = dom.window.HTMLElement.prototype.getClientRects;
+  dom.window.HTMLElement.prototype.getClientRects = function shownRects() { return [{}] as unknown as DOMRectList; };
+  const events: ReviewRunEvent[] = [];
+  const stop = subscribeReviewRunEvents(event => { events.push(event); });
+  resetReviewRunAnswered();
+  setWaitingCommentThreads(null);
+  try {
+    // Local fallback (no host waiting list): a reply collapses the buttons and clears waitingCount immediately.
+    const calls: Call[] = [];
+    const asked = [
+      { ...row('q1', { body: 'Pick a layout?', author: 'Claude', slide: 'slide-1', needs: 'choice', options: 'Split | Stack',
+        createdAt: '2026-10-21T09:00:00.000Z' }), recommended: 'Split' },
+    ];
+    await mount(<Harness {...base} />, fakeRuntime(asked, calls));
+    assert.equal(controller!.waitingCount, 1);
+    assert.ok(doc.querySelector('[data-comment="q1"] .nui-comment-options'));
+    await replyInCard('q1', 'Keep the existing layout instead');
+    assert.equal(doc.querySelector('[data-comment="q1"] .nui-comment-options'), null, 'buttons collapse into Show more right after dropping a reply');
+    assert.ok(doc.querySelector('[data-comment="q1"] [data-part="show-more"]'));
+    assert.equal(controller!.waitingCount, 0, 'the thread stops showing as waiting once replied to');
+    assert.equal(reviewRunAnswered('q1'), true, 'local-fallback reply marks the thread answered before waitingIds arrives');
+    assert.deepEqual(events, [{ type: 'answered', key: 'q1' }], 'local-fallback reply notifies host counts immediately');
+
+    // Re-opening Show more and dropping another reply collapses the buttons back into Show more and disarms keys.
+    await act(async () => { controller!.setThreadKey('q1'); });
+    await act(async () => { doc.querySelector<HTMLElement>('[data-comment="q1"] [data-part="show-more"]')!.click(); });
+    await settle();
+    assert.ok(doc.querySelector('[data-comment="q1"] .nui-comment-options'), 'Show more re-opens the folded buttons');
+    await replyInCard('q1', 'One more note');
+    assert.equal(doc.querySelector('[data-comment="q1"] .nui-comment-options'), null, 'another reply collapses previously opened buttons back into Show more');
+    assert.deepEqual(events, [{ type: 'answered', key: 'q1' }], 'a follow-up reply does not emit a second answered event');
+    const answersBefore = writes(calls, 'answer').length;
+    await key(doc.body, '1');
+    await key(doc.body, 'Enter');
+    assert.equal(writes(calls, 'answer').length, answersBefore, 'collapsed buttons take no keyboard shortcuts');
+
+    // With host waitingIds in All view (outside Focus): dropping a reply clears waiting and notifies the host once,
+    // while replying to a non-waiting thread does not decrement other waiting threads.
+    resetReviewRunAnswered();
+    setWaitingCommentThreads(['q1', 'q2']);
+    events.length = 0;
+    const two = [
+      ...asked,
+      row('q2', { body: 'Check this too?', author: 'Claude', slide: 'slide-1', needs: 'check', createdAt: '2026-10-21T09:05:00.000Z' }),
+      row('c-plain', { body: 'Plain note', author: 'Flo', slide: 'slide-1', createdAt: '2026-10-21T09:10:00.000Z' }),
+    ];
+    await mount(<Harness {...base} />, fakeRuntime(two, calls));
+    assert.equal(controller!.waitingFilter, false);
+    assert.equal(controller!.waitingCount, 2);
+    await replyInCard('c-plain', 'Not waiting');
+    assert.deepEqual(events, [], 'replying on a non-waiting thread does not emit answered');
+    assert.equal(controller!.waitingCount, 2);
+    await replyInCard('q1', 'Do neither');
+    assert.deepEqual(events, [{ type: 'answered', key: 'q1' }], 'replying on a waiting thread in All clears it immediately');
+    assert.equal(controller!.waitingCount, 1);
+    assert.equal(doc.querySelector('[data-comment="q1"] .nui-comment-options'), null);
+
+    // Focus view: switching Focus -> All -> Focus releases kept cards; a failed follow-up option pick never rolls back
+    // an earlier reply; a post-45s repeat reply never double-emits answered; and a failed reply restores opened Show more.
+    resetReviewRunAnswered();
+    setWaitingCommentThreads(['q1', 'q2']);
+    events.length = 0;
+    let failNextAnswer = false;
+    let failNextReply = false;
+    const basePanel = withHostPanel(fakeRuntime(two, calls));
+    const baseTransport = basePanel.spaceComments!;
+    const faultyRuntime: NotisRuntime = {
+      ...basePanel,
+      spaceComments: {
+        ...baseTransport,
+        async answer(input) {
+          if (failNextAnswer) { failNextAnswer = false; throw new Error('network error'); }
+          return baseTransport.answer(input);
+        },
+        async reply(input) {
+          if (failNextReply) { failNextReply = false; throw new Error('network error'); }
+          return baseTransport.reply(input);
+        },
+      },
+    };
+    await mount(<Harness {...base} />, faultyRuntime);
+    await act(async () => { controller!.setThreadView('focus'); });
+    await settle();
+    await replyInCard('q1', 'Handled by reply');
+    assert.deepEqual(events, [{ type: 'answered', key: 'q1' }]);
+    assert.equal(reviewRunKept('q1'), true, 'replied card stays kept in Focus while advance is off');
+
+    // Re-open Show more and click an option whose save fails: must NOT emit restored or unmark the reply.
+    await act(async () => { doc.querySelector<HTMLElement>('[data-comment="q1"] [data-part="show-more"]')!.click(); });
+    await settle();
+    assert.ok(doc.querySelector('[data-comment="q1"] .nui-comment-options'));
+    failNextAnswer = true;
+    await act(async () => { doc.querySelector<HTMLButtonElement>('[data-comment="q1"] .nui-comment-options button')!.click(); });
+    await settle();
+    assert.deepEqual(events, [{ type: 'answered', key: 'q1' }], 'failed follow-up option pick does not emit restored');
+    assert.equal(reviewRunAnswered('q1'), true, 'earlier reply waiting clearance stays intact');
+
+    // Failed reply when Show more is open restores Show more so buttons do not collapse on failure.
+    failNextReply = true;
+    await replyInCard('q1', 'This fails to save');
+    assert.ok(doc.querySelector('[data-comment="q1"] .nui-comment-options'), 'failed reply restores manually opened Show more buttons');
+
+    // Past 45s (server already removed q1 from waitingIds) while kept in Focus: another reply does not re-emit answered.
+    setWaitingCommentThreads(['q2']);
+    markReviewRunAnswered('q1', true, Date.now() - 60_000);
+    await settle();
+    await replyInCard('q1', 'Late follow-up after 45s');
+    assert.deepEqual(events, [{ type: 'answered', key: 'q1' }], 'post-45s repeat reply on non-waiting kept card does not emit answered again');
+
+    // Switching Focus -> All -> Focus releases kept cards so q1 does not leak back into Focus.
+    await act(async () => { controller!.setThreadView('all'); });
+    await settle();
+    assert.equal(reviewRunKept('q1'), false, 'switching off Focus via setThreadView releases kept cards');
+    await act(async () => { controller!.setThreadView('focus'); });
+    await settle();
+    assert.equal(doc.querySelector('[data-comment="q1"]'), null, 'replied card does not leak back into Focus after switching tabs');
+  } finally {
+    stop();
+    resetReviewRunAnswered();
+    setWaitingCommentThreads(null);
     dom.window.HTMLElement.prototype.getClientRects = rects;
   }
 });
