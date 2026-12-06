@@ -259,6 +259,8 @@ export const COMMENT_WORDS = Object.freeze({
   itemsLabel: w('{n} items', '{n} éléments'),
   // The items a comment is on, named: the first few titles, then "+{n}" for the rest (SPC-463).
   moreItems: w('{items} +{n}', '{items} +{n}'),
+  // Keyboard shortcut (Cmd/Ctrl+Enter): move to the next comment (same behavior as auto-advance).
+  nextComment: w('Move to the next comment', 'Passer au commentaire suivant'),
 }) satisfies Readonly<Record<string, Words>>;
 
 export type CommentWordKey = keyof typeof COMMENT_WORDS;

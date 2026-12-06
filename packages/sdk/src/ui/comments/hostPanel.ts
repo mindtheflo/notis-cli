@@ -231,7 +231,7 @@ export interface HostComposerProps {
   initialFiles: readonly File[];
   onFiles(files: readonly File[]): void;
   /** Sends the comment; the host's files upload first. True once saved. */
-  send(text: string, files: File[]): Promise<boolean>;
+  send(text: string, files: File[], options?: { advance?: boolean }): Promise<boolean>;
   /** Drops a new comment (Escape in an empty box, the cross on a phone); a reply box folds back to its one line. */
   dismiss(): void;
   canWrite: boolean;

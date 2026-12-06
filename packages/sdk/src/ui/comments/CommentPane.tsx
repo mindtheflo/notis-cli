@@ -65,7 +65,7 @@ import { useHandedPaneKey } from './handover';
 import { usePaneOutlet } from './paneOutlet';
 import { archiveThenNext, holdReviewRunKeys, notifyReviewRunAction, selectedCardTakesKeys, useNextCardComesIntoPlace, useReviewRunPane } from './reviewRun';
 import {
-  COMMENT_MODE_ICON, COMMENT_MODE_WORD, commentHarnessName, commentOutsideClaim, commentOutsideName, commentOutsideUnread,
+  advanceCommentCard, COMMENT_MODE_ICON, COMMENT_MODE_WORD, commentHarnessName, commentOutsideClaim, commentOutsideName, commentOutsideUnread,
   commentThreadName, CommentListLoading, CommentListMore, CommentModeHint, CommentPaneKeys, CommentThreadList, CommentPaneBar, CommentToChip, CommentForPeopleNote,
   commentIdleHint, commentItemNames, useAtThreadPicker, usePaneFocusKeeper, useThreadScroller,
   type CommentListOptions,
@@ -682,9 +682,32 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
     if (selected && card && !card.closest('[data-comment-scroll]')) scrollCommentIntoView(card);
   }, [selected]);
 
+  const advanceAfterReply = (capturedCard: HTMLElement | null, capturedPane: HTMLElement | null, capturedIndex: number) => {
+    const card = cardRef.current ?? capturedCard;
+    const pane = (card?.isConnected ? card.closest('.nui-comment-pane') : null) as HTMLElement | null ?? capturedPane;
+    const dispatchTarget = card?.isConnected ? card : pane;
+    if (dispatchTarget) {
+      const view = dispatchTarget.ownerDocument.defaultView;
+      const EventCtor = view?.CustomEvent ?? CustomEvent;
+      const event = new EventCtor('notis-comment-advance', {
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+        detail: { key: root.recordKey, card },
+      });
+      if (!dispatchTarget.dispatchEvent(event)) return;
+    }
+    advanceCommentCard(controller, pane, { fromKey: root.recordKey, fallbackIndex: capturedIndex });
+  };
+
   const canSend = (Boolean(draft.trim()) || files.ready.length > 0) && files.settled && !sending && controller.canWrite;
-  const send = async () => {
+  const send = async (options?: { advance?: boolean }) => {
     if (!canSend) return;
+    const capturedCard = cardRef.current;
+    const capturedPane = capturedCard?.closest('.nui-comment-pane') as HTMLElement | null ?? null;
+    const capturedIndex = capturedCard && capturedPane
+      ? [...capturedPane.querySelectorAll<HTMLElement>('[data-thread]')].indexOf(capturedCard)
+      : -1;
     setSending(true);
     // The reply shows in the thread at once, so the box empties at once too; a failed save puts the text back, and the
     // attached files stay until the save succeeds.
@@ -695,8 +718,12 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
     setOpenedAsks(current => current.size ? new Set() : current);
     const ok = await actions.reply(thread, text, files.ready, otherAnswers());
     setSending(false);
-    if (ok) { armedOther.delete(otherKey); files.clear(); notifyReviewRunAction({ kind: 'replied', key: root.recordKey, wasWaiting }); }
-    else {
+    if (ok) {
+      armedOther.delete(otherKey);
+      files.clear();
+      const taken = notifyReviewRunAction({ kind: 'replied', key: root.recordKey, wasWaiting, advance: options?.advance });
+      if (options?.advance && !taken) advanceAfterReply(capturedCard, capturedPane, capturedIndex);
+    } else {
       setDraft(draftNow.current.trim() ? `${text}\n${draftNow.current}` : text);
       if (previousOpened.size) setOpenedAsks(current => (current.size ? current : previousOpened));
     }
@@ -870,15 +897,25 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
     initialText: draft, onText: setDraft,
     // The host's files are kept with the reply's text while the pane is away, until the reply is saved.
     initialFiles: readHostDraftFiles(replyKey), onFiles: picked => writeHostDraftFiles(replyKey, picked),
-    send: (text, picked) => withUploads(controller, picked, async uploaded => {
+    send: (text, picked, options) => withUploads(controller, picked, async uploaded => {
+      const capturedCard = cardRef.current;
+      const capturedPane = capturedCard?.closest('.nui-comment-pane') as HTMLElement | null ?? null;
+      const capturedIndex = capturedCard && capturedPane
+        ? [...capturedPane.querySelectorAll<HTMLElement>('[data-thread]')].indexOf(capturedCard)
+        : -1;
       setSending(true);
       const wasWaiting = controller.waits(thread);
       const previousOpened = openedAsks;
       setOpenedAsks(current => current.size ? new Set() : current);
       const ok = await actions.reply(thread, text.trim(), uploaded, otherAnswers());
       setSending(false);
-      if (ok) { armedOther.delete(otherKey); setDraft(''); writeHostDraftFiles(replyKey, []); notifyReviewRunAction({ kind: 'replied', key: root.recordKey, wasWaiting }); }
-      else if (previousOpened.size) setOpenedAsks(current => (current.size ? current : previousOpened));
+      if (ok) {
+        armedOther.delete(otherKey);
+        setDraft('');
+        writeHostDraftFiles(replyKey, []);
+        const taken = notifyReviewRunAction({ kind: 'replied', key: root.recordKey, wasWaiting, advance: options?.advance });
+        if (options?.advance && !taken) advanceAfterReply(capturedCard, capturedPane, capturedIndex);
+      } else if (previousOpened.size) setOpenedAsks(current => (current.size ? current : previousOpened));
       return ok;
     }),
     dismiss: () => undefined,
@@ -1158,7 +1195,10 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
       {/* Words that @mention only people wake no agent (SPC-1540): "For Ed · wakes no agent". */}
       <CommentForPeopleNote controller={controller} text={draft} />
       {/* Where a reply goes is said once, here: "Reply to The Paper Lanterns". */}
-      <div className="nui-comment-reply-box" data-hosted={replySlot ? '' : undefined} onClick={stop} onKeyDown={stop}>
+      <div className="nui-comment-reply-box" data-hosted={replySlot ? '' : undefined}
+        data-can-send={replySlot ? undefined : (canSend ? 'true' : 'false')}
+        data-busy={replySlot ? undefined : (sending || !files.settled ? 'true' : 'false')}
+        onClick={stop} onKeyDown={stop}>
         <span ref={replyMarker} className="nui-comment-box-marker" aria-hidden="true" />
         {replySlot ? <slot name={replySlot} /> : (
         <OwnTextBox className="nui-comment-compose-box" hasDraft={Boolean(draft.trim()) || files.drafts.length > 0} hold={sending}
@@ -1173,7 +1213,12 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
               placeholder={replyLabel}
               aria-label={replyLabel}
               onChange={event => setDraft(event.target.value)}
-              onKeyDown={event => { if (sendsOnEnter(event)) { event.preventDefault(); void send(); } }}
+              onKeyDown={event => {
+                if (sendsOnEnter(event)) {
+                  event.preventDefault();
+                  void send({ advance: event.metaKey || event.ctrlKey });
+                }
+              }}
             />
             <CommentAttachButton controller={controller} files={files} disabled={sending} />
             <IconAction label={controller.say('send')} icon="paper-plane-right" disabled={!canSend}

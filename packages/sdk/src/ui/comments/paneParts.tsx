@@ -16,7 +16,7 @@ import {
 } from './commentModel';
 import type { SpaceCommentThreadRef } from '../../space';
 import type { CommentWordKey } from './commentWords';
-import { archiveThenNext, notifyReviewRunAction } from './reviewRun';
+import { archiveThenNext, commentPaneVisible, notifyReviewRunAction, notifyReviewRunAdvance, reviewRunHoldsKeys } from './reviewRun';
 import { revealInScroller } from './scrollReveal';
 import { elsewhere, outsideClaim, pickMentionText } from './useCommentRouting';
 import { COMMENT_HARNESS_NAMES, CommentHarnessLogo, isHarness } from './agentRuntime';
@@ -646,6 +646,55 @@ function focusInside(root: HTMLElement | null): boolean {
   return Boolean(active && root.contains(active));
 }
 
+/** True when focus is in the pane, a slotted host comment box of it, or the enclosing host Comments panel. */
+function focusInCommentPanel(root: HTMLElement | null): boolean {
+  if (!root) return false;
+  if (focusInside(root)) return true;
+  const doc = root.ownerDocument;
+  const active = doc.activeElement;
+  if (!active || active === doc.body || active === doc.documentElement) return false;
+  const shadowHost = (root.getRootNode() as ShadowRoot).host as Element | undefined;
+  const panel = shadowHost?.closest('[data-notis-comments-panel]') ?? shadowHost;
+  return Boolean(panel && panel.contains(active));
+}
+
+/** True for stacked per-Space panes (Spaces root, Manager conversation Comments), where the host owns cross-pane keys. */
+function isSpacePane(root: HTMLElement | null): boolean {
+  const shadowHost = (root?.getRootNode() as ShadowRoot | undefined)?.host as HTMLElement | undefined;
+  return Boolean(shadowHost?.hasAttribute('data-space-pane'));
+}
+
+/** Moves to the next comment card in `root` (or the previous one after the last), mirroring auto-advance. */
+export function advanceCommentCard(
+  controller: CommentController,
+  root: HTMLElement | null,
+  options?: { fromKey?: string; fallbackIndex?: number },
+): boolean {
+  if (!root) return false;
+  const cards = [...root.querySelectorAll<HTMLElement>('[data-thread]')];
+  if (!cards.length) return false;
+  const fromKey = options?.fromKey ?? null;
+  const fallbackIndex = options?.fallbackIndex ?? -1;
+  const rootNode = root.getRootNode() as Document | ShadowRoot;
+  const active = rootNode.activeElement;
+  const slottedCard = root.ownerDocument.activeElement?.closest<HTMLElement>('[data-comment-box]')?.assignedSlot?.closest<HTMLElement>('[data-thread]') ?? null;
+  const currentKey = fromKey
+    ?? active?.closest('[data-thread]')?.getAttribute('data-thread')
+    ?? (slottedCard && root.contains(slottedCard) ? slottedCard.dataset.thread : null)
+    ?? controller.threadKey;
+  const index = currentKey ? cards.findIndex(item => item.dataset.thread === currentKey) : -1;
+  const nextCard = index >= 0
+    ? (cards[index + 1] ?? cards[index - 1])
+    : (fallbackIndex >= 0 ? (cards[fallbackIndex] ?? cards[fallbackIndex - 1] ?? cards[0]) : cards[0]);
+  const nextKey = nextCard?.dataset.thread;
+  if (!nextKey || nextKey === currentKey) return false;
+  const nextThread = controller.threads.find(item => item.root.recordKey === nextKey);
+  if (!nextThread) return false;
+  controller.selectThread(nextThread);
+  nextCard.focus({ preventScroll: true });
+  return true;
+}
+
 /** The pane's Undo key goes before the other keys of its scope, whichever was registered last. */
 const PANE_UNDO_BOOST = 10;
 
@@ -701,6 +750,55 @@ function PaneKeys({ controller, rootRef }: { controller: CommentController; root
       when: () => Boolean(controller.toaster.toast?.undo) && !controller.waitingFilter && focusInside(rootRef.current),
       // A running Undo keeps the key: a second press neither undoes twice nor reaches the conversation.
       run: () => { if (!controller.toaster.toast?.undoing) void controller.toaster.undo(); return true; },
+    },
+    {
+      id: 'comments.advance', keys: 'mod+enter', scope: 'detail', group: 'notis', label: controller.words.nextComment,
+      allowInFields: true,
+      when: () => {
+        const root = rootRef.current;
+        if (!root || isSpacePane(root)) return false;
+        return commentPaneVisible(root) || focusInCommentPanel(root);
+      },
+      run: (event) => {
+        const root = rootRef.current;
+        if (!root || isSpacePane(root)) return false;
+        const rawTarget = (event.composedPath?.()[0] ?? event.target) as Node | null;
+        const el = rawTarget && rawTarget.nodeType === 1 ? rawTarget as Element : null;
+        if (el?.closest('[role="menu"], [role="dialog"], dialog, [role="listbox"]')) return false;
+        if (!focusInCommentPanel(root) && !(commentPaneVisible(root) && reviewRunHoldsKeys(root))) return false;
+        if (el?.closest('[data-comment-box-root="new"], [data-comment-box="new"], .nui-comment-new, .nui-comment-edit')) return false;
+        const directCard = el?.closest<HTMLElement>('[data-thread]') ?? null;
+        const slottedCard = el?.closest<HTMLElement>('[data-comment-box]')?.assignedSlot?.closest<HTMLElement>('[data-thread]') ?? null;
+        const pathCard = event.composedPath?.().find(
+          (node): node is HTMLElement => node instanceof HTMLElement && node.hasAttribute('data-thread') && root.contains(node),
+        ) ?? null;
+        const cardInRoot = (card: HTMLElement | null) => (card && root.contains(card) ? card.dataset.thread ?? null : null);
+        const fromKey = cardInRoot(directCard) ?? cardInRoot(slottedCard) ?? pathCard?.dataset.thread ?? null;
+        const advanceNow = () => notifyReviewRunAdvance(root, fromKey)
+          || advanceCommentCard(controller, root, fromKey ? { fromKey } : undefined);
+        const hostReplyBox = el?.closest('[data-comment-box-root="reply"], [data-comment-box="reply"]');
+        if (hostReplyBox) {
+          const boxState = hostReplyBox.matches('[data-comment-box-root="reply"]')
+            ? hostReplyBox
+            : hostReplyBox.querySelector('[data-comment-box-root="reply"]');
+          if (boxState?.getAttribute('data-mention-open') === 'true') return false;
+          if (boxState?.getAttribute('data-busy') === 'true') return true;
+          if (boxState?.getAttribute('data-can-send') === 'true') return false;
+          advanceNow();
+          return true;
+        }
+        const ownReplyBox = el?.closest('.nui-comment-reply-box');
+        if (ownReplyBox) {
+          if (ownReplyBox.getAttribute('data-busy') === 'true') return true;
+          if (ownReplyBox.getAttribute('data-can-send') === 'true') return false;
+          advanceNow();
+          return true;
+        }
+        if (el && (el.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])') || (el as HTMLElement).isContentEditable)) {
+          return false;
+        }
+        return advanceNow();
+      },
     },
   ], [controller]);
   return null;

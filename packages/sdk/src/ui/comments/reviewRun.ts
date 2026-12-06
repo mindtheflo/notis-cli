@@ -268,6 +268,8 @@ export type ReviewRunAction = {
   saved?: Promise<boolean>;
   /** Whether the thread was waiting right before this action mutated optimistic thread state. */
   wasWaiting?: boolean;
+  /** Explicit advance (Cmd/Ctrl+Enter): moves on even when the auto-advance setting is off. */
+  advance?: boolean;
 };
 
 const actionListeners = new Set<(action: ReviewRunAction) => boolean>();
@@ -278,6 +280,18 @@ const actionListeners = new Set<(action: ReviewRunAction) => boolean>();
 export function notifyReviewRunAction(action: ReviewRunAction): boolean {
   let taken = false;
   for (const listener of [...actionListeners]) taken = listener(action) || taken;
+  return taken;
+}
+
+const advanceListeners = new Set<(root: HTMLElement, fromKey: string | null) => boolean>();
+/**
+ * Explicit advance (Cmd/Ctrl+Enter) without sending a reply: moves to the next waiting card on this page (or reaches
+ * the page's end, as auto-advance does) when the pane at `root` runs a waiting filter.
+ */
+export function notifyReviewRunAdvance(root: HTMLElement | null, fromKey: string | null = null): boolean {
+  if (!root) return false;
+  let taken = false;
+  for (const listener of [...advanceListeners]) taken = listener(root, fromKey) || taken;
   return taken;
 }
 
@@ -384,6 +398,10 @@ function shown(root: HTMLElement | null): boolean {
     node = home.host && home.host.nodeType === 1 ? home.host : null;
   }
   return true;
+}
+
+export function commentPaneVisible(root: HTMLElement | null): boolean {
+  return shown(root);
 }
 
 /**
@@ -495,13 +513,18 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
     return false;
   };
 
+  const waitsKey = (key: string) => {
+    const thread = threadOf(key);
+    return Boolean(thread) && live.current.controller.waits(thread!);
+  };
+
   /** The card left the waiting list: the next one is selected, or the list's end takes over. */
   const moveOn = (key: string) => {
     const keys = cardKeys();
     const index = keys.indexOf(key);
     if (index < 0) return;
     // After the last card comes a card skipped earlier on this page; with none, the next page.
-    const next = keys[index + 1] ?? keys.find(item => item !== key);
+    const next = keys.slice(index + 1).find(waitsKey) ?? keys.slice(0, index).find(waitsKey);
     if (next && select(next, 'next', 'answer')) return;
     live.current.controller.setThreadKey(null);
     emitReviewRunEvent({ type: 'end', advance: true });
@@ -512,7 +535,40 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
     releaseReviewRunKept(live.current.controller.threads.map(thread => thread.root.recordKey));
   }, []);
 
-  // What a card reports. Done always moves on; an answer and a sent reply move on with the setting, else they stay.
+  // Explicit advance (Cmd/Ctrl+Enter) without sending a reply: same waiting-queue continuation as auto-advance.
+  useEffect(() => {
+    const listener = (targetRoot: HTMLElement, fromKey: string | null): boolean => {
+      const now = live.current;
+      if (targetRoot !== rootRef.current || !mainPane(rootRef.current) || !now.controller.waitingFilter) return false;
+      const keys = cardKeys();
+      if (!keys.length) return false;
+      const rootNode = targetRoot.getRootNode() as Document | ShadowRoot;
+      const active = rootNode.activeElement;
+      const activeCard = active?.closest<HTMLElement>('[data-thread]') ?? null;
+      const slottedCard = targetRoot.ownerDocument.activeElement
+        ?.closest<HTMLElement>('[data-comment-box]')?.assignedSlot?.closest<HTMLElement>('[data-thread]') ?? null;
+      const cardInRoot = (card: HTMLElement | null) => (card && targetRoot.contains(card) ? card.dataset.thread ?? null : null);
+      const focusedKey = fromKey ?? cardInRoot(activeCard) ?? cardInRoot(slottedCard);
+      const current = focusedKey ?? now.controller.threadKey;
+      const index = current ? keys.indexOf(current) : -1;
+      const after = index >= 0 ? keys.slice(index + 1) : keys;
+      const before = index > 0 ? keys.slice(0, index) : [];
+      const next = after.find(waitsKey) ?? before.find(waitsKey);
+      const keptToRelease = [now.controller.threadKey, current].filter(
+        (k): k is string => typeof k === 'string' && k.length > 0 && reviewRunKept(k),
+      );
+      if (keptToRelease.length) releaseReviewRunKept(keptToRelease);
+      if (next && select(next, 'next', 'answer')) return true;
+      now.controller.setThreadKey(null);
+      emitReviewRunEvent({ type: 'end', advance: true });
+      return true;
+    };
+    advanceListeners.add(listener);
+    return () => { advanceListeners.delete(listener); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // What a card reports. Done always moves on; an answer and a sent reply move on with the setting (or explicit advance), else they stay.
   useEffect(() => {
     const listener = (action: ReviewRunAction): boolean => {
       const now = live.current;
@@ -533,8 +589,8 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
           emitReviewRunEvent({ type: 'restored', key: action.key });
         });
         // Out of a run: no card moves, yet the thread stops waiting at once (under Focus in a conversation's Comments it
-        // stays listed in place with its answer or reply).
-        markReviewRunAnswered(action.key, now.controller.waitingFilter);
+        // stays listed in place with its answer or reply unless explicitly advancing).
+        markReviewRunAnswered(action.key, now.controller.waitingFilter && !action.advance);
         emitReviewRunEvent({ type: 'answered', key: action.key });
         return false;
       }
@@ -545,7 +601,7 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
         // The next card is read before the archive takes this one out of the list.
         const keys = cardKeys();
         const index = keys.indexOf(action.key);
-        const next = keys[index + 1] ?? keys.find(item => item !== action.key);
+        const next = keys.slice(index + 1).find(waitsKey) ?? keys.slice(0, index).find(waitsKey);
         now.controller.actions.archive(thread.root);
         lastDone.current = action.key;
         if (shouldEmit) {
@@ -571,7 +627,7 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
           view?.setTimeout(() => { if (!live.current.controller.threadKey && cardOf(action.key)) select(action.key, 'previous', 'step'); }, 60);
         });
       }
-      if (!now.run.advance) {
+      if (!now.run.advance && !action.advance) {
         // The setting is off: the answer stays in view on its card, and only the count changes.
         if (shouldEmit) {
           markReviewRunAnswered(action.key, true);
@@ -584,6 +640,8 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
       if (shouldEmit) {
         markReviewRunAnswered(action.key, false);
         emitReviewRunEvent({ type: 'answered', key: action.key });
+      } else if (reviewRunKept(action.key)) {
+        releaseReviewRunKept([action.key]);
       }
       return true;
     };

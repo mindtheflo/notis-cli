@@ -386,11 +386,15 @@ async function click(el: Element) {
   await settle();
 }
 
-async function key(el: Element, name: string, extra: { shift?: boolean } = {}) {
+async function key(el: Element, name: string, extra: { shift?: boolean; meta?: boolean; ctrl?: boolean } = {}) {
   await act(async () => {
-    el.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: name, shiftKey: !!extra.shift, bubbles: true, cancelable: true }));
+    el.dispatchEvent(new dom.window.KeyboardEvent('keydown', {
+      key: name, shiftKey: !!extra.shift, metaKey: !!extra.meta, ctrlKey: !!extra.ctrl, bubbles: true, cancelable: true, composed: true,
+    }));
     // Let go of the key, so the next press of it is not read as held down.
-    el.dispatchEvent(new dom.window.KeyboardEvent('keyup', { key: name, shiftKey: !!extra.shift, bubbles: true }));
+    el.dispatchEvent(new dom.window.KeyboardEvent('keyup', {
+      key: name, shiftKey: !!extra.shift, metaKey: !!extra.meta, ctrlKey: !!extra.ctrl, bubbles: true, composed: true,
+    }));
   });
   await settle();
 }
@@ -5408,4 +5412,110 @@ test('CommentPageOverlay: height:100% visible-overflow child uses child.scrollHe
   await settle();
   assert.ok(draftPinOf()?.w && draftPinOf()?.h, 'mid-drag scroll delta satisfies ZONE_MIN_PX');
   assert.ok(Math.abs((draftPinOf()?.h ?? 0) - (124 / 2400)) < 1e-6);
+});
+
+test('Cmd/Ctrl+Enter moves to the next comment, sends and advances on a reply with text, works with ReviewRun advance off, and lists in ? (EN/FR)', async () => {
+  const calls: Call[] = [];
+  // 1. Standalone CommentPane: listed in ? in EN and FR, advances across cards (and falls back to previous after last).
+  const runtime = fakeRuntime(ROWS, calls);
+  await mount(<Harness {...base} />, runtime);
+  await pickScope('all');
+  const enHelp = engine.registry.helpText('en');
+  const frHelp = engine.registry.helpText('fr');
+  assert.ok(enHelp.some(row => row.label === 'Move to the next comment' && row.keys.includes('mod+enter')), 'EN ? sheet lists comments.advance');
+  assert.ok(frHelp.some(row => row.label === 'Passer au commentaire suivant' && row.keys.includes('mod+enter')), 'FR ? sheet lists comments.advance');
+
+  const cardEl = (k: string) => doc.querySelector(`[data-thread="${k}"]`) as HTMLElement;
+  cardEl('c3').focus();
+  await key(cardEl('c3'), 'Enter', { meta: true });
+  assert.equal(controller!.threadKey, 'c2', 'Cmd+Enter advances from first card to second');
+  await key(cardEl('c2'), 'Enter', { meta: true });
+  assert.equal(controller!.threadKey, 'c1', 'Cmd+Enter advances to last card');
+  await key(cardEl('c1'), 'Enter', { meta: true });
+  assert.equal(controller!.threadKey, 'c2', 'after the last card, Cmd+Enter falls back to the previous card');
+
+  // Empty reply textarea: advances without sending.
+  const emptyBox = cardEl('c2').querySelector('.nui-comment-reply-box textarea') as HTMLTextAreaElement;
+  emptyBox.focus();
+  await key(emptyBox, 'Enter', { meta: true });
+  assert.equal(writes(calls, 'reply').length, 0, 'empty reply textarea advances without sending');
+  assert.equal(controller!.threadKey, 'c1');
+
+  // Non-empty reply textarea: sends reply AND advances once even if Cmd+Enter is pressed again while sending (F2).
+  const holdReply = storeOf(runtime).hold('reply');
+  const draftBox = cardEl('c1').querySelector('.nui-comment-reply-box textarea') as HTMLTextAreaElement;
+  draftBox.focus();
+  await type(draftBox, 'Looks good');
+  await key(draftBox, 'Enter', { meta: true });
+  assert.equal(cardEl('c1').querySelector('.nui-comment-reply-box')?.getAttribute('data-busy'), 'true', 'reply box marks data-busy while sending');
+  // Second Cmd+Enter while sending must not advance prematurely.
+  await key(draftBox, 'Enter', { meta: true });
+  assert.equal(controller!.threadKey, 'c1', 'second Cmd+Enter while sending does not advance prematurely');
+  await act(async () => { holdReply.release(); });
+  await settle();
+  assert.equal(writes(calls, 'reply').length, 1, 'Cmd+Enter with draft sends the reply once');
+  assert.equal(controller!.threadKey, 'c2', 'and advances once after sending');
+
+  // 2. Standalone waitingFilter (Focus) with 3 waiting cards: optimistic draft unmounts replied card before actions.reply resolves,
+  // yet Cmd+Enter lands on the 2nd card (c2) and never double-advances to the 3rd (c0) (F5/F5b).
+  const focusCalls: Call[] = [];
+  const focusRows = [
+    ...ROWS,
+    row('c0', { body: 'Third waiting', author: 'Claude', slide: 'slide-1', needs: 'check', x: 0.4, y: 0.4, createdAt: '2026-10-21T08:00:00.000Z' }),
+  ];
+  const focusRuntime = fakeRuntime(focusRows, focusCalls);
+  await mount(<Harness {...base} />, focusRuntime);
+  await pickScope('all');
+  await pickFilter('waiting');
+  // In waiting filter (waitingFilter=true), c3, c2, and c0 wait on you; replying optimistically unmounts c3 before reply resolves.
+  const holdFocusReply = storeOf(focusRuntime).hold('reply');
+  const focusBox = cardEl('c3').querySelector('.nui-comment-reply-box textarea') as HTMLTextAreaElement;
+  focusBox.focus();
+  await type(focusBox, 'Done on focus');
+  await key(focusBox, 'Enter', { meta: true });
+  await act(async () => { holdFocusReply.release(); });
+  await settle();
+  assert.equal(writes(focusCalls, 'reply').length, 1);
+  assert.equal(controller!.threadKey, 'c2', 'Cmd+Enter lands on 2nd waiting card c2 without skipping to 3rd waiting card c0');
+
+  // 3. ReviewRun with advance: false — Cmd+Enter advances like auto-advance and releases kept cards on follow-up reply (F4).
+  const runCalls: Call[] = [];
+  await withRun({ waiting: ['c1', 'c2', 'c3'], advance: false, calls: runCalls }, async () => {
+    assert.equal(controller!.threadKey, 'c3');
+    // Answer c3 with option 2 while advance is off -> c3 stays kept and selected.
+    await key(doc.body, '2');
+    assert.equal(controller!.threadKey, 'c3');
+    // Follow-up Cmd+Enter reply on already-answered kept card c3 moves to c2 and releases c3 from Focus (F4).
+    const keptBox = runRoot().querySelector('[data-thread="c3"] .nui-comment-reply-box textarea') as HTMLTextAreaElement;
+    keptBox.focus();
+    await type(keptBox, 'Extra note');
+    await key(keptBox, 'Enter', { meta: true });
+    assert.equal(writes(runCalls, 'reply').length, 1);
+    assert.equal(controller!.threadKey, 'c2', 'Cmd+Enter follow-up reply moves to next waiting card');
+    assert.equal(runRoot().querySelector('[data-thread="c3"]'), null, 'previously kept card c3 is released from Focus after Cmd+Enter moves on');
+
+    // Empty-box Cmd+Enter on c2 moves on to c1 without sending.
+    const emptyRunBox = runRoot().querySelector('[data-thread="c2"] .nui-comment-reply-box textarea') as HTMLTextAreaElement;
+    emptyRunBox.focus();
+    await key(emptyRunBox, 'Enter', { meta: true });
+    assert.equal(writes(runCalls, 'reply').length, 1, 'empty box in ReviewRun advances without sending');
+    assert.equal(controller!.threadKey, 'c1', 'Cmd+Enter in ReviewRun moves to next waiting card');
+  });
+
+  // 4. ReviewRun focused-card resolution (live-floor regression): when no card is selected yet (threadKey === null)
+  // or another card holds selection, Cmd+Enter in a card's empty reply box advances from the focused card, not threadKey.
+  await withRun({ waiting: ['c1', 'c2', 'c3'], advance: false, calls: [] }, async () => {
+    await act(async () => { controller!.setThreadKey(null); });
+    assert.equal(controller!.threadKey, null);
+    const firstBox = runRoot().querySelector('[data-thread="c3"] .nui-comment-reply-box textarea') as HTMLTextAreaElement;
+    firstBox.focus();
+    await key(firstBox, 'Enter', { meta: true });
+    assert.equal(controller!.threadKey, 'c2', 'with threadKey null, Cmd+Enter in first card reply box advances to second card');
+
+    await act(async () => { controller!.setThreadKey('c3'); });
+    const middleBox = runRoot().querySelector('[data-thread="c2"] .nui-comment-reply-box textarea') as HTMLTextAreaElement;
+    middleBox.focus();
+    await key(middleBox, 'Enter', { meta: true });
+    assert.equal(controller!.threadKey, 'c1', 'with an earlier card selected, Cmd+Enter in a later card reply box advances forward from the focused card');
+  });
 });
