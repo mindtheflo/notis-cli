@@ -4,6 +4,10 @@
  * busy, until the Undo ends. Draw it with `<ActionToast toast={toaster.toast} onUndo={toaster.undo}
  * onDismiss={toaster.dismiss} />`. `useActions` and ListReader use it, so a ListReader page reaches it through its
  * controller or ReaderCtx.notify.
+ *
+ * Undoable actions add up (LAY-035): each keeps its own timer from the moment it was shown, never extended by a later
+ * one, and the one toast counts those still within their timer (`undoCount`). Undo, or Z, undoes all of them, newest
+ * first; the toast leaves with the last one whose timer ends. A toast without Undo replaces them, as before.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -20,6 +24,8 @@ export interface ActionToastState {
   undo: UndoFn | null;
   /** The Undo is running: its button says so, and a second press does nothing. */
   undoing: boolean;
+  /** How many actions Undo would undo, each still within its own timer (1 when absent). */
+  undoCount?: number;
 }
 
 export interface ToastOptions {
@@ -42,7 +48,10 @@ export interface ToastController {
   toast: ActionToastState | null;
   /** Shows `words`, replacing the toast on screen. */
   notify(words: Words | string, options?: ToastOptions): void;
-  /** Runs the toast's Undo. The toast stays, busy, until it ends, then says whether it worked. */
+  /**
+   * Undoes every action still within its timer, newest first. The toast stays, busy, until they end, then says whether
+   * they all worked.
+   */
   undo(): Promise<void>;
   /** Hides the toast (not while its Undo runs: the outcome still shows). */
   dismiss(): void;
@@ -50,12 +59,29 @@ export interface ToastController {
 
 type ToastInput = Omit<ActionToastState, 'id' | 'undoing'> & { durationMs?: number };
 
+/** One undoable action still within its timer. */
+interface PendingUndo {
+  undo: UndoFn;
+  words: Words;
+  reason: Words | null;
+  tone: ActionToastState['tone'];
+  expiresAt: number;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+const toastMs = (durationMs: number | undefined) =>
+  durationMs != null && Number.isFinite(durationMs) && durationMs > 0 ? durationMs : ACTION_TOAST_MS;
+
 export function useToast(options: UseToastOptions = {}): ToastController {
   const [toast, setToast] = useState<ActionToastState | null>(null);
   // The toast on screen, read by undo so a second press in the same tick sees the first one running.
   const current = useRef<ActionToastState | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The undoable actions the toast holds, oldest first, each on its own timer.
+  const pending = useRef<PendingUndo[]>([]);
   const seq = useRef(0);
+  // False once unmounted: an Undo that ends afterwards shows nothing (and starts no timer).
+  const mounted = useRef(true);
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
@@ -63,20 +89,62 @@ export function useToast(options: UseToastOptions = {}): ToastController {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
   };
+  const clearPending = () => {
+    for (const entry of pending.current) clearTimeout(entry.timer);
+    pending.current = [];
+  };
   const set = (next: ActionToastState | null) => {
     current.current = next;
     setToast(next);
   };
-  useEffect(() => clearTimer, []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; clearTimer(); clearPending(); };
+  }, []);
+
+  /** Draws the undoable actions left: the newest one's words, the count, or nothing once none is left. */
+  const showPending = (id: number) => {
+    const left = pending.current;
+    const latest = left[left.length - 1];
+    if (!latest) { set(null); return; }
+    set({ id, words: latest.words, reason: latest.reason, tone: latest.tone, undo: latest.undo, undoing: false, undoCount: left.length });
+  };
 
   const show = useCallback(({ durationMs, ...next }: ToastInput) => {
     clearTimer();
-    const state: ActionToastState = { ...next, undoing: false, id: ++seq.current };
-    set(state);
-    timer.current = setTimeout(() => {
-      timer.current = null;
-      if (current.current?.id === state.id && !current.current.undoing) set(null);
-    }, durationMs != null && Number.isFinite(durationMs) && durationMs > 0 ? durationMs : ACTION_TOAST_MS);
+    const id = ++seq.current;
+    if (!next.undo) {
+      // A toast without Undo replaces the undoable ones: they can no longer be undone from here.
+      clearPending();
+      const state: ActionToastState = { ...next, undoing: false, id };
+      set(state);
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        if (current.current?.id === state.id && !current.current.undoing) set(null);
+      }, toastMs(durationMs));
+      return;
+    }
+    // A toast that is not one of the undoable ones (an error, "Undone.") leaves them behind.
+    if (current.current && !current.current.undo) clearPending();
+    // Drop actions whose timer ended but has not run yet, so the count never includes them.
+    const at = Date.now();
+    pending.current = pending.current.filter((item) => {
+      if (item.expiresAt > at) return true;
+      clearTimeout(item.timer);
+      return false;
+    });
+    const ms = toastMs(durationMs);
+    const entry: PendingUndo = {
+      undo: next.undo, words: next.words, reason: next.reason, tone: next.tone, expiresAt: Date.now() + ms,
+      timer: setTimeout(() => {
+        // Its own timer ended: it leaves; the others keep theirs.
+        pending.current = pending.current.filter((item) => item !== entry);
+        const shown = current.current;
+        if (shown?.undo && !shown.undoing) showPending(shown.id);
+      }, ms),
+    };
+    pending.current = [...pending.current, entry];
+    showPending(id);
   }, []);
 
   const notify = useCallback((words: Words | string, notifyOptions: ToastOptions = {}) => {
@@ -92,6 +160,7 @@ export function useToast(options: UseToastOptions = {}): ToastController {
   const dismiss = useCallback(() => {
     if (current.current?.undoing) return;
     clearTimer();
+    clearPending();
     set(null);
   }, []);
 
@@ -99,17 +168,30 @@ export function useToast(options: UseToastOptions = {}): ToastController {
     const shown = current.current;
     if (!shown?.undo || shown.undoing) return;
     clearTimer();
-    set({ ...shown, undoing: true });
-    try {
-      await shown.undo();
-      // A toast shown while the Undo ran keeps its place; a failure below always shows.
-      if (!current.current || current.current.id === shown.id) {
-        show({ words: ACTION_WORDS.undone, reason: null, tone: 'default', undo: null });
+    // Only actions still within their timer, even when a timer that just ended has not run yet.
+    const at = Date.now();
+    const batch = pending.current.filter((entry) => entry.expiresAt > at);
+    clearPending();
+    if (!batch.length) { set(null); return; }
+    set({ ...shown, undoing: true, undoCount: batch.length });
+    let failure: { error: unknown } | null = null;
+    for (const entry of [...batch].reverse()) {
+      try {
+        await entry.undo();
+      } catch (error) {
+        failure ??= { error };
+        optionsRef.current.onError?.(error);
       }
-    } catch (error) {
-      const reason = actionErrorReason(error);
+    }
+    if (!mounted.current) return;
+    // A toast shown while the Undo ran (a new undoable action, another Undo) keeps its place, a failure included: the
+    // caller still heard of it through onError.
+    if (current.current && current.current.id !== shown.id) return;
+    if (failure) {
+      const reason = actionErrorReason(failure.error);
       show({ words: ACTION_WORDS.undoFailed, reason: reason ? toWords(reason) : null, tone: 'danger', undo: null });
-      optionsRef.current.onError?.(error);
+    } else {
+      show({ words: ACTION_WORDS.undone, reason: null, tone: 'default', undo: null });
     }
   }, [show]);
 

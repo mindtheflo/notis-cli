@@ -5093,9 +5093,10 @@ test('After Done or Delete the next card comes into place; a filter change or Un
     await settle();
     assert.deepEqual(cards(), ['c3']);
     assert.deepEqual([...moves], [], 'again the last one');
+    // Both deletes are still within their own timers: one Undo brings both back (LAY-035).
     await click(toastUndo()!);
     await settle();
-    assert.deepEqual(cards(), ['c3', 'c2']);
+    assert.deepEqual(cards(), ['c3', 'c2', 'c1']);
     moves.length = 0;
     await click(doc.querySelector('[data-thread="c3"] [data-part="done"]')!);
     assert.deepEqual(moves.map(move => move.key), ['c2']);

@@ -400,6 +400,44 @@ tr.nui-row[data-cursor], tr.nui-row[data-open], tr.nui-row[data-selected] { box-
 .nui-toast-btn[aria-disabled="true"] { cursor: default; color: hsl(var(--muted-foreground)); }
 .nui-toast-x { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 26px; height: 26px; margin-left: -6px; border-radius: 6px; font-size: 14px; color: hsl(var(--muted-foreground)); }
 .nui-toast-x:hover { background: hsl(var(--foreground) / .06); color: hsl(var(--foreground)); }
+/* LAY-035: on a phone the toast docks on the right edge, mid-screen, as the Portal's toasts do (toaster.css,
+   `.notis-toaster`): flush right with 16px left corners, the words over a blue Undo without its Z keycap, a small x in
+   the corner. Its wrap is listed with every desktop placement so this one wins over each of them. */
+@media (max-width: 600px) {
+  :is(.nui-toast-wrap, .nui-lr[data-bar] .nui-lr-list > .nui-toast-wrap, .nui-lr[data-bar][data-mode="center"] > .nui-toast-wrap,
+    .nui-lr-list[data-footer] > .nui-toast-wrap, .nui-lr[data-bar] .nui-lr-list[data-footer] > .nui-toast-wrap) {
+    position: fixed; left: auto; right: 0; bottom: auto; top: 44%;
+    top: calc(var(--notis-viewport-top, 0px) + clamp(96px, calc(var(--notis-viewport-height, 100dvh) * .44), 46dvh));
+    width: auto; padding: 0; justify-content: flex-end; z-index: 90;
+  }
+  .nui-toast { position: relative; flex-direction: column; align-items: flex-start; gap: 6px; width: max-content;
+    min-width: 104px; max-width: min(232px, 68vw); padding: 12px 30px 12px 14px; border-radius: 16px 0 0 16px;
+    overflow-wrap: anywhere;
+    border: 1px solid rgb(0 0 0 / .08); border-right: 0; color: hsl(var(--foreground)); background: rgb(255 255 255 / .9);
+    box-shadow: -4px 10px 24px rgb(0 0 0 / .14); -webkit-backdrop-filter: blur(24px) saturate(1.6);
+    backdrop-filter: blur(24px) saturate(1.6); }
+  :is(.dark, [data-notis-theme="dark"]) .nui-toast, :host([data-notis-theme="dark"]) .nui-toast {
+    color: #fff; background: rgb(22 22 26 / .86); border-color: rgb(255 255 255 / .12);
+    box-shadow: -4px 10px 28px rgb(0 0 0 / .42); }
+  .nui-toast[data-tone="danger"] { box-shadow: inset 3px 0 0 #dc2626, -4px 10px 24px rgb(0 0 0 / .14); }
+  :is(.dark, [data-notis-theme="dark"]) .nui-toast[data-tone="danger"], :host([data-notis-theme="dark"]) .nui-toast[data-tone="danger"] {
+    box-shadow: inset 3px 0 0 #f87171, -4px 10px 28px rgb(0 0 0 / .42); }
+  .nui-toast-text { gap: 2px; width: 100%; }
+  .nui-toast-words { font-size: 13.5px; font-weight: 500; line-height: 1.3; text-wrap: balance; }
+  .nui-toast-reason { color: inherit; opacity: .72; line-height: 1.3; }
+  /* A long unspaced token (a URL, a file name) wraps inside the narrow tab instead of running past the screen edge. */
+  .nui-toast-words, .nui-toast-reason { overflow-wrap: anywhere; }
+  .nui-toast .nui-toast-btn { height: auto; min-height: 32px; min-width: 56px; padding: 4px 0; justify-content: flex-start;
+    font: inherit; font-size: 14px; font-weight: 600; line-height: 1.25; color: #0066cc; background: transparent; }
+  :is(.dark, [data-notis-theme="dark"]) .nui-toast .nui-toast-btn, :host([data-notis-theme="dark"]) .nui-toast .nui-toast-btn { color: #5ac8fa; }
+  .nui-toast .nui-toast-btn:hover:not([aria-disabled="true"]) { background: transparent; }
+  .nui-toast .nui-toast-btn:active:not([aria-disabled="true"]) { opacity: .65; }
+  .nui-toast .nui-toast-btn[aria-disabled="true"] { color: inherit; opacity: .6; }
+  .nui-toast .nui-toast-btn > [aria-hidden="true"] { display: none; }
+  .nui-toast .nui-toast-x { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; margin: 0; font-size: 12px;
+    color: inherit; opacity: .55; }
+  .nui-toast .nui-toast-x:hover { background: transparent; color: inherit; }
+}
 
 /* == section: overlays (A2) == */
 .nui-layer { position: absolute; top: 0; left: 0; width: 0; height: 0; z-index: 66; }

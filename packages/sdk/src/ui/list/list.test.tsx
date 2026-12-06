@@ -14,7 +14,7 @@ import { ActionError, w } from '../../words';
 import { NotisProvider } from '../../provider';
 import type { NotisRuntime } from '../../runtime';
 import { ActionToast } from '../actions/ActionToast';
-import { failedItemsWords } from '../actions/actionWords';
+import { ACTION_TOAST_MS, failedItemsWords } from '../actions/actionWords';
 import { availableActions, resolveActions } from '../actions/useActions';
 import { useToast, type ToastController } from '../actions/useToast';
 import {
@@ -611,6 +611,140 @@ test('useToast: a page toast with words, a reason, Undo and Dismiss, in French t
   assert.equal(q('.nui-toast-btn')!.textContent, 'Annulation\u2026');
   await act(async () => { finish(); });
   assert.equal(q('.nui-toast-words')!.textContent, 'Annul\u00e9.');
+});
+
+test('useToast: undoable actions add up in one toast, each on its own timer, and Undo undoes them all, newest first (LAY-035)', async () => {
+  const page: { toaster?: ToastController } = {};
+  const log: string[] = [];
+  const errors: unknown[] = [];
+  function Page() {
+    const toaster = useToast({ onError: (error) => { errors.push(error); } });
+    page.toaster = toaster;
+    return <ActionToast toast={toaster.toast} onUndo={() => { void toaster.undo(); }} onDismiss={toaster.dismiss} />;
+  }
+  const wait = (ms: number) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
+  const label = () => q('.nui-toast-btn')?.firstChild?.textContent ?? null;
+  const words = () => q('.nui-toast-words')?.textContent ?? null;
+  await mount(<Page />);
+  await act(async () => { page.toaster!.notify('Archived A.', { undo: () => { log.push('A'); }, durationMs: 80 }); });
+  assert.equal(label(), 'Undo', 'one action reads as today');
+  await wait(20);
+  await act(async () => {
+    page.toaster!.notify('Archived B.', { undo: () => { log.push('B'); }, durationMs: 600 });
+    page.toaster!.notify('Archived C.', { undo: () => { log.push('C'); }, durationMs: 600 });
+  });
+  assert.equal(document.querySelectorAll('.nui-toast').length, 1, 'one toast');
+  assert.equal(words(), 'Archived C.', 'the newest action\'s words');
+  assert.equal(label(), 'Undo (3)');
+  await wait(120);
+  assert.equal(label(), 'Undo (2)', 'A left on its own timer, not extended by B and C');
+  assert.equal(words(), 'Archived C.');
+  await press('z');
+  assert.deepEqual(log, ['C', 'B'], 'Z undoes every action still within its timer, newest first, and never A');
+  assert.equal(words(), 'Undone.');
+  await wait(650);
+  assert.deepEqual(log, ['C', 'B']);
+
+  // One failing undo never stops the others; the toast says so.
+  await act(async () => {
+    page.toaster!.notify('Moved D.', { undo: () => { log.push('D'); } });
+    page.toaster!.notify('Moved E.', { undo: () => { throw new Error('E failed'); } });
+    page.toaster!.notify('Moved F.', { undo: () => { log.push('F'); } });
+  });
+  await click(q('.nui-toast-btn')!);
+  assert.deepEqual(log.slice(2), ['F', 'D']);
+  assert.equal(words(), 'Could not undo that.');
+  assert.equal((errors[0] as Error).message, 'E failed');
+
+  // A toast without Undo replaces the undoable ones; Dismiss ends them too.
+  await act(async () => { page.toaster!.notify('Moved G.', { undo: () => { log.push('G'); } }); });
+  await act(async () => { page.toaster!.notify('Could not reach the server.', { tone: 'danger' }); });
+  assert.equal(q('.nui-toast-btn'), null);
+  await act(async () => { page.toaster!.notify('Moved H.', { undo: () => { log.push('H'); } }); });
+  assert.equal(label(), 'Undo', 'G is gone: only H is counted');
+  await act(async () => { page.toaster!.notify('Moved I.', { undo: () => { log.push('I'); } }); });
+  await click(q('.nui-toast-x')!);
+  assert.equal(q('.nui-toast'), null);
+  await press('z');
+  assert.deepEqual(log.slice(4), [], 'nothing left to undo after Dismiss');
+
+  // In French.
+  await act(async () => {
+    root!.render(<KeyboardEngine host="preview" locale="fr" platform="mac" engine={engine} document={doc} strict><Page /></KeyboardEngine>);
+  });
+  await act(async () => {
+    page.toaster!.notify(w('Archived.', 'Archivé.'), { undo: () => {} });
+    page.toaster!.notify(w('Archived.', 'Archivé.'), { undo: () => {} });
+  });
+  assert.equal(label(), 'Annuler (2)');
+  await act(async () => { page.toaster!.dismiss(); });
+});
+
+test('useToast: a new undoable action pushed while an earlier Undo runs keeps its toast and its Undo, whether that Undo resolves or rejects (LAY-035)', async () => {
+  const page: { toaster?: ToastController } = {};
+  const log: string[] = [];
+  const errors: unknown[] = [];
+  function Page() {
+    const toaster = useToast({ onError: (error) => { errors.push(error); } });
+    page.toaster = toaster;
+    return <ActionToast toast={toaster.toast} onUndo={() => { void toaster.undo(); }} onDismiss={toaster.dismiss} />;
+  }
+  const label = () => q('.nui-toast-btn')?.firstChild?.textContent ?? null;
+  const words = () => q('.nui-toast-words')?.textContent ?? null;
+  await mount(<Page />);
+
+  for (const outcome of ['resolves', 'rejects'] as const) {
+    let finish!: () => void;
+    let fail!: (error: Error) => void;
+    const slow = new Promise<void>((resolve, reject) => { finish = resolve; fail = reject; });
+    await act(async () => { page.toaster!.notify('Archived A.', { undo: () => slow }); });
+    let first!: Promise<void>;
+    await act(async () => { first = page.toaster!.undo(); });
+    assert.equal(q('.nui-toast-btn')!.getAttribute('aria-disabled'), 'true', 'the first Undo runs');
+    await act(async () => { page.toaster!.notify('Archived B.', { undo: () => { log.push(`B ${outcome}`); } }); });
+    assert.equal(words(), 'Archived B.', 'the new action shows at once');
+    await act(async () => {
+      if (outcome === 'resolves') finish(); else fail(new Error('A failed'));
+      await first;
+    });
+    assert.equal(words(), 'Archived B.', `the earlier Undo ${outcome === 'resolves' ? 'saying Undone' : 'failing'} never replaces it`);
+    assert.equal(label(), 'Undo', 'B alone, still undoable');
+    if (outcome === 'rejects') assert.equal((errors.at(-1) as Error).message, 'A failed', 'the caller still hears of the failure');
+    await press('z');
+    assert.deepEqual(log.at(-1), `B ${outcome}`, 'and its Undo works');
+    assert.equal(words(), 'Undone.');
+    await act(async () => { page.toaster!.dismiss(); });
+  }
+});
+
+test('useToast: an Undo that ends after the page unmounts shows nothing and leaves no timer (LAY-035)', async () => {
+  const page: { toaster?: ToastController } = {};
+  function Page() {
+    const toaster = useToast();
+    page.toaster = toaster;
+    return <ActionToast toast={toaster.toast} onUndo={() => { void toaster.undo(); }} onDismiss={toaster.dismiss} />;
+  }
+  await mount(<Page />);
+  let finish!: () => void;
+  const slow = new Promise<void>((resolve) => { finish = resolve; });
+  await act(async () => { page.toaster!.notify('Archived A.', { undo: () => slow }); });
+  let first!: Promise<void>;
+  await act(async () => { first = page.toaster!.undo(); });
+  await act(async () => { root!.render(<KeyboardEngine host="preview" locale="en" platform="mac" engine={engine} document={doc} strict>{null}</KeyboardEngine>); });
+  // Watch the timers started while the Undo ends: the old toast hook showed "Undone." and started its timer here.
+  const started: unknown[] = [];
+  const realSetTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = ((handler: () => void, ms?: number, ...rest: unknown[]) => {
+    started.push(ms);
+    return realSetTimeout(handler, ms, ...rest);
+  }) as typeof setTimeout;
+  try {
+    await act(async () => { finish(); await first; });
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+  }
+  assert.equal(q('.nui-toast'), null);
+  assert.ok(!started.includes(ACTION_TOAST_MS), 'no toast timer starts on an unmounted page');
 });
 
 // ---- reader ----
