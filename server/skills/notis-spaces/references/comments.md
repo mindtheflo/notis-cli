@@ -77,7 +77,7 @@ Agents read and write comments only with `LOCAL_NOTIS_SPACE_COMMENT_THREADS`
 (`protocol` 2; operations `list`, `thread`, `comment`, `reply`, `edit`, `delete`,
 `restore`, `answer`, `links`, `link`, `unlink`, `waiting`, `best_match`,
 `viewer`, `page_link`; parameters `space`, `page` (a record key, `home` or
-`all`), `status`, `limit`, `before`, `view`, `anchor`, `comment_id`, `body`, `needs`, `options`,
+`all`), `status`, `since_revision`, `limit`, `before`, `view`, `anchor`, `comment_id`, `body`, `needs`, `options`,
 `recommended`, `option_details`, `answer_to`, `answer`, `files`). A question
 with choices (`needs: "choice"`) shows one row per option, like a question in
 a conversation: keep each option a short name, name the one you recommend in
@@ -108,5 +108,11 @@ plus its own id (`NOTIS_AGENT_ID`) and the name of the thread it works in
 (`NOTIS_AGENT_THREAD_NAME`). A comment thread such an agent outside Notis
 wrote in last stays with it: replies there wake no Notis agent, the Goes to
 line names it "outside Notis", and the card says when it has not read the
-latest reply yet. A comment's files open from the
+latest reply yet. Keep the same `NOTIS_AGENT_NAME` and `NOTIS_AGENT_ID` on
+reads as on writes so `read_at` updates, and monitor the whole Space with
+`list` (`page: "all"`, `status: "all"` on cold read, then `since_revision: <n>`)
+rather than `waiting` or single-thread `thread` reads so new root comments,
+`@mentions`, replies, and answered+Done questions are all caught, checking at
+turn boundaries and via a 30–60 s background watcher while waiting for replies.
+A comment's files open from the
 `url` its read returns, for an hour; read it again for a fresh one.
