@@ -218,6 +218,18 @@ export function releaseReviewRunKept(keys?: Iterable<string>): void {
 }
 
 /**
+ * Another card was selected: answered cards kept listed under Focus leave now, all but the one selected (Flo,
+ * 2026-12-07: a thread leaves the list "only ... after the user has selected an other thread").
+ */
+export function releaseReviewRunKeptExcept(selected: string | null): void {
+  let changed = false;
+  for (const [key, entry] of answered) {
+    if (entry.kept && key !== selected) { entry.kept = false; changed = true; }
+  }
+  if (changed) emitAnswered();
+}
+
+/**
  * The cards Previous went back to (SPC-2073): listed under "Waiting for you" whatever happened to them (answered, Done),
  * until the run ends or starts over (`resetReviewRunRevisits`).
  */
@@ -568,7 +580,7 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // What a card reports. Done always moves on; an answer and a sent reply move on with the setting (or explicit advance), else they stay.
+  // What a card reports. Done always moves on; an answer and a sent reply move on with the setting (or explicit advance), else they stay until another card is selected.
   useEffect(() => {
     const listener = (action: ReviewRunAction): boolean => {
       const now = live.current;
@@ -588,9 +600,10 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
           unmarkReviewRunAnswered(action.key);
           emitReviewRunEvent({ type: 'restored', key: action.key });
         });
-        // Out of a run: no card moves, yet the thread stops waiting at once and leaves "Waiting for you" as an archived
-        // one does (Flo, 2026-12-07).
-        markReviewRunAnswered(action.key, false);
+        // Out of a run: no card moves, yet the thread stops waiting at once. Under "Waiting for you" its card stays
+        // listed with its answer until another card is selected (Flo, 2026-12-07: "only do it after the user has
+        // selected an other thread"); Cmd/Ctrl+Enter, which moves on, takes it out.
+        markReviewRunAnswered(action.key, now.controller.waitingFilter && !action.advance);
         emitReviewRunEvent({ type: 'answered', key: action.key });
         return false;
       }
@@ -627,9 +640,18 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
           view?.setTimeout(() => { if (!live.current.controller.threadKey && cardOf(action.key)) select(action.key, 'previous', 'step'); }, 60);
         });
       }
-      // Under "Waiting for you" an answered or replied thread leaves the list at once, as an archived one does, whatever
-      // "Move to the next one after sending" says (Flo, 2026-12-07: "this thread should disappear from the waiting for
-      // you filter immediately (like we archive one)"). The next card is read while this one is still listed.
+      // Under "Waiting for you" an answered or replied thread leaves the list only once another card is selected (Flo,
+      // 2026-12-07: "only do it after the user has selected an other thread ... this way we don't lose the position in
+      // the list"). With "Move to the next one after sending" on (or Cmd/Ctrl+Enter) the next card is selected now, read
+      // while this one is still listed, and this one leaves; off, the selected card stays in place with its answer and
+      // leaves when J, K, a click or the bar selects another (`useComments` releases it).
+      if (!now.run.advance && !action.advance) {
+        if (shouldEmit) {
+          markReviewRunAnswered(action.key, true);
+          emitReviewRunEvent({ type: 'answered', key: action.key });
+        }
+        return true;
+      }
       moveOn(action.key);
       if (shouldEmit) {
         markReviewRunAnswered(action.key, false);

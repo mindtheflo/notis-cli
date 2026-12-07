@@ -35,7 +35,7 @@ import { inheritedCommentState, useCommentHandover } from './handover';
 import { COMMENT_FOCUS_PARAM, useCommentFocusParam } from './hostComments';
 import { useCommentLaterAction, useCommentThreadMarks, useWaitingCommentThreads, type CommentThreadView } from './hostPanel';
 import { measureCommentSurface, swallowNextClick, type CommentSurfaceMetrics } from './pageRoot';
-import { releaseReviewRunKept, reviewRunAnswered, reviewRunKept, reviewRunRevisited, useReviewRunAnswered } from './reviewRun';
+import { releaseReviewRunKept, releaseReviewRunKeptExcept, reviewRunAnswered, reviewRunKept, reviewRunRevisited, useReviewRunAnswered } from './reviewRun';
 import { useCommentRouting, withPickMention, type CommentRouting } from './useCommentRouting';
 
 /** Which threads the pane lists: the current anchor's, or every thread in the scope. */
@@ -871,6 +871,14 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   }, []);
   const [revealRequest, setRevealRequest] = useState(handed?.revealRequest ?? 0);
   const [threadKey, setThreadKey] = useState<string | null>(handed?.threadKey ?? null);
+  // An answered card kept listed under "Waiting for you" leaves once another card is selected (or none is): never when
+  // the pane first draws, so a second pane opening leaves the first one's card in place.
+  const shownKey = useRef(threadKey);
+  useEffect(() => {
+    if (shownKey.current === threadKey) return;
+    shownKey.current = threadKey;
+    releaseReviewRunKeptExcept(threadKey);
+  }, [threadKey]);
   // A new comment being written outlives the pane (another Space, a page over the view): its pin comes back with the
   // text and files its box kept (`commentDrafts`), and a draft with nothing in it does not.
   const newDraftKey = commentDraftKey(draftScope, 'new');
