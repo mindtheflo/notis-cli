@@ -400,16 +400,27 @@ tr.nui-row[data-cursor], tr.nui-row[data-open], tr.nui-row[data-selected] { box-
 .nui-toast-btn[aria-disabled="true"] { cursor: default; color: hsl(var(--muted-foreground)); }
 .nui-toast-x { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 26px; height: 26px; margin-left: -6px; border-radius: 6px; font-size: 14px; color: hsl(var(--muted-foreground)); }
 .nui-toast-x:hover { background: hsl(var(--foreground) / .06); color: hsl(var(--foreground)); }
-/* LAY-035: on a phone the toast docks on the right edge, mid-screen, as the Portal's toasts do (toaster.css,
-   `.notis-toaster`): flush right with 16px left corners, the words over a blue Undo without its Z keycap, a small x in
-   the corner. Its wrap is listed with every desktop placement so this one wins over each of them. */
+/* LAY-035: on a phone the toast docks on the right edge as the Portal's toasts do (toaster.css, `.notis-toaster`):
+   flush right with 16px left corners, the words over a blue Undo without its Z keycap, a small x in the corner. Its
+   wrap is listed with every desktop placement so this one wins over each of them.
+   LAY-036: the wrap spans the host's notice band (`--notis-notice-top` and `--notis-notice-height`, the free stretch
+   clear of the top bar, an open sheet's edge and first row, the bottom bars and the keyboard) and holds the toast at
+   44% of its spare room. ActionToast puts the wrap in the top layer (a manual popover), so no sheet, scroller or
+   rounded frame it sits in can cover or cut it; these declarations also undo the popover's own defaults. Without the
+   host's band the fallbacks keep the screen's middle. */
 @media (max-width: 600px) {
   :is(.nui-toast-wrap, .nui-lr[data-bar] .nui-lr-list > .nui-toast-wrap, .nui-lr[data-bar][data-mode="center"] > .nui-toast-wrap,
     .nui-lr-list[data-footer] > .nui-toast-wrap, .nui-lr[data-bar] .nui-lr-list[data-footer] > .nui-toast-wrap) {
-    position: fixed; left: auto; right: 0; bottom: auto; top: 44%;
-    top: calc(var(--notis-viewport-top, 0px) + clamp(96px, calc(var(--notis-viewport-height, 100dvh) * .44), 46dvh));
-    width: auto; padding: 0; justify-content: flex-end; z-index: 90;
+    position: fixed; inset: auto 0 auto auto; top: 96px;
+    top: var(--notis-notice-top, calc(var(--notis-viewport-top, 0px) + 96px));
+    height: calc(100% - 216px);
+    height: var(--notis-notice-height, calc(var(--notis-viewport-height, 100dvh) - 216px));
+    width: auto; max-width: none; max-height: none; margin: 0; border: 0; padding: 0; overflow: visible;
+    color: inherit; background: none;
+    display: grid; grid-template-rows: 44fr auto 56fr; justify-items: end; justify-content: end;
+    pointer-events: none; z-index: 90;
   }
+  .nui-toast-wrap > .nui-toast { grid-row: 2; }
   .nui-toast { position: relative; flex-direction: column; align-items: flex-start; gap: 6px; width: max-content;
     min-width: 104px; max-width: min(232px, 68vw); padding: 12px 30px 12px 14px; border-radius: 16px 0 0 16px;
     overflow-wrap: anywhere;
@@ -1474,7 +1485,9 @@ slot[name="run-bar"]::slotted(:empty) { display: none !important; }
 .nui-comment-pane[data-sheet="half"] > :is(.nui-comment-bar, .nui-comment-chips),
 .nui-comment-pane[data-sheet="half"] :is(.nui-comment-group, .nui-passage-other, .nui-comment-start),
 .nui-comment-pane[data-sheet="half"][data-sheet-drafting] :is(.nui-comment-card, slot[name="after-list"]) { display: none; }
-.nui-comment-pane[data-sheet="half"] > .nui-comment-pane-scroll { gap: 0; padding: 4px 16px calc(12px + env(safe-area-inset-bottom, 0px)); }
+/* A host that keeps the home indicator's strip under its sheet (the Portal's shell) sets --nui-sheet-safe-bottom to 0. */
+.nui-comment-pane[data-sheet="half"] > .nui-comment-pane-scroll { gap: 0;
+  padding: 4px 16px calc(12px + var(--nui-sheet-safe-bottom, env(safe-area-inset-bottom, 0px))); }
 .nui-comment-pane[data-sheet="half"] .nui-comment-list { gap: 0; }
 /* While a reply is written (the host marks itself `data-writing`) the half sheet is that card alone, its quoted words
    and the box: the other cards and the way on to the next page step aside, so the keyboard leaves the page's words in

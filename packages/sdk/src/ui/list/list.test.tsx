@@ -13,7 +13,7 @@ import { focusInside, keymapDef } from '../period/viewHelpers';
 import { ActionError, w } from '../../words';
 import { NotisProvider } from '../../provider';
 import type { NotisRuntime } from '../../runtime';
-import { ActionToast } from '../actions/ActionToast';
+import { ActionToast, PHONE_TOAST_QUERY } from '../actions/ActionToast';
 import { ACTION_TOAST_MS, failedItemsWords } from '../actions/actionWords';
 import { availableActions, resolveActions } from '../actions/useActions';
 import { useToast, type ToastController } from '../actions/useToast';
@@ -748,6 +748,83 @@ test('useToast: an Undo that ends after the page unmounts shows nothing and leav
 });
 
 // ---- reader ----
+
+test('ActionToast: on a phone the toast is in the top layer while it shows, so no sheet or frame it sits in covers or cuts it; wider it stays in the page (LAY-036)', async () => {
+  const win = dom.window as unknown as { matchMedia?: (query: string) => unknown };
+  const before = win.matchMedia;
+  const proto = dom.window.HTMLElement.prototype as unknown as Record<string, unknown>;
+  const elementProto = dom.window.Element.prototype;
+  const matches = elementProto.matches;
+  // jsdom has no popovers: a record of what is open stands in for the top layer.
+  const open = new Set<Element>();
+  const listeners = new Set<() => void>();
+  let phone = true;
+  win.matchMedia = (query: string) => ({
+    get matches() { return query === PHONE_TOAST_QUERY && phone; }, media: query,
+    addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+    removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+  });
+  proto.showPopover = function showPopover(this: Element) { open.add(this); };
+  proto.hidePopover = function hidePopover(this: Element) { open.delete(this); };
+  elementProto.matches = function popoverMatches(this: Element, selector: string) {
+    return selector === ':popover-open' ? open.has(this) : matches.call(this, selector);
+  } as unknown as Element['matches'];
+  const resize = async (next: boolean) => {
+    phone = next;
+    await act(async () => { listeners.forEach((listener) => listener()); });
+  };
+  try {
+    assert.equal(PHONE_TOAST_QUERY, '(max-width: 600px)', 'the width the toolkit\'s phone rule docks the toast at');
+    const page: { toaster?: ToastController } = {};
+    function Page() {
+      const toaster = useToast();
+      page.toaster = toaster;
+      return <ActionToast toast={toaster.toast} onUndo={() => { void toaster.undo(); }} onDismiss={toaster.dismiss} />;
+    }
+    await mount(<Page />);
+    await act(async () => { page.toaster!.notify('Comment thread archived.', { undo: () => {} }); });
+    const wrap = q('.nui-toast-wrap')!;
+    assert.equal(wrap.getAttribute('popover'), 'manual', 'a manual popover: no tap elsewhere closes it');
+    assert.ok(open.has(wrap), 'shown in the top layer');
+    await resize(false);
+    assert.equal(wrap.getAttribute('popover'), null, 'wider, back in the page where the page puts it');
+    assert.ok(!open.has(wrap));
+    await resize(true);
+    assert.ok(open.has(wrap), 'and back on top on a phone');
+    // The sheet it sits in is put away (inert on it): the toast leaves the top layer and goes with its sheet, never a
+    // dead Undo left on the screen; the sheet brought back brings it back on top.
+    const layer = wrap.parentElement!;
+    await act(async () => { layer.setAttribute('inert', ''); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    assert.ok(!open.has(wrap), 'out of the top layer while its sheet is out of reach');
+    assert.equal(wrap.getAttribute('popover'), null);
+    assert.equal(wrap.style.visibility, 'hidden', 'and hidden: a sheet collapsed to its line is inert but not faded');
+    await act(async () => { layer.removeAttribute('inert'); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    assert.ok(open.has(wrap), 'back on top with its sheet');
+    assert.equal(wrap.style.visibility, '');
+    // The page it sits in is kept in the background (hidden): the same.
+    await act(async () => { layer.setAttribute('hidden', ''); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    assert.ok(!open.has(wrap), 'out of the top layer while its page is out of sight');
+    await act(async () => { layer.removeAttribute('hidden'); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    assert.ok(open.has(wrap), 'back on top with its page');
+    await click(q('.nui-toast-x')!);
+    assert.equal(q('.nui-toast-wrap'), null, 'closing the toast takes its wrap out of the top layer with it');
+    // The phone rule spans the host's notice band, holds the toast at 44% of its spare room and undoes the popover's
+    // own defaults (inset, margin, border, padding, overflow, colours).
+    const css = readFileSync(new URL('../toolkit.css', import.meta.url), 'utf8');
+    const phoneRule = css.match(/@media \(max-width: 600px\) \{\s*:is\(\.nui-toast-wrap[^{]*\{([^}]*)\}/)?.[1] ?? '';
+    for (const declaration of [
+      'position: fixed;', 'inset: auto 0 auto auto;', 'top: var(--notis-notice-top, calc(var(--notis-viewport-top, 0px) + 96px));',
+      'height: var(--notis-notice-height, calc(var(--notis-viewport-height, 100dvh) - 216px));', 'margin: 0;', 'border: 0;',
+      'padding: 0;', 'overflow: visible;', 'background: none;', 'grid-template-rows: 44fr auto 56fr;', 'pointer-events: none;',
+    ]) assert.ok(phoneRule.includes(declaration), declaration);
+    assert.match(css, /\.nui-toast-wrap > \.nui-toast \{ grid-row: 2; \}/, 'the toast in the middle row');
+  } finally {
+    win.matchMedia = before;
+    Reflect.deleteProperty(proto, 'showPopover');
+    Reflect.deleteProperty(proto, 'hidePopover');
+    elementProto.matches = matches;
+  }
+});
 
 test('reader: Enter opens in side peek, J/K open the next item, Esc closes and keeps its row the focused cursor row, then clears', async () => {
   const opened: Array<string | null> = [];

@@ -5,11 +5,12 @@
  * so and Z does nothing.
  */
 
+import { useRef, type RefObject } from 'react';
 import { DEFAULT_KEYMAP, SHELL_WORDS } from '../../words';
 import { useShortcuts } from '../engine/hooks';
 import { Icon } from '../icons';
 import { Keycap } from '../keycap';
-import { useT } from '../util';
+import { useIsoLayoutEffect, useT } from '../util';
 import { ACTION_WORDS } from './actionWords';
 import type { ActionToastState } from './useToast';
 
@@ -22,7 +23,66 @@ export interface ActionToastProps {
   owner?: string;
 }
 
+/** Where a phone's toast docks on the screen's right edge (toolkit.css, LAY-035). */
+export const PHONE_TOAST_QUERY = '(max-width: 600px)';
+
+/** Attributes that put a layer out of reach (`inert`: a sheet put away or closed) or out of sight (`hidden`: a Space
+ * kept in the background, a pane not drawn yet). */
+const AWAY_ATTRIBUTES = ['inert', 'hidden'];
+
+/** Whether a layer the node sits in is out of reach or out of sight, across shadow roots. */
+function inLayerAway(node: Node): boolean {
+  for (let current: Node | null = node; current; current = current.parentNode ?? (current as ShadowRoot).host ?? null) {
+    if (current.nodeType === 1 && AWAY_ATTRIBUTES.some((name) => (current as Element).hasAttribute(name))) return true;
+  }
+  return false;
+}
+
+/**
+ * LAY-036: on a phone the toast's wrap goes to the top layer as a manual popover while it shows, so a sheet, a scroller
+ * or a rounded frame it sits in (the Comments pane in the phone's sheet) can neither cover nor cut it; toolkit.css
+ * places it in the host's notice band. The top layer ignores the fade of a sheet being put away, and may ignore a
+ * hidden ancestor: while a layer the toast sits in is out of reach or out of sight (`inert`, `hidden`), the toast
+ * leaves the top layer and goes away with its sheet or page, never a dead Undo left on the screen, and it comes back
+ * with them. Wider screens, and browsers without popovers, keep it where the page puts it.
+ */
+function useTopLayerOnPhone(wrap: RefObject<HTMLDivElement | null>, shown: boolean): void {
+  useIsoLayoutEffect(() => {
+    const node = wrap.current;
+    const view = node?.ownerDocument.defaultView;
+    const query = view?.matchMedia?.(PHONE_TOAST_QUERY);
+    if (!node || !view || !query || typeof node.showPopover !== 'function') return;
+    const open = () => { try { return node.matches(':popover-open'); } catch { return false; } };
+    const apply = () => {
+      const phone = query.matches && node.isConnected;
+      const away = phone && inLayerAway(node);
+      // Out of the top layer the phone rule still fixes it on the screen: a sheet collapsed to its line (inert, not
+      // faded) would leave it there, so it is hidden too while its layer is away.
+      node.style.visibility = away ? 'hidden' : '';
+      if (phone && !away) {
+        if (node.getAttribute('popover') !== 'manual') node.setAttribute('popover', 'manual');
+        if (!open()) node.showPopover();
+      } else if (node.hasAttribute('popover')) {
+        if (open()) node.hidePopover();
+        node.removeAttribute('popover');
+      }
+    };
+    apply();
+    query.addEventListener?.('change', apply);
+    // A sheet is put away or brought back by `inert` on it, a page by `hidden`, in the page or in the shadow root the
+    // toast draws in.
+    const layers = new view.MutationObserver(apply);
+    const watch = { attributes: true, attributeFilter: AWAY_ATTRIBUTES, subtree: true };
+    layers.observe(node.ownerDocument, watch);
+    const root = node.getRootNode();
+    if (root !== node.ownerDocument && root.nodeType === 11) layers.observe(root, watch);
+    return () => { query.removeEventListener?.('change', apply); layers.disconnect(); };
+  }, [wrap, shown]);
+}
+
 export function ActionToast({ toast, onUndo, onDismiss, owner }: ActionToastProps) {
+  const wrap = useRef<HTMLDivElement>(null);
+  useTopLayerOnPhone(wrap, !!toast);
   const t = useT();
   const entry = DEFAULT_KEYMAP.undo;
   const canUndo = !!toast?.undo;
@@ -47,7 +107,7 @@ export function ActionToast({ toast, onUndo, onDismiss, owner }: ActionToastProp
 
   if (!toast) return null;
   return (
-    <div className="nui-toast-wrap">
+    <div ref={wrap} className="nui-toast-wrap">
       <div className="nui-toast" role="status" aria-live="polite" data-tone={toast.tone === 'danger' ? 'danger' : undefined}>
         <span className="nui-toast-text">
           <span className="nui-toast-words">{t(toast.words)}</span>
