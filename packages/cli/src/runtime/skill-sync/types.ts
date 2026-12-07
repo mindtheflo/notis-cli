@@ -68,6 +68,12 @@ export interface NotisSyncState {
   skills: Record<string, SyncedSkill>;
   /** Historical folder aliases are provenance, never authority or write pins. */
   nativeHistory?: Record<string, { names: string[] }>;
+  /** Server snapshot version from the last complete, error-free sync pull. */
+  lastPullSnapshotVersion?: string;
+  /** Whether the last pull linked external agent folders (switching requires a full sync). */
+  lastPullLinkAgentFolders?: boolean;
+  /** Curated skill names from the last full pull, used to protect curated skills during local-change checks. */
+  curatedSkillNames?: string[];
 }
 
 /** A successful write, plus the paths it put on disk so the next one can tell
@@ -149,6 +155,10 @@ export interface SyncPullResponse {
   skills: CloudSkill[];
   sync_enabled: boolean;
   last_synced_at: string | null;
+  /** Server-computed fingerprint of the full pull inventory. */
+  snapshot_version?: string | null;
+  /** True when `known_snapshot_version` matched and the server omitted the unchanged skill payloads. */
+  unchanged?: boolean;
   /** Legacy servers could return a successful empty denial. Current servers
    * return HTTP 403; either form must preserve existing local state. */
   entitlement_access?: EntitlementAccessDetail;

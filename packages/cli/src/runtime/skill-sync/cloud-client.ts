@@ -55,9 +55,20 @@ export async function fetchSyncSettings(serverUrl: string, jwt: string): Promise
   });
 }
 
-export async function pullSkills(serverUrl: string, jwt: string): Promise<SyncPullResponse> {
+export interface PullSkillsOptions {
+  knownSnapshotVersion?: string;
+}
+
+export async function pullSkills(
+  serverUrl: string,
+  jwt: string,
+  options?: PullSkillsOptions,
+): Promise<SyncPullResponse> {
   return requestJson<SyncPullResponse>(`${serverUrl}/portal_skills/sync-pull`, jwt, {
-    body: { skill_sync_protocol: 2 },
+    body: {
+      skill_sync_protocol: 2,
+      ...(options?.knownSnapshotVersion ? { known_snapshot_version: options.knownSnapshotVersion } : {}),
+    },
   });
 }
 

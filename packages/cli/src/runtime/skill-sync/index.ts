@@ -13,7 +13,7 @@ import type {
   VerifiedAgentLinks,
 } from "./types";
 import { normalizeAgentTargets } from "./types";
-import { assertNativePull, checkedNativeReference, isNativeSkill, nativeState } from './native-identity';
+import { assertNativePull, checkedNativeReference, isNativeSkill, nativeState, sameNativeReference } from './native-identity';
 import { bindNativeFolders, hasNativeFolderHistory, nativeLinkRows, nativeLocalReady, pendingLegacyUpgrade, previousNativeState, retainMissingNativeState } from './native-plan';
 import {
   fetchSyncSettings,
@@ -41,7 +41,7 @@ import {
 } from "./symlink-manager";
 import { getPushCandidates, selectCloudSkillsToApply } from "./sync-plan";
 import { writeCloudSkill } from "./write-cloud-skill";
-export { fetchSyncSettings, MAX_SYNC_PUSH_SKILL_BYTES, pushChangedSkills, SERVER_REQUEST_BODY_MAX_BYTES } from './cloud-client';
+export { fetchSyncSettings, MAX_SYNC_PUSH_SKILL_BYTES, pullSkills, pushChangedSkills, SERVER_REQUEST_BODY_MAX_BYTES } from './cloud-client';
 export { DEFAULT_AGENT_TARGETS, EXTERNAL_AGENT_IDS } from './types';
 export { removeAllSymlinksForSkill, syncSymlinks } from './symlink-manager';
 
@@ -806,6 +806,96 @@ async function deactivateDeletedAgentSkills(
   return deactivated;
 }
 
+async function isLocalMirrorUnchangedForConditionalPull(
+  syncUserId: string,
+  authUserId: string | null,
+  syncPaths: ReturnType<typeof getSkillSyncPathsForUser>,
+  scopedState: NotisSyncState,
+  foreignLinksRemoved: number,
+  linkAgentFolders: boolean,
+  deps: Pick<
+    RunSkillSyncDependencies,
+    "gatherTopLevelLocalSkills" | "scanLocalSkills" | "detectDeletedAgentSymlinks"
+  >,
+  options: RunSkillSyncOptions,
+): Promise<boolean> {
+  if (foreignLinksRemoved > 0) {
+    return false;
+  }
+
+  const protectedSkillNames = new Set([
+    ...(scopedState.curatedSkillNames ?? []),
+    ...BASE_SKILL_NAMES,
+  ]);
+  if (!syncPaths.isolatedNamespace && authUserId && authUserId !== syncUserId) {
+    const previousAuthPaths = getSkillSyncPathsForUser(authUserId, undefined, undefined, options.syncHome);
+    const gatheredPrev = await deps.gatherTopLevelLocalSkills(syncPaths, {
+      sourceRoots: [{ label: "previous-auth-scope", root: previousAuthPaths.skillsDir }],
+      protectedSkillNames,
+    });
+    if (gatheredPrev && gatheredPrev.gathered > 0) {
+      return false;
+    }
+  }
+  if (linkAgentFolders && !syncPaths.isolatedNamespace) {
+    const gatheredTop = await deps.gatherTopLevelLocalSkills(syncPaths, { protectedSkillNames });
+    if (gatheredTop && gatheredTop.gathered > 0) {
+      return false;
+    }
+  }
+
+  const localSkills = (await deps.scanLocalSkills(syncPaths))
+    .filter((skill) => !BASE_SKILL_NAMES.has(skill.name));
+  const stateSkillNames = Object.keys(scopedState.skills);
+  if (localSkills.length !== stateSkillNames.length) {
+    return false;
+  }
+
+  for (const local of localSkills) {
+    const previous = scopedState.skills[local.name];
+    if (!previous || previous.folderHash !== local.folderHash) {
+      return false;
+    }
+    if (previous.nativeReference) {
+      if (
+        !local.nativeReference
+        || !sameNativeReference(local.nativeReference, previous.nativeReference)
+        || local.nativeFilesCurrent !== true
+      ) {
+        return false;
+      }
+    }
+  }
+
+  if (linkAgentFolders && !syncPaths.isolatedNamespace) {
+    const syntheticCloudSkills: CloudSkill[] = Object.entries(scopedState.skills).map(
+      ([name, row]) => ({
+        id: row.cloudId,
+        name,
+        description: null,
+        skill_md: null,
+        agent_targets: row.agentTargets,
+        skill_folder_hash: row.folderHash,
+        source: row.nativeReference ? "native" : "local",
+        status: "active",
+        updated_at: row.cloudUpdatedAt,
+        ...(row.nativeReference ? { native_reference: row.nativeReference } : {}),
+      }),
+    );
+    const deletions = await deps.detectDeletedAgentSymlinks(
+      syntheticCloudSkills,
+      scopedState,
+      syncPaths.skillsDir,
+      isolatedLinkOptions(syncPaths),
+    );
+    if (deletions.length > 0) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 export async function runSkillSync(
   serverUrl: string,
   jwt: string,
@@ -855,7 +945,19 @@ export async function runSkillSync(
     };
   }
 
-  let pullResponse = withoutBaseSkills(await deps.pullSkills(serverUrl, jwt));
+  const scopedState = withoutBaseSkillState(await deps.readSyncState(syncPaths));
+  const canConditionalPull =
+    typeof scopedState.lastPullSnapshotVersion === "string"
+    && scopedState.lastPullSnapshotVersion.length > 0
+    && scopedState.lastPullLinkAgentFolders === linkAgentFolders
+    && Object.keys(scopedState.skills).length > 0
+    && !Object.values(scopedState.skills).some((skill) => skill.nativeUnavailable);
+
+  let pullResponse = withoutBaseSkills(
+    canConditionalPull
+      ? await deps.pullSkills(serverUrl, jwt, { knownSnapshotVersion: scopedState.lastPullSnapshotVersion })
+      : await deps.pullSkills(serverUrl, jwt),
+  );
   assertSkillsPullAuthorized(pullResponse);
   assertSyncEnvironment(pullResponse, syncSettings);
   const foreignLinksRemoved = await deps.removeForeignAccountSymlinks(
@@ -865,13 +967,61 @@ export async function runSkillSync(
     await forgetOtherAccountsAgentLinks(syncPaths);
   }
 
+  const authUserId = decodeJwtSubject(jwt);
+  if (pullResponse.unchanged === true) {
+    if (canConditionalPull) {
+      const localUnchanged = await isLocalMirrorUnchangedForConditionalPull(
+        syncUserId,
+        authUserId,
+        syncPaths,
+        scopedState,
+        foreignLinksRemoved,
+        linkAgentFolders,
+        deps,
+        options,
+      );
+      if (localUnchanged) {
+        const lastSyncedAt = pullResponse.last_synced_at || new Date().toISOString();
+        await deps.writeSyncState(
+          {
+            ...scopedState,
+            lastSyncedAt,
+            lastPullSnapshotVersion: pullResponse.snapshot_version || scopedState.lastPullSnapshotVersion,
+            lastPullLinkAgentFolders: linkAgentFolders,
+          },
+          syncPaths,
+        );
+        return {
+          syncEnabled: true,
+          pushed: 0,
+          pulled: Object.keys(scopedState.skills).length,
+          downloaded: 0,
+          deleted: 0,
+          deactivated: 0,
+          linked: 0,
+          removed: 0,
+          skipped: 0,
+          failedLinks: [],
+          lastSyncedAt,
+          failedPushes: [],
+        };
+      }
+    }
+    // Local changes or missing snapshot baseline: fetch the full cloud inventory before reconciling.
+    pullResponse = withoutBaseSkills(await deps.pullSkills(serverUrl, jwt));
+    assertSkillsPullAuthorized(pullResponse);
+    assertSyncEnvironment(pullResponse, syncSettings);
+    if (pullResponse.unchanged === true) {
+      throw new Error("Skill inventory is unavailable; existing files were retained.");
+    }
+  }
+
   const cloudCuratedSkillNames = new Set(
     pullResponse.skills
       .filter((skill) => skill.source === "curated")
       .map((skill) => skill.name),
   );
   const protectedSkillNames = new Set([...cloudCuratedSkillNames, ...BASE_SKILL_NAMES]);
-  const scopedState = withoutBaseSkillState(await deps.readSyncState(syncPaths));
   const assignmentFailures: SkillSyncFailure[] = [];
   // A mirror-only sync has no links by design, so none of them is missing.
   const deactivated = linkAgentFolders && !syncPaths.isolatedNamespace
@@ -881,7 +1031,6 @@ export async function runSkillSync(
       )
     : 0;
   assertSyncEnvironment(pullResponse, syncSettings);
-  const authUserId = decodeJwtSubject(jwt);
   let previousAuthState: NotisSyncState | null = null;
   if (!syncPaths.isolatedNamespace && authUserId && authUserId !== syncUserId) {
     const previousAuthPaths = getSkillSyncPathsForUser(authUserId, undefined, undefined, options.syncHome);
@@ -989,9 +1138,16 @@ export async function runSkillSync(
   const verifiedLinks = { ...(symlinkResult.verifiedAgentLinks ?? {}) };
   for (const failure of failedDownloads) delete verifiedLinks[failure.name];
   const lastSyncedAt = pullResponse.last_synced_at || new Date().toISOString();
+  const failedLinks = [
+    ...assignmentFailures,
+    ...failedDownloads,
+    ...(symlinkResult.failures ?? []).filter(
+      (failure) => !failedDownloads.some((download) => download.name === failure.name),
+    ),
+  ];
 
-  await deps.writeSyncState(
-    keepFailedPushesPending(buildSyncState(
+  const nextState = keepFailedPushesPending(
+    buildSyncState(
       pullResponse,
       finalLocalSkills,
       lastSyncedAt,
@@ -1000,9 +1156,27 @@ export async function runSkillSync(
       collectAppliedCloudRevisions(pullResponse, previousState, writtenSkillNames),
       collectAppliedFiles(pullResponse, previousState, appliedFilesByName),
       previousState,
-    ), previousState, failedPushes),
-    syncPaths,
+    ),
+    previousState,
+    failedPushes,
   );
+  const finalCuratedSkillNames = pullResponse.skills
+    .filter((skill) => skill.source === "curated")
+    .map((skill) => skill.name)
+    .sort();
+  if (
+    typeof pullResponse.snapshot_version === "string"
+    && pullResponse.snapshot_version.length > 0
+    && failedPushes.length === 0
+    && failedLinks.length === 0
+    && !Object.values(nextState.skills).some((skill) => skill.nativeUnavailable)
+  ) {
+    nextState.lastPullSnapshotVersion = pullResponse.snapshot_version;
+    nextState.lastPullLinkAgentFolders = linkAgentFolders;
+    nextState.curatedSkillNames = finalCuratedSkillNames;
+  }
+
+  await deps.writeSyncState(nextState, syncPaths);
 
   return {
     syncEnabled: true,
@@ -1014,9 +1188,7 @@ export async function runSkillSync(
     linked: gatheredSymlinkResult.linked + symlinkResult.linked,
     removed: foreignLinksRemoved + gatheredSymlinkResult.removed + symlinkResult.removed,
     skipped: symlinkResult.skipped,
-    failedLinks: [...assignmentFailures, ...failedDownloads, ...(symlinkResult.failures ?? []).filter(
-      (failure) => !failedDownloads.some((download) => download.name === failure.name),
-    )],
+    failedLinks,
     lastSyncedAt,
     failedPushes,
   };

@@ -786,9 +786,19 @@ function normalizeSyncState(
         || row.names.some(name => typeof name !== 'string')))) {
     throw new Error('Native Skill sync provenance is unreadable; existing files were retained.');
   }
+  const curatedSkillNames = Array.isArray(state.curatedSkillNames)
+    ? state.curatedSkillNames.filter((name): name is string => typeof name === "string" && name.length > 0)
+    : undefined;
   return {
     version: 1,
     ...(state.nativeHistory ? { nativeHistory: state.nativeHistory } : {}),
+    ...(typeof state.lastPullSnapshotVersion === "string" && state.lastPullSnapshotVersion.trim()
+      ? { lastPullSnapshotVersion: state.lastPullSnapshotVersion.trim() }
+      : {}),
+    ...(typeof state.lastPullLinkAgentFolders === "boolean"
+      ? { lastPullLinkAgentFolders: state.lastPullLinkAgentFolders }
+      : {}),
+    ...(curatedSkillNames ? { curatedSkillNames } : {}),
     lastSyncedAt:
       typeof state.lastSyncedAt === "string" ? state.lastSyncedAt : null,
     skills: Object.fromEntries(
