@@ -53,6 +53,7 @@ function specsFor(prefix) {
 
 function renderReadme() {
   const spaceSpecs = specsFor('spaces');
+  const commentSpecs = specsFor('comments');
   const viewSpecs = specsFor('views');
   const agentSpecs = specsFor('agents');
   const skillSpecs = specsFor('skills');
@@ -173,6 +174,12 @@ ${skillSpecs.map(renderCommandBlock).join('\n')}
 Build, verify and publish Space views, their linked Skills and resources. The product \`notis-spaces\` skill owns the workflow and the consequences of links, moves and the bin.
 
 ${spaceSpecs.map(renderCommandBlock).join('\n')}
+
+## Comments
+
+List, filter, read, create, reply to, answer and manage Space comment threads with the same operations as the Portal: Focus (\`--waiting\`), Later (\`--later\`), conversation-linked threads (\`--thread\`), per-Space pagination, attachments, links and routing. Every comment write through the CLI requires a named agent (\`--agent-name\` / \`NOTIS_AGENT_NAME\` or a managed session).
+
+${commentSpecs.map(renderCommandBlock).join('\n')}
 
 ## Views
 
