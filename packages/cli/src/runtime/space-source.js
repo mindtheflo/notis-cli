@@ -159,7 +159,9 @@ function localPath(value) {
 }
 
 const CLOUD_COMPUTER_LEVELS = ['read', 'shell'];
-const CLOUD_COMPUTER_FIELDS = ['access', 'services'];
+const CLOUD_COMPUTER_FIELDS = ['access', 'services', 'scope'];
+// 'viewer': the viewer's own Cloud Computer (its files); 'space': a dedicated clean Space sandbox.
+const CLOUD_COMPUTER_SCOPES = ['space', 'viewer'];
 const CLOUD_SERVICE_FIELDS = ['id', 'command', 'cwd', 'ready'];
 const CLOUD_SERVICE_ID = /^[a-z][a-z0-9-]{0,39}$/;
 const MAX_CLOUD_SERVICES = 4;
@@ -176,8 +178,11 @@ export function validateCloudComputer(value) {
   }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw usageError(levels);
   const unknown = Object.keys(value).filter(name => !CLOUD_COMPUTER_FIELDS.includes(name)).sort();
-  if (unknown.length) throw usageError(`Unsupported cloudComputer fields: ${unknown.join(', ')}. Use access and services.`);
+  if (unknown.length) throw usageError(`Unsupported cloudComputer fields: ${unknown.join(', ')}. Use access, services and scope.`);
   if (!CLOUD_COMPUTER_LEVELS.includes(value.access)) throw usageError(levels);
+  if (value.scope !== undefined && !CLOUD_COMPUTER_SCOPES.includes(value.scope)) {
+    throw usageError("cloudComputer.scope is 'viewer' (the viewer's own Cloud Computer and its files) or 'space' (a dedicated clean Space sandbox).");
+  }
   if (value.services === undefined) return;
   if (!Array.isArray(value.services)) throw usageError('cloudComputer.services is a list of { id, command, cwd?, ready? }.');
   if (value.services.length && value.access !== 'shell') throw usageError("cloudComputer.services needs access: 'shell'.");

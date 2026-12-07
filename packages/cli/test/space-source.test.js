@@ -357,11 +357,15 @@ test('cloudComputer object form declares access and services and is copied into 
     // A Vercel-era folder still names the same folder in the home folder.
     write(`{access:'shell',services:[{id:'x',command:'a',cwd:'/vercel/sandbox/app'}]}`);
     await loadSelectedSpace(root, 'a');
+    // A Space that needs the viewer's own files stays on the viewer's Cloud Computer.
+    write(`{access:'shell',scope:'viewer',services:[{id:'x',command:'a'}]}`);
+    await loadSelectedSpace(root, 'a');
     const service = extra => JSON.stringify({ access: 'shell', services: [{ id: 'web', command: 'npm start', ...extra }] });
     const rejected = [
       [`{}`, /cloudComputer is/],
       [`{access:'root'}`, /cloudComputer is/],
       [`{access:'shell',ports:[3000]}`, /Unsupported cloudComputer fields: ports/],
+      [`{access:'shell',scope:'mine'}`, /cloudComputer.scope is 'viewer'/],
       [`{access:'shell',services:{}}`, /services is a list/],
       [`{access:'read',services:[{id:'web',command:'npm start'}]}`, /needs access: 'shell'/],
       [JSON.stringify({ access: 'shell', services: ['a', 'b', 'c', 'd', 'e'].map(id => ({ id, command: 'x' })) }), /at most 4 services/],

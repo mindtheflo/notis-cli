@@ -629,6 +629,11 @@ export interface SpaceCloudComputerDeclaration {
   access: SpaceCloudComputerLevel;
   /** Needs `access: 'shell'`; at most 4. */
   services?: readonly SpaceCloudComputerService[];
+  /**
+   * Where the page's commands and services run. `'viewer'`: the viewer's own Cloud Computer, with its files.
+   * `'space'`: a dedicated clean Space sandbox. Omitted: the platform default for the Space owner.
+   */
+  scope?: 'viewer' | 'space';
 }
 export type SpaceCloudComputerJobOperation = 'job.status' | 'job.logs' | 'job.cancel';
 /** A direct transfer session: the host uses these for `upload({ file })`; a page never calls them itself. */
