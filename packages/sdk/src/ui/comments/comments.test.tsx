@@ -1244,7 +1244,12 @@ test('Backspace on the host box\'s To pill sends the comment to no thread; on it
     await act(async () => { boxOf().props().removePlace!(); });
     await settle();
     assert.equal(controller!.draftPin?.x ?? null, null, 'on the whole page now');
-    assert.equal(boxOf().props().removePlace, undefined, '"Whole page" is no place to leave');
+    assert.equal(boxOf().props().place, 'Whole page');
+    assert.ok(boxOf().props().removePlace, '"Whole page" goes with Backspace too');
+    await act(async () => { boxOf().props().removePlace!(); });
+    await settle();
+    assert.equal(boxOf().props().place, null, 'no place pill: the comment stays on the whole page');
+    assert.equal(boxOf().props().removePlace, undefined);
     await act(async () => { boxOf().props().to!.remove!(); });
     await settle();
     assert.equal(boxOf().props().to?.hidden, true, 'no To pill');
@@ -3799,7 +3804,11 @@ test('Dropping a reply on a question with buttons collapses them into Show more 
     await settle();
     await replyInCard('q1', 'Handled by reply');
     assert.deepEqual(events, [{ type: 'answered', key: 'q1' }]);
-    assert.equal(reviewRunKept('q1'), true, 'replied card stays kept in Focus while advance is off');
+    assert.equal(reviewRunKept('q1'), false, 'a replied card is not kept in Focus, whatever the setting (Flo, 2026-12-07)');
+    assert.equal(doc.querySelector('[data-comment="q1"]'), null, 'it leaves "Waiting for you" at once, as an archived one does');
+    // The rest goes on under All, where the replied thread is still listed.
+    await act(async () => { controller!.setThreadView('all'); });
+    await settle();
 
     // Re-open Show more and click an option whose save fails: must NOT emit restored or unmark the reply.
     await act(async () => { doc.querySelector<HTMLElement>('[data-comment="q1"] [data-part="show-more"]')!.click(); });
@@ -3816,7 +3825,7 @@ test('Dropping a reply on a question with buttons collapses them into Show more 
     await replyInCard('q1', 'This fails to save');
     assert.ok(doc.querySelector('[data-comment="q1"] .nui-comment-options'), 'failed reply restores manually opened Show more buttons');
 
-    // Past 45s (server already removed q1 from waitingIds) while kept in Focus: another reply does not re-emit answered.
+    // Past 45s (server already removed q1 from waitingIds): another reply does not re-emit answered.
     setWaitingCommentThreads(['q2']);
     markReviewRunAnswered('q1', true, Date.now() - 60_000);
     await settle();
@@ -4793,19 +4802,13 @@ test('Review run: Enter held, or pressed again while a reply sends through the h
       await settle();
       assert.equal(writes(calls, 'reply').length, 1, 'the reply went, once');
 
-      // Sent: the card stays (the setting is off); its question, with the reply now after it, folds into Show more.
+      // Sent: the card leaves "Waiting for you" at once, whatever the setting (Flo, 2026-12-07).
+      assert.equal(runRoot().querySelector('[data-thread="c3"]'), null, 'the replied card left the list');
       await held(doc.body, 'Enter');
       await held(doc.body, '2');
       assert.equal(writes(calls, 'answer').length, 0, 'a key still held down from the send picks nothing');
       await key(field, 'Enter');
       assert.equal(writes(calls, 'answer').length, 0, 'a switched-off field is still a field');
-      await key(doc.body, 'Enter');
-      assert.equal(writes(calls, 'answer').length, 0, 'the folded question takes no Enter (SPC-2254)');
-      await act(async () => { runRoot().querySelector<HTMLElement>('[data-thread="c3"] [data-part="show-more"]')!.click(); });
-      await settle();
-      await key(doc.body, 'Enter');
-      assert.deepEqual(writes(calls, 'answer').map(call => (call.input as { answer: string }).answer), ['Bar'],
-        'opened again, a new press of Enter picks the recommended option');
     });
   } finally {
     stopHost();
@@ -4843,32 +4846,26 @@ test('Review run: an answer the server refuses was never given: the card waits a
   });
 });
 
-test('Review run, setting off: an answer stays in view on its card and no longer counts; Done always moves on; Z undoes', async () => {
+test('Review run, setting off: an answered card leaves "Waiting for you" at once and the next is selected, as Done does; Z undoes a Done (Flo, 2026-12-07)', async () => {
   const calls: Call[] = [];
   await withRun({ waiting: ['c1', 'c2', 'c3'], advance: false, calls }, async (events) => {
     assert.equal(controller!.threadKey, 'c3');
     await key(doc.body, '2');
     assert.deepEqual(writes(calls, 'answer').length, 1, 'the second option, by its position');
-    assert.deepEqual(runCards(), ['c3', 'c2', 'c1'], 'the answered card stays listed');
-    assert.equal(controller!.threadKey, 'c3', 'and selected: the answer stays in view');
+    assert.deepEqual(runCards(), ['c2', 'c1'], 'the answered card leaves the list, whatever the setting');
+    assert.equal(controller!.threadKey, 'c2', 'and the next one is selected');
     assert.deepEqual(reviewRunPane()!.waitingKeys, ['c2', 'c1'], 'it no longer waits');
     assert.ok(events.some(event => event.type === 'answered' && event.key === 'c3'));
     assert.equal(controller!.waitingCount, 2);
-
-    await key(doc.body, 'j');
-    assert.equal(controller!.threadKey, 'c2');
-    await key(doc.body, 'k');
-    assert.equal(controller!.threadKey, 'c3', 'back on the kept card');
     assert.equal(controller!.waitingFilter, true, 'the filter stays on');
-    await key(doc.body, 'j');
 
     await key(doc.body, 'e');
     assert.equal(writes(calls, 'archive').length, 1, 'E marks it Done');
-    assert.deepEqual(runCards(), ['c3', 'c1']);
-    assert.equal(controller!.threadKey, 'c1', 'Done moves on whatever the setting says');
+    assert.deepEqual(runCards(), ['c1']);
+    assert.equal(controller!.threadKey, 'c1', 'Done moves on');
 
     await key(doc.body, 'z');
-    assert.deepEqual(runCards(), ['c3', 'c2', 'c1'], 'Z brings it back');
+    assert.deepEqual(runCards(), ['c2', 'c1'], 'Z brings it back');
     await settle();
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 80)); });
     assert.equal(controller!.threadKey, 'c2', 'selected again');
@@ -5596,17 +5593,14 @@ test('Cmd/Ctrl+Enter moves to the next comment, sends and advances on a reply wi
   const runCalls: Call[] = [];
   await withRun({ waiting: ['c1', 'c2', 'c3'], advance: false, calls: runCalls }, async () => {
     assert.equal(controller!.threadKey, 'c3');
-    // Answer c3 with option 2 while advance is off -> c3 stays kept and selected.
-    await key(doc.body, '2');
-    assert.equal(controller!.threadKey, 'c3');
-    // Follow-up Cmd+Enter reply on already-answered kept card c3 moves to c2 and releases c3 from Focus (F4).
-    const keptBox = runRoot().querySelector('[data-thread="c3"] .nui-comment-reply-box textarea') as HTMLTextAreaElement;
-    keptBox.focus();
-    await type(keptBox, 'Extra note');
-    await key(keptBox, 'Enter', { meta: true });
+    // Cmd+Enter on a reply with text on c3 sends it and moves to c2; c3 leaves Focus (an answer always does now).
+    const firstBox = runRoot().querySelector('[data-thread="c3"] .nui-comment-reply-box textarea') as HTMLTextAreaElement;
+    firstBox.focus();
+    await type(firstBox, 'Extra note');
+    await key(firstBox, 'Enter', { meta: true });
     assert.equal(writes(runCalls, 'reply').length, 1);
-    assert.equal(controller!.threadKey, 'c2', 'Cmd+Enter follow-up reply moves to next waiting card');
-    assert.equal(runRoot().querySelector('[data-thread="c3"]'), null, 'previously kept card c3 is released from Focus after Cmd+Enter moves on');
+    assert.equal(controller!.threadKey, 'c2', 'Cmd+Enter reply moves to next waiting card');
+    assert.equal(runRoot().querySelector('[data-thread="c3"]'), null, 'c3 left Focus');
 
     // Empty-box Cmd+Enter on c2 moves on to c1 without sending.
     const emptyRunBox = runRoot().querySelector('[data-thread="c2"] .nui-comment-reply-box textarea') as HTMLTextAreaElement;

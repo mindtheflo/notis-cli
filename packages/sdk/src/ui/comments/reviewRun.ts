@@ -588,9 +588,9 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
           unmarkReviewRunAnswered(action.key);
           emitReviewRunEvent({ type: 'restored', key: action.key });
         });
-        // Out of a run: no card moves, yet the thread stops waiting at once (under Focus in a conversation's Comments it
-        // stays listed in place with its answer or reply unless explicitly advancing).
-        markReviewRunAnswered(action.key, now.controller.waitingFilter && !action.advance);
+        // Out of a run: no card moves, yet the thread stops waiting at once and leaves "Waiting for you" as an archived
+        // one does (Flo, 2026-12-07).
+        markReviewRunAnswered(action.key, false);
         emitReviewRunEvent({ type: 'answered', key: action.key });
         return false;
       }
@@ -627,15 +627,9 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
           view?.setTimeout(() => { if (!live.current.controller.threadKey && cardOf(action.key)) select(action.key, 'previous', 'step'); }, 60);
         });
       }
-      if (!now.run.advance && !action.advance) {
-        // The setting is off: the answer stays in view on its card, and only the count changes.
-        if (shouldEmit) {
-          markReviewRunAnswered(action.key, true);
-          emitReviewRunEvent({ type: 'answered', key: action.key });
-        }
-        return true;
-      }
-      // The next card is read while this one is still listed, then it leaves the list.
+      // Under "Waiting for you" an answered or replied thread leaves the list at once, as an archived one does, whatever
+      // "Move to the next one after sending" says (Flo, 2026-12-07: "this thread should disappear from the waiting for
+      // you filter immediately (like we archive one)"). The next card is read while this one is still listed.
       moveOn(action.key);
       if (shouldEmit) {
         markReviewRunAnswered(action.key, false);

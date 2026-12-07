@@ -1438,6 +1438,9 @@ export function NewCommentBox({ controller }: NewCommentBoxProps) {
   const [body, setBody] = useCommentDraftText(pin ? draftKey : null);
   const [sending, setSending] = useState(false);
   const files = useCommentFiles(controller, draftKey);
+  // The "Whole page" pill removed with Backspace (Flo, 2026-12-06: "Let me remove the pill with the context"): the box
+  // shows no place pill for this comment, which stays on the whole page.
+  const [placeGone, setPlaceGone] = useState<string | null>(null);
   // The new comment shows in the list at once, so the box goes at once too; a failed save brings it back.
   if (!pin || sending) return null;
   const where = `${pin.anchorKey ?? ''}|${pin.items?.length ?? ''}|${pin.time ?? ''}|${pin.text?.quote ?? ''}`;
@@ -1454,12 +1457,15 @@ export function NewCommentBox({ controller }: NewCommentBoxProps) {
     : pin.items?.length && (pin.items.length > 1 || !anchor) ? commentItemNames(controller, pin.items)
     : pin.time != null ? controller.say('placeTime', { time: formatCommentTime(pin.time) })
     : anchor ? commentItemNames(controller, [anchor]) : controller.say('placeWholePage');
+  const placed = Boolean(pin.anchorKey || pin.items?.length || pin.time != null || pin.x != null || pin.text?.quote);
   return (
-    <NewCommentFrame controller={controller} label={heading} quote={pin.text?.quote ?? null} place={place} where={where}
+    <NewCommentFrame controller={controller} label={heading} quote={pin.text?.quote ?? null}
+      place={!placed && placeGone === where ? null : place} where={where}
       body={body} setBody={setBody} files={files} draftKey={draftKey} cancel={() => controller.cancelPin()}
       // A comment on a place leaves it with Backspace on its pill, like on any text: it is on the whole page then.
-      removePlace={controller.unplacePin && (pin.anchorKey || pin.items?.length || pin.time != null || pin.x != null || pin.text?.quote)
-        ? () => controller.unplacePin?.() : undefined}
+      // On the whole page already, Backspace takes its "Whole page" pill away too.
+      removePlace={placed ? (controller.unplacePin ? () => controller.unplacePin?.() : undefined)
+        : placeGone === where ? undefined : () => setPlaceGone(where)}
       save={async (text, uploaded) => {
         setSending(true);
         const ok = await controller.sendNew(text.trim(), uploaded);
