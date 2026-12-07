@@ -380,6 +380,29 @@ function buildMacSeatbeltProfile(sandboxRoot) {
   ].join('\n');
 }
 
+/**
+ * Signal a shell command and everything it started. POSIX shell children run in their own
+ * process group (spawned with `detached`), so a cancel or timeout reaches the command the
+ * shell forked too: dash (`/bin/sh` on Linux) forks `sleep 5` instead of exec'ing it, and
+ * killing only the shell left the grandchild holding the output pipe until it exited.
+ */
+export function killShellCommandTree(child, signal = 'SIGTERM') {
+  if (!child) return;
+  if (process.platform !== 'win32' && child.pid && child._notisProcessGroup) {
+    try {
+      process.kill(-child.pid, signal);
+      return;
+    } catch {
+      // Group already gone, or not a group leader: fall back to the direct child.
+    }
+  }
+  try {
+    child.kill(signal);
+  } catch {
+    // Ignore already-exited process.
+  }
+}
+
 function isAllowedSandboxedWorkingDirectory(cwd, sandboxRoot) {
   const allowedRoots = [sandboxRoot, tmpdir(), '/tmp', '/private/tmp', '/var/folders', '/private/var/folders'];
   return allowedRoots.some((root) => isPathInsideRoot(cwd, root));
@@ -420,7 +443,10 @@ function runSingleShellCommand(command, { cwd, sandboxRoot, env, timeoutMs, maxO
       cwd,
       env: { ...process.env, ...(env || {}) },
       stdio: ['ignore', 'pipe', 'pipe'],
+      // Own process group on POSIX so cancel and timeout reach what the shell started.
+      detached: process.platform !== 'win32',
     });
+    if (process.platform !== 'win32') child._notisProcessGroup = true;
     registerChild?.(child);
 
     let stdout = '';
@@ -447,17 +473,9 @@ function runSingleShellCommand(command, { cwd, sandboxRoot, env, timeoutMs, maxO
 
     const timer = setTimeout(() => {
       timedOut = true;
-      try {
-        child.kill('SIGTERM');
-      } catch {
-        // Ignore already-exited process.
-      }
+      killShellCommandTree(child, 'SIGTERM');
       setTimeout(() => {
-        try {
-          child.kill('SIGKILL');
-        } catch {
-          // Ignore.
-        }
+        killShellCommandTree(child, 'SIGKILL');
       }, 3000).unref?.();
     }, timeoutMs);
     timer.unref?.();
@@ -970,11 +988,7 @@ export class NotisMachineDaemon {
     this.stopping = true;
     this._clearTimers();
     for (const child of this._activeChildren.values()) {
-      try {
-        child.kill('SIGTERM');
-      } catch {
-        // Ignore.
-      }
+      killShellCommandTree(child, 'SIGTERM');
     }
     this._activeChildren.clear();
     if (this.socket) {
@@ -1187,11 +1201,7 @@ export class NotisMachineDaemon {
       if (activeRun) activeRun.cancelled = true;
       const child = this._activeChildren.get(reqId);
       if (child) {
-        try {
-          child.kill('SIGTERM');
-        } catch {
-          // Ignore.
-        }
+        killShellCommandTree(child, 'SIGTERM');
         this._activeChildren.delete(reqId);
       }
       if (payload.type === 'exec_cancel' && !activeRun) {

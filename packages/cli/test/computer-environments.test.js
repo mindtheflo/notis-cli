@@ -167,6 +167,10 @@ test('LocalFastLaneServer enforces signed lease auth, starts turns <50ms, stream
     journal,
     acpRpcHandler: async (env) => ({ echoed: env.command }),
     defaultWorkingDirectory: dir,
+    // This test proves lease auth, streaming and epoch fencing. The sandboxed default only runs
+    // under macOS sandbox-exec and refuses elsewhere (covered by the sandboxed test below), so
+    // pin full_access to stream real output on the Linux CI runners too.
+    privilegeMode: 'full_access',
   });
 
   try {
