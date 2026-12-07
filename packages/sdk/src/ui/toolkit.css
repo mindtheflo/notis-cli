@@ -1403,12 +1403,12 @@ tr.nui-row[data-drop="after"] > td { box-shadow: inset 0 -2px 0 hsl(var(--nui-bl
 }
 @media (max-width: 575px) {
   /* 32px wide (44px tall), and 16px from the edge as the Portal's rows (the page's phone gutter), so Chat | Comments
-     sits at the same place on both sides of the panel: Chat | Comments, the switch, New comment, "..." and the size
-     button on one line at 390px. */
+     sits at the same place on both sides of the panel: Chat | Comments, the switch, New comment and "..." on one line
+     at 390px. */
   .nui-comment-bar-btn { width: 32px; }
   /* On a phone the toggle keeps only its icon (its label still names it): the Comments side of
-     the switch beside it shows the number, and the row then fits 390px in French (Chat | Commentaires, +, the toggle,
-     "...", the size button). */
+     the switch beside it shows the number, and the row then fits 390px in French (Chat | Commentaires, +, the toggle and
+     "..."). */
   .nui-comment-bar-btn[data-part="waiting-toggle"] { width: 36px; min-width: 36px; padding: 0; }
   .nui-comment-bar-btn[data-part="waiting-toggle"] :is(.nui-comment-count, .nui-comment-bar-label) { display: none; }
 }
