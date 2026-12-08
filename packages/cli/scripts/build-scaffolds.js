@@ -61,7 +61,7 @@ rmSync(renderTarget, { recursive: true, force: true });
 for (const folder of ['src', 'dist']) cpSync(join(renderSource, folder), join(renderTarget, folder), { recursive: true });
 
 
-// The CLI is the distribution owner for the three system skills. Copy from
+// The CLI is the distribution owner for the four system skills. Copy from
 // server/skills, the product source of truth, so npm never ships hand-maintained
 // duplicates or a partial skill folder. Each copy carries a version stamp, so
 // the CLI and Desktop keep whichever installed copy is newest.

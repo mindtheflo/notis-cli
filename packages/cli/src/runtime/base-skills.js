@@ -22,6 +22,7 @@ export const BASE_SKILL_NAMES = Object.freeze([
   'notis-spaces',
   'notis-query',
   'notis-cli',
+  'notis-work-in-comment',
 ]);
 // Earlier CLIs linked these names. Only links this installer created are retired.
 export const RETIRED_BASE_SKILL_NAMES = Object.freeze(['notis-apps', 'notis-reports']);
@@ -40,7 +41,7 @@ export function resolveBundledBaseSkillsRoot({ resourcesPath = process.resources
   const packaged = resolve(HERE, '../../dist/base-skills');
   const desktopResource = resourcesPath ? join(resourcesPath, 'base-skills') : null;
   // Electron Packager copies each extraResource directory under its basename,
-  // so the three skill folders sit directly in process.resourcesPath.
+  // so the four skill folders sit directly in process.resourcesPath.
   const desktopPackagerRoot = resourcesPath || null;
   for (const candidate of [sourceCheckout, packaged, desktopResource, desktopPackagerRoot]) {
     if (
@@ -165,7 +166,7 @@ function replaceDirectory(source, destination) {
 }
 
 /**
- * Install the three CLI-owned system skills and expose them to every supported
+ * Install the four CLI-owned system skills and expose them to every supported
  * local agent. This intentionally does not consult the account sync setting:
  * that setting controls only Electron's repeating account-skill refresh.
  */

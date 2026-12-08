@@ -335,7 +335,7 @@ export const skillsCommandSpecs = [
   },
   {
     command_path: ['skills', 'sync'],
-    summary: 'Synchronize account skills and keep the three Notis base skills current.',
+    summary: 'Synchronize account skills and keep the four Notis base skills current.',
     when_to_use:
       'Run manually whenever local agent skills should be reconciled. Manual runs ignore the Desktop automatic-sync preference.',
     args_schema: {

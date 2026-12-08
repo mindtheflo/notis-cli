@@ -291,7 +291,7 @@ test('only-existing setup honors agent presence captured before base reconciliat
 test('base-only vendor roots are not mistaken for installed coding agents', () => {
   const home = tempHome();
   for (const vendor of ['.codex', '.claude']) {
-    for (const skill of ['notis-spaces', 'notis-query', 'notis-cli']) {
+    for (const skill of ['notis-spaces', 'notis-query', 'notis-cli', 'notis-work-in-comment']) {
       mkdirSync(join(home, vendor, 'skills', skill), { recursive: true });
     }
   }

@@ -29,6 +29,7 @@ const WATCHED_PATHS = Object.freeze([
   'server/skills/notis-spaces',
   'server/skills/notis-query',
   'server/skills/notis-cli',
+  'server/skills/notis-work-in-comment',
   'server/config/notis_app_boundary_rules.json',
   '.github/workflows/build-cli-package.yml',
 ]);

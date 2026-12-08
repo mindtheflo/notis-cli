@@ -468,7 +468,7 @@ export async function run(argv = process.argv) {
   }
   const isSshProxy = isComputerSshProxyInvocation(argv.slice(2));
   const preexistingAgentIds = isSshProxy ? [] : detectedAgentIds();
-  // Every interactive/tool CLI launch repairs the three system skills before
+  // Every interactive/tool CLI launch repairs the four system skills before
   // doing command work, including before an authenticated command can fail.
   // Skip it for `computer ssh --proxy`: OpenSSH kills a ProxyCommand that
   // stalls on a background skill sync and leaves an abandoned lock behind.

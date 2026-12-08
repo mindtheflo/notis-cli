@@ -74,7 +74,8 @@ Skill. `on: { database: <alias> }` is for agents that watch a real
 database's rows, never comments.
 
 Agents read and write comments only with `LOCAL_NOTIS_SPACE_COMMENT_THREADS`
-(`protocol` 2; operations `list`, `thread`, `comment`, `reply`, `edit`, `delete`,
+(see the `notis-work-in-comment` base skill / `notis://docs/notis-work-in-comment`
+for the full commenting, question, reply, and monitoring guide; `protocol` 2; operations `list`, `thread`, `comment`, `reply`, `edit`, `delete`,
 `restore`, `answer`, `links`, `link`, `unlink`, `waiting`, `best_match`,
 `viewer`, `page_link`; parameters `space`, `page` (a record key, `home` or
 `all`), `status`, `since_revision`, `limit`, `before`, `view`, `anchor`, `comment_id`, `body`, `needs`, `options`,

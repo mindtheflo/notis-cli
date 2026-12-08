@@ -247,7 +247,7 @@ Examples:
 
 ### `npx --package @notis_ai/cli@latest -- notis skills sync`
 
-Synchronize account skills and keep the three Notis base skills current.
+Synchronize account skills and keep the four Notis base skills current.
 
 When to use: Run manually whenever local agent skills should be reconciled. Manual runs ignore the Desktop automatic-sync preference.
 
@@ -793,7 +793,7 @@ Examples:
 
 ## Comments
 
-List, filter, read, create, reply to, answer and manage Space comment threads with the same operations as the Portal: Focus (`--waiting`), Later (`--later`), conversation-linked threads (`--thread`), per-Space pagination, attachments, links and routing. Every comment write through the CLI requires a named agent (`--agent-name` / `NOTIS_AGENT_NAME` or a managed session).
+List, filter, read, create, reply to, answer and manage Space comment threads with the same operations as the Portal: Focus (`--waiting`), Later (`--later`), conversation-linked threads (`--thread`), per-Space pagination, attachments, links and routing. The `notis-work-in-comment` base skill owns the commenting, question, reply and Space-monitoring workflow. Every comment write through the CLI requires a named agent (`--agent-name` / `NOTIS_AGENT_NAME` or a managed session).
 
 ### `npx --package @notis_ai/cli@latest -- notis comments list`
 

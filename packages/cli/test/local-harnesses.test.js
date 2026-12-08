@@ -85,7 +85,7 @@ test('installAgentSetup installs managed Notis instructions across all 10 harnes
 test('detectedAgentIds recognizes genuine Antigravity, OpenCode, Kiro, Pi, fx, Cursor, Muse and ignores base-only roots', (t) => {
   const home = tempHome(t);
   const sourceRoot = join(home, '_base_src');
-  for (const name of ['notis-spaces', 'notis-query', 'notis-cli']) {
+  for (const name of ['notis-spaces', 'notis-query', 'notis-cli', 'notis-work-in-comment']) {
     mkdirSync(join(sourceRoot, name), { recursive: true });
     writeFileSync(join(sourceRoot, name, 'SKILL.md'), `---\nname: ${name}\n---\nbody\n`);
   }

@@ -15,6 +15,7 @@
     {"markdown": "---\nname: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n---\n", "expected": null},
     {"markdown": "---\nname: notis-cli\n---\n", "expected": null},
     {"markdown": "---\nname: notis-spaces\n---\n", "expected": null},
+    {"markdown": "---\nname: notis-work-in-comment\n---\n", "expected": null},
     {"markdown": "---\nname: native-11111111-1111-4111-8111-111111111111\n---\n", "expected": null},
     {"markdown": "# No frontmatter\nname: body-name\n", "expected": null},
     {"markdown": "---\ndescription: no name\n---\n", "expected": null},

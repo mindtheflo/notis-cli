@@ -141,6 +141,7 @@ test('the ship gate\'s stamps file stands in for the git history of a checkout w
     'notis-spaces': { schema: 1, stamp: T1, commit },
     'notis-query': { schema: 1, stamp: T1 + 100, commit: null },
     'notis-cli': { schema: 1, stamp: T1 + 200, commit },
+    'notis-work-in-comment': { schema: 1, stamp: T1 + 300, commit },
   };
   writeFileSync(file, JSON.stringify({ schema: 1, stamps }));
   const env = { [BASE_SKILL_STAMPS_FILE_ENV]: file };
@@ -209,7 +210,7 @@ test('an older build reconciled after a newer one keeps the newer skill', async 
   stageBaseSkills({ repoRoot: repo, targetRoot: newer });
   const home = join(repo, 'out', 'home');
 
-  assert.equal(reconcileBaseSkills({ home, sourceRoot: newer, now: 1 }).installed, 3);
+  assert.equal(reconcileBaseSkills({ home, sourceRoot: newer, now: 1 }).installed, BASE_SKILL_NAMES.length);
   const result = reconcileBaseSkills({ home, sourceRoot: older, now: 2 });
 
   assert.equal(result.installed, 0);

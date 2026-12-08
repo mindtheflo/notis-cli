@@ -182,7 +182,7 @@ export async function removeForeignAccountSymlinks(
 }
 
 /** The skills the Notis CLI and Desktop install themselves (base-skills.js); a native skill never takes their link name. */
-const BASE_SKILL_LINK_NAMES: ReadonlySet<string> = new Set(['notis-spaces', 'notis-query', 'notis-cli']);
+const BASE_SKILL_LINK_NAMES: ReadonlySet<string> = new Set(['notis-spaces', 'notis-query', 'notis-cli', 'notis-work-in-comment']);
 const NATIVE_FOLDER_NAME = /^native-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 /** The Agent Skills name rule Claude Code, Cursor and Codex share: lowercase words joined by hyphens. */
 const READABLE_SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

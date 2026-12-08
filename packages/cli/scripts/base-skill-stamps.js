@@ -75,7 +75,7 @@ export function baseSkillStamp({ repoRoot, name, now = Date.now(), env = process
   return newest;
 }
 
-/** Copy the three base skills into targetRoot, each with its version stamp. */
+/** Copy the four base skills into targetRoot, each with its version stamp. */
 export function stageBaseSkills({ repoRoot, targetRoot, now = Date.now(), env = process.env }) {
   rmSync(targetRoot, { recursive: true, force: true });
   mkdirSync(targetRoot, { recursive: true });

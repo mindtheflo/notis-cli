@@ -32,14 +32,14 @@ async function fixture() {
   return { root, home, sourceRoot };
 }
 
-test('reconciles all three base skills into every agent and user mirror', async (t) => {
+test('reconciles all four base skills into every agent and user mirror', async (t) => {
   const { root, home, sourceRoot } = await fixture();
   t.after(() => rm(root, { recursive: true, force: true }));
 
   const paths = getBaseSkillPaths({ home, userId: 'user-123' });
   const result = reconcileBaseSkills({ home, sourceRoot, userId: 'user-123', now: 1 });
-  assert.deepEqual(result.skills, ['notis-spaces', 'notis-query', 'notis-cli']);
-  assert.equal(result.installed, 3);
+  assert.deepEqual(result.skills, ['notis-spaces', 'notis-query', 'notis-cli', 'notis-work-in-comment']);
+  assert.equal(result.installed, 4);
   assert.equal(result.linked, BASE_SKILL_NAMES.length * paths.targetRoots.length);
   for (const name of BASE_SKILL_NAMES) {
     assert.match(readFileSync(join(paths.baseRoot, name, 'SKILL.md'), 'utf8'), /v1/);
@@ -130,10 +130,10 @@ test('keeps an installed base skill that is newer than the shipped copy', async 
   const cli = copySource(root, 'cli', 200, 'v2 from the CLI\n');
   const desktop = copySource(root, 'desktop', 100, 'v1 from Desktop\n');
 
-  assert.equal(reconcileBaseSkills({ home, sourceRoot: cli, now: 1 }).installed, 3);
+  assert.equal(reconcileBaseSkills({ home, sourceRoot: cli, now: 1 }).installed, BASE_SKILL_NAMES.length);
   const older = reconcileBaseSkills({ home, sourceRoot: desktop, now: 2 });
   assert.equal(older.installed, 0);
-  assert.equal(older.kept, 3);
+  assert.equal(older.kept, BASE_SKILL_NAMES.length);
   for (const name of BASE_SKILL_NAMES) {
     assert.equal(readFileSync(join(installedSkill(home, name), 'SKILL.md'), 'utf8'), 'v2 from the CLI\n');
     assert.equal(readBaseSkillStamp(installedSkill(home, name)), 200);
@@ -141,7 +141,7 @@ test('keeps an installed base skill that is newer than the shipped copy', async 
 
   const updatedDesktop = copySource(root, 'desktop-next', 300, 'v3 from Desktop\n');
   const newer = reconcileBaseSkills({ home, sourceRoot: updatedDesktop, now: 3 });
-  assert.equal(newer.installed, 3);
+  assert.equal(newer.installed, BASE_SKILL_NAMES.length);
   assert.equal(newer.kept, 0);
   assert.equal(readFileSync(join(installedSkill(home, 'notis-cli'), 'SKILL.md'), 'utf8'), 'v3 from Desktop\n');
   assert.equal(readBaseSkillStamp(installedSkill(home, 'notis-cli')), 300);
@@ -155,7 +155,7 @@ test('replaces an installed base skill that has no version stamp', async (t) => 
 
   stampAll(sourceRoot, 100);
   const stamped = reconcileBaseSkills({ home, sourceRoot, now: 2 });
-  assert.equal(stamped.installed, 3);
+  assert.equal(stamped.installed, BASE_SKILL_NAMES.length);
   assert.equal(readBaseSkillStamp(installedSkill(home, 'notis-spaces')), 100);
 
   const again = reconcileBaseSkills({ home, sourceRoot, now: 3 });
@@ -197,7 +197,7 @@ test('a source checkout without stamps writes only when the files differ', async
   reconcileBaseSkills({ home, sourceRoot: shipped, now: 1 });
 
   const fromCheckout = reconcileBaseSkills({ home, sourceRoot, now: 2 });
-  assert.equal(fromCheckout.installed, 3);
+  assert.equal(fromCheckout.installed, BASE_SKILL_NAMES.length);
   assert.equal(readBaseSkillStamp(installedSkill(home, 'notis-spaces')), null);
 
   const unchanged = reconcileBaseSkills({ home, sourceRoot, now: 3 });

@@ -23,11 +23,11 @@ test('shared skill orchestration keeps base skills current when account sync is 
     reconcileBase: (options) => {
       calls.push(['base', options]);
       return {
-        installed: 3,
-        linked: 12,
+        installed: 4,
+        linked: 16,
         unchanged: 0,
         backups: [],
-        skills: ['notis-spaces', 'notis-query', 'notis-cli'],
+        skills: ['notis-spaces', 'notis-query', 'notis-cli', 'notis-work-in-comment'],
       };
     },
   });
@@ -36,8 +36,8 @@ test('shared skill orchestration keeps base skills current when account sync is 
   assert.equal(calls[0][1].userId, 'canonical-user');
   assert.equal(calls[1][0], 'account');
   assert.equal(result.syncEnabled, false);
-  assert.deepEqual(result.baseSkills, ['notis-spaces', 'notis-query', 'notis-cli']);
-  assert.equal(result.baseInstalled, 3);
+  assert.deepEqual(result.baseSkills, ['notis-spaces', 'notis-query', 'notis-cli', 'notis-work-in-comment']);
+  assert.equal(result.baseInstalled, 4);
 });
 
 test('shared skill orchestration serializes independent callers through a filesystem lock', async (t) => {
