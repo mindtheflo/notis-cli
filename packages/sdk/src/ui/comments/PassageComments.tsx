@@ -680,7 +680,7 @@ function PassageCommentPaneBody({ comments, title, groups, onGroup, className, o
   return (
     <CommentPaneKeys controller={controller} rootRef={rootRef}>
       <aside ref={rootRef} className={cx('nui-comment-pane', className)} aria-label={heading} {...run.attrs}>
-        <CommentPaneBar controller={controller} rootRef={rootRef} showCopy={false} waitingCount={waiting.length} runCount={run.count} />
+        <CommentPaneBar controller={controller} rootRef={rootRef} waitingCount={waiting.length} runCount={run.count} />
         {/* The pane scrolls its own list; the toast below stays at the bottom of what shows (C7). */}
         <div ref={scrollRef} className="nui-comment-pane-scroll" data-comment-scroll="">
         {draftHere ? <PassageCommentBox comments={comments} />

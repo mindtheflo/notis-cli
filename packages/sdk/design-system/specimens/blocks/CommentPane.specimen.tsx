@@ -12,7 +12,7 @@ import { HostCommentsProvider, HostPanelSlot, ROUTING_FIXTURE } from '../hostCom
 
 type Ctx = SpecimenRenderContext;
 
-const SLIDE_WORDS = { thisAnchor: w('This slide', 'Cette diapositive'), anchorLabel: w('Slide {n}', 'Diapositive {n}'),
+const SLIDE_WORDS = { allItems: w('All slides', 'Toutes les diapositives'), anchorLabel: w('Slide {n}', 'Diapositive {n}'),
   newCommentOn: w('New comment on slide {n}', 'Nouveau commentaire sur la diapositive {n}'),
   newCommentWhole: w('New comment on all of slide {n}', 'Nouveau commentaire sur toute la diapositive {n}'),
   commentOnAnchor: w('Comment on all of slide {n}', 'Commenter toute la diapositive {n}') };
@@ -302,7 +302,7 @@ export const specimen = defineSpecimen({
   from: '@notis/sdk/ui',
   covers: ['CommentPane', 'CommentPins', 'CommentFileChips',
     'CommentAttachButton', 'CommentDropVeil', 'CommentAgentSource', 'CommentAgentBadge', 'CommentToolBar', 'CommentPaneOutlet'],
-  summary: 'Review comments on a page: pins, zones and whole-item comments with replies, pictures and files (pasted, dropped or picked before Send), asks the agent waits on (answered from under a picture), Archive (E) with Undo, the Open, Done and All filter, Edit and Delete by your rights, where a reply goes, the New comment modes and the page tool bar (C), and Copy changes. Each card names the thread that owns it once at its top; a comment an agent wrote is signed with its name (a band name reads "Fred And The Machine") and its harness logo, whose hover card says what it ran on.',
+  summary: 'Review comments on a page: pins, zones and whole-item comments with replies, pictures and files (pasted, dropped or picked before Send), asks the agent waits on (answered from under a picture), Archive (E) with Undo, the Open, Done and All filter, All items on a page with items, Edit and Delete by your rights, where a reply goes, the New comment modes and the page tool bar (C). Each card names the thread that owns it once at its top; a comment an agent wrote is signed with its name (a band name reads "Fred And The Machine") and its harness logo, whose hover card says what it ran on.',
   states: [
     {
       id: 'threads',

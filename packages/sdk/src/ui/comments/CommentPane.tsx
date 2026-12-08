@@ -2056,7 +2056,10 @@ export interface CommentPaneProps extends CommentListOptions {
   controller: CommentController;
   /** The heading. Default "Comments". */
   title?: string;
-  /** Hide Copy changes (a pane read by people only). Default shown. */
+  /**
+   * @deprecated No effect. The pane has no Copy changes and no "..." on any surface (Flo, 2026-12-07); a Space that
+   * copies changes does it from a button of its own (`controller.copyChanges`).
+   */
   showCopy?: boolean;
   className?: string;
 }
@@ -2078,7 +2081,7 @@ export const CommentPane = markHostPane(function CommentPane(props: CommentPaneP
   );
 });
 
-function CommentPaneBody({ controller, title, showCopy = true, className, order, groupBy, groupHeadings }: CommentPaneProps) {
+function CommentPaneBody({ controller, title, className, order, groupBy, groupHeadings }: CommentPaneProps) {
   const rootRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   useThreadScroller(controller, scrollRef);
@@ -2097,7 +2100,7 @@ function CommentPaneBody({ controller, title, showCopy = true, className, order,
   return (
     <CommentPaneKeys controller={controller} rootRef={rootRef}>
       <aside ref={rootRef} className={cx('nui-comment-pane', className)} aria-label={heading} {...run.attrs}>
-        <CommentPaneBar controller={controller} rootRef={rootRef} showCopy={showCopy} runCount={run.count} />
+        <CommentPaneBar controller={controller} rootRef={rootRef} runCount={run.count} />
 
         {/* The pane scrolls its own list; the toast below stays at the bottom of what shows (C7). */}
         <div ref={scrollRef} className="nui-comment-pane-scroll" data-comment-scroll="">

@@ -189,7 +189,7 @@ async function pickFilter(filter: 'waiting' | 'open' | 'done' | 'all') {
     await settle(6);
     return;
   }
-  if (!doc.querySelector('.nui-comment-filter-item[data-filter]')) await click(doc.querySelector('.nui-comment-bar [data-part="more-button"]')!);
+  if (!doc.querySelector('.nui-comment-filter-item[data-filter]')) await click(doc.querySelector('.nui-comment-bar [data-part="status-button"]')!);
   const item = doc.querySelector(`[role^="menuitem"] .nui-comment-filter-item[data-filter="${filter}"]`)?.closest('[role^="menuitem"]');
   assert.ok(item, `the filter menu offers ${filter}`);
   await click(item!);

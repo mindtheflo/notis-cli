@@ -9,7 +9,7 @@ export const COMMENT_WORDS = Object.freeze({
   comments: w('Comments', 'Commentaires'),
   thisAnchor: w('This item', 'Cet élément'),
   all: w('All', 'Tous'),
-  // The scope chip beside "This item": not "All", so French never shows "Tous" twice beside the status filter.
+  // The header row's toggle on a page with items: not "All", so French never shows "Tous" twice beside the status.
   allItems: w('All items', 'Tous les éléments'),
   open: w('Open', 'Ouverts'),
   // Archived threads keep the stored Status `Resolved` and read Done (SPC-124, SPC-126).
@@ -36,7 +36,8 @@ export const COMMENT_WORDS = Object.freeze({
   backToFocus: w('Back to Focus', 'Remettre dans Focus'),
   backToFocusNamed: w('Back to Focus: {excerpt}', `Remettre dans Focus${NNBSP}: {excerpt}`),
   removeFilter: w('Remove the filter: {filter}', `Retirer le filtre${NNBSP}: {filter}`),
-  // The "..." of the pane's header row: what the Space adds to its panel (Copy changes since last turn).
+  // The pane's header row has no "..." since 2026-12-07 (Flo: "Remove the copy changes since last turn button on all
+  // surfaces please and the three dot menu"); the word stays for Spaces that word it.
   paneMore: w('More', 'Plus'),
   // The card. Done is the check at its top right (the thread is archived and reads Done); "..." holds the rest.
   markDone: w('Done', 'Terminé'),
@@ -61,6 +62,7 @@ export const COMMENT_WORDS = Object.freeze({
   discardComment: w('Discard this comment', 'Abandonner ce commentaire'),
   status: w('Status', 'Statut'),
   scope: w('Show', 'Afficher'),
+  // No button of the pane says it since 2026-12-07; a Space's own Copy changes button may (`controller.copyChanges`).
   copy: w('Copy changes since last turn', 'Copier les changements depuis le dernier tour'),
   copiedOne: w('Copied 1 change', '1 changement copié'),
   copiedMany: w('Copied {n} changes', '{n} changements copiés'),

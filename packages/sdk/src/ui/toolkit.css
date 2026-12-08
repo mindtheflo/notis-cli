@@ -1354,7 +1354,8 @@ tr.nui-row[data-drop="after"] > td { box-shadow: inset 0 -2px 0 hsl(var(--nui-bl
 .nui-comment-pane { position: relative; display: flex; flex-direction: column; box-sizing: border-box; height: 100%;
   min-width: 0; min-height: 0; overflow: hidden; font-size: 13px; line-height: 1.45; color: hsl(var(--foreground)); }
 /* The pane's one header row: the host's Chat | Comments switch (the `lead` slot), the five-position switch (`views`),
-   New comment, Filter, "...", then the host's pile position, help and close button (`trail`). It stays on top of the
+   New comment, All items on a page with items (outside the host panel "For you" and the status button too; no "...",
+   Flo 2026-12-07), then the host's pile position, help and close button (`trail`). It stays on top of the
    list with the pane's background, so a scrolled card never shows through it. One line exclusively at every width
    (Flo, 2026-12-05: "This needs to fit on one line exclusively"): it is the query container `comments-head` its host's
    slotted parts read; under 44rem (704 px: the right panel's 420 px, 400 px tablet, 360 px minimum and phones) Chat |
@@ -1369,71 +1370,71 @@ tr.nui-row[data-drop="after"] > td { box-shadow: inset 0 -2px 0 hsl(var(--nui-bl
   cursor: pointer; }
 .nui-comment-bar-btn:is(:hover, :focus-visible, [aria-expanded="true"]) { background: hsl(var(--muted)); }
 .nui-comment-bar-btn .nui-icon { width: 16px; height: 16px; }
-/* Waiting for you is a toggle, as Focus mode in the Manager: pressed it keeps a tint, and its number sits beside the
-   icon (the button widens for it). */
+/* Waiting for you and All items are toggles, as Focus mode in the Manager: pressed they keep a tint. Their words show
+   on the button (it widens for them), and the For you number sits beside its icon; the status button reads Open, Done
+   or All with a caret. */
 .nui-comment-bar-btn[aria-pressed="true"] { background: hsl(var(--foreground) / .07); }
 .nui-comment-bar-btn[aria-pressed="true"]:is(:hover, :focus-visible) { background: hsl(var(--foreground) / .12); }
-.nui-comment-bar-btn[data-part="waiting-toggle"] { width: auto; min-width: 32px; gap: 6px; padding: 0 10px 0 8px;
-  color: hsl(var(--muted-foreground)); font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; }
-.nui-comment-bar-btn[data-part="waiting-toggle"]:is([aria-pressed="true"], :hover, :focus-visible) { color: hsl(var(--foreground)); }
-/* A filter that is not the usual one says so on its button (a dot) and on the row under it (a chip per choice). */
-.nui-comment-bar-btn[data-active]::after { content: ""; position: absolute; top: 6px; right: 6px; width: 6px; height: 6px;
-  border-radius: 50%; background: hsl(var(--primary)); }
-.nui-comment-chips { display: flex; flex: none; flex-wrap: wrap; gap: 6px; padding: 10px 16px 0; }
+.nui-comment-bar-btn:is([data-part="waiting-toggle"], [data-part="status-button"], [data-part="scope-toggle"]) { width: auto;
+  min-width: 32px; gap: 6px; padding: 0 10px 0 8px; color: hsl(var(--muted-foreground)); font: inherit; font-size: 13px;
+  font-weight: 500; white-space: nowrap; }
+.nui-comment-bar-btn[data-part="scope-toggle"] { padding: 0 10px; }
+/* The row's last resort: where every control and a long wording ("Toutes les diapositives") with a run's "‹ 12/56 ›"
+   would pass the row's width (a 360 px panel), All items gives up its words' end ("Toutes les dia…") rather than push
+   the row off its edge; its whole name stays its accessible name. */
+.nui-comment-bar-btn[data-part="scope-toggle"] { flex: 0 1 auto; min-width: 48px; overflow: hidden; }
+.nui-comment-bar-btn[data-part="scope-toggle"] .nui-comment-bar-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.nui-comment-bar-btn[data-part="status-button"] { gap: 4px; padding: 0 6px 0 10px; }
+.nui-comment-bar-btn:is([data-part="waiting-toggle"], [data-part="status-button"], [data-part="scope-toggle"]):is([aria-pressed="true"], [aria-expanded="true"], :hover, :focus-visible) { color: hsl(var(--foreground)); }
+.nui-comment-bar-btn[data-part="status-button"] .nui-icon { width: 12px; height: 12px; }
 /* The host's Comments switch (Focus, Running, Later, All, Done; SPC-2170) on the header row, right after the host's
    Chat | Comments switch (Flo, 2026-12-04: "It needs to fit on the first line"). */
 .nui-comment-bar-views { display: flex; flex: none; min-width: 0; margin-left: 8px; }
 .nui-comment-bar-views ::slotted(*) { flex: none; }
-.nui-comment-chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 4px 0 10px; border: 0;
-  border-radius: 12px; background: hsl(var(--foreground) / .06); color: hsl(var(--muted-foreground)); font: inherit;
-  font-size: 12px; cursor: pointer; }
-.nui-comment-chip:is(:hover, :focus-visible) { background: hsl(var(--foreground) / .1); color: hsl(var(--foreground)); }
-.nui-comment-chip .nui-icon { width: 12px; height: 12px; margin: 0 2px; }
 @media (max-width: 1023px) {
   /* 36px wide, 44px tall: the row fits a 390px phone in French with 16px from the last glyph to the edge. */
   .nui-comment-bar { min-height: 60px; padding: 8px 8px 8px 16px; gap: 0; }
   .nui-comment-bar-btn { width: 36px; height: 44px; border-radius: 18px; }
   .nui-comment-bar-btn .nui-icon { width: 20px; height: 20px; }
-  .nui-comment-bar-btn[data-active]::after { top: 10px; right: 8px; width: 7px; height: 7px; }
-  .nui-comment-bar-btn[data-part="waiting-toggle"] { min-width: 36px; padding: 0 12px 0 10px; font-size: 14px; }
-  .nui-comment-chips { gap: 8px; padding: 12px 16px 0; }
+  .nui-comment-bar-btn:is([data-part="waiting-toggle"], [data-part="status-button"], [data-part="scope-toggle"]) { min-width: 36px;
+    padding: 0 12px 0 10px; font-size: 14px; }
+  .nui-comment-bar-btn[data-part="scope-toggle"] { padding: 0 12px; }
+  .nui-comment-bar-btn[data-part="status-button"] { padding: 0 8px 0 12px; }
+  .nui-comment-bar-btn[data-part="status-button"] .nui-icon { width: 14px; height: 14px; }
   .nui-comment-bar-views { margin-left: 4px; }
-  .nui-comment-chip { height: 36px; padding: 0 8px 0 14px; border-radius: 18px; font-size: 14px; }
-  .nui-comment-chip .nui-icon { width: 16px; height: 16px; }
 }
 @media (max-width: 575px) {
   /* 32px wide (44px tall), and 16px from the edge as the Portal's rows (the page's phone gutter), so Chat | Comments
-     sits at the same place on both sides of the panel: Chat | Comments, the switch, New comment and "..." on one line
-     at 390px. */
+     sits at the same place on both sides of the panel: Chat | Comments, the switch, New comment and All items on one
+     line at 390px. */
   .nui-comment-bar-btn { width: 32px; }
-  /* On a phone the toggle keeps only its icon (its label still names it): the Comments side of
-     the switch beside it shows the number, and the row then fits 390px in French (Chat | Commentaires, +, the toggle and
-     "..."). */
+  /* On a phone the For you toggle keeps only its icon (its label still names it): the Comments side of the switch
+     beside it shows the number, and the row then fits 390px in French. All items and the status button keep their
+     words: they have no icon to say them. */
   .nui-comment-bar-btn[data-part="waiting-toggle"] { width: 36px; min-width: 36px; padding: 0; }
   .nui-comment-bar-btn[data-part="waiting-toggle"] :is(.nui-comment-count, .nui-comment-bar-label) { display: none; }
 }
 @media (min-width: 576px) {
   /* Desktop (420px default, 360px minimum) and tablet (400px slide-over): keep Chat | Comments, the five-position
-     switch, +, "...", "‹ 12/56 ›", ? and close strictly on one line with no wrapping or horizontal overflow. */
+     switch, +, All items, "‹ 12/56 ›", ? and close strictly on one line with no wrapping or horizontal overflow. */
   @container comments-head (max-width: 43.999rem) {
     .nui-comment-bar-views { margin-left: 2px; }
     .nui-comment-bar-gap { min-width: 0; }
     .nui-comment-bar-btn { width: 24px; height: 28px; border-radius: 7px; }
     .nui-comment-bar-btn .nui-icon { width: 15px; height: 15px; }
-    .nui-comment-bar-btn[data-active]::after { top: 4px; right: 4px; width: 5px; height: 5px; }
-    .nui-comment-bar-btn[data-part="waiting-toggle"] { width: auto; height: 32px; }
+    .nui-comment-bar-btn:is([data-part="waiting-toggle"], [data-part="status-button"], [data-part="scope-toggle"]) { width: auto; height: 32px; }
+    .nui-comment-bar-btn[data-part="scope-toggle"] { padding: 0 8px; font-size: 12px; }
   }
   @container comments-head (max-width: 22.999rem) {
     .nui-comment-bar-btn { width: 22px; }
-    .nui-comment-bar-btn[data-part="waiting-toggle"] { width: auto; }
+    .nui-comment-bar-btn:is([data-part="waiting-toggle"], [data-part="status-button"], [data-part="scope-toggle"]) { width: auto; }
   }
 }
 @media (min-width: 576px) and (max-width: 1023px) {
   @container comments-head (max-width: 43.999rem) {
     /* Tablet slide-over (400px): compact width so all controls fit one line, touch-tall 44px height. */
     .nui-comment-bar-btn { height: 44px; border-radius: 14px; }
-    .nui-comment-bar-btn[data-part="waiting-toggle"] { height: 44px; }
-    .nui-comment-bar-btn[data-active]::after { top: 10px; right: 4px; }
+    .nui-comment-bar-btn:is([data-part="waiting-toggle"], [data-part="status-button"], [data-part="scope-toggle"]) { height: 44px; }
   }
 }
 .nui-comment-pane-scroll { display: flex; flex: 1 1 auto; flex-direction: column; gap: 12px; min-height: 0;
@@ -1482,7 +1483,7 @@ slot[name="run-bar"]::slotted(:empty) { display: none !important; }
    the box of a new comment being written (`data-sheet-drafting`) or a reply being written (below) takes the half sheet
    alone. Full: the list, its header row under the sheet's grabber. */
 .nui-comment-pane[data-sheet="low"] { display: none; }
-.nui-comment-pane[data-sheet="half"] > :is(.nui-comment-bar, .nui-comment-chips),
+.nui-comment-pane[data-sheet="half"] > .nui-comment-bar,
 .nui-comment-pane[data-sheet="half"] :is(.nui-comment-group, .nui-passage-other, .nui-comment-start),
 .nui-comment-pane[data-sheet="half"][data-sheet-drafting] :is(.nui-comment-card, slot[name="after-list"]) { display: none; }
 /* A host that keeps the home indicator's strip under its sheet (the Portal's shell) sets --nui-sheet-safe-bottom to 0. */

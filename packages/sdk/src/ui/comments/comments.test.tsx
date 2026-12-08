@@ -417,18 +417,20 @@ const optionLabels = (root: ParentNode = doc) => [...root.querySelectorAll('.nui
 const option = (label: string, root: ParentNode = doc) => [...root.querySelectorAll('.nui-comment-option')]
   .find(el => el.querySelector('.nui-comment-option-label')?.textContent === label) as HTMLButtonElement | undefined;
 
-/** A button of the pane's one header row: `new-comment-button`, `waiting-toggle` or `more-button`. */
+/** A button of the pane's one header row: `new-comment-button`, `waiting-toggle`, `status-button` or `scope-toggle`. */
 const barButton = (part: string) => doc.querySelector(`.nui-comment-bar [data-part="${part}"]`) as HTMLButtonElement | null;
-/** Opens the pane's "..." (unless it is open): Open, Done, All and the scope. */
+/** Opens the status button's menu (unless it is open): Open, Done and All. */
 async function openFilterMenu() {
-  if (!doc.querySelector('.nui-comment-filter-item[data-filter]')) await click(barButton('more-button')!);
+  if (!doc.querySelector('.nui-comment-filter-item[data-filter]')) await click(barButton('status-button')!);
 }
-/** Picks This item or All items in the filter menu. */
-async function pickScope(scope: 'anchor' | 'all' | 'page' | 'space') {
-  await openFilterMenu();
-  const item = doc.querySelector(`[role^="menuitem"] .nui-comment-filter-item[data-scope="${scope}"]`)?.closest('[role^="menuitem"]');
-  assert.ok(item, `the filter menu offers the scope ${scope}`);
-  await click(item!);
+/** Turns All items on (`all`) or off (`anchor`): the row's toggle on a page with items. */
+async function pickScope(scope: 'anchor' | 'all') {
+  const toggle = barButton('scope-toggle');
+  assert.ok(toggle, 'the row offers All items on a page with items');
+  if ((toggle!.getAttribute('aria-pressed') === 'true') === (scope === 'all')) return;
+  // A press focuses the button, as a click in a browser does: the pane's keys are then the ones in use.
+  toggle!.focus();
+  await click(toggle!);
 }
 /** Opens the New comment menu and picks the entry with these words. */
 async function pickNewComment(label: string) {
@@ -437,7 +439,7 @@ async function pickNewComment(label: string) {
   assert.ok(item, `the New comment menu offers "${label}"`);
   await click(item!);
 }
-/** Waiting for you is the row's toggle (turned on); Open, Done and All are in "...". */
+/** Waiting for you is the row's toggle (turned on); Open, Done and All are in the status button's menu. */
 async function pickFilter(filter: 'waiting' | 'open' | 'done' | 'all') {
   if (filter === 'waiting') {
     if (barButton('waiting-toggle')!.getAttribute('aria-pressed') !== 'true') await click(barButton('waiting-toggle')!);
@@ -490,11 +492,11 @@ async function replyAction(commentKey: string, action: string) {
   await click(entry!);
 }
 
-/** The status and scope entries of "..." in order, each with the number it shows (null: none). */
+/** The entries of the status button's menu in order, each with the number it shows (null: none). */
 const filterEntries = async () => {
   await openFilterMenu();
-  const entries = [...doc.querySelectorAll('.nui-comment-filter-item:is([data-filter], [data-scope])')].map(el =>
-    [el.getAttribute('data-filter') ?? `scope:${el.getAttribute('data-scope')}`, el.querySelector('.nui-comment-count')?.textContent ?? null]);
+  const entries = [...doc.querySelectorAll('.nui-comment-filter-item[data-filter]')].map(el =>
+    [el.getAttribute('data-filter'), el.querySelector('.nui-comment-count')?.textContent ?? null]);
   await key(doc.activeElement ?? doc.body, 'Escape');
   return entries;
 };
@@ -536,48 +538,58 @@ test('CommentPane: threads of this anchor, pins, replies and the asks', async ()
   assert.ok(!controller!.isNew(rootOf('c2')), 'an answered ask is no longer new');
 });
 
-test('CommentPane: one header row; Waiting for you is a toggle on it (the only number); "..." holds Open, Done, All and the items; a chip says an unusual choice', async () => {
+test('CommentPane: one header row; Waiting for you is a toggle on it (the only number); the status button holds Open, Done and All; All items is a toggle; no "..." and no Copy changes', async () => {
   await mount(<Harness {...base} />, fakeRuntime(ROWS, []));
-  // The one row: the host's switch (lead slot), New comment, the Waiting for you toggle, "...", then the host's close
-  // button (trail slot). No funnel menu (Flo, 2026-11-25: a toggle that fits on the button line).
+  // The one row: the host's switch (lead slot), New comment, the Waiting for you toggle, the status button, All items
+  // (the page has items), then the host's close button (trail slot). No funnel menu (Flo, 2026-11-25: a toggle that
+  // fits on the button line), and no "..." or Copy changes on any surface (Flo, 2026-12-07).
   const bar = doc.querySelector('.nui-comment-bar')!;
   assert.deepEqual([...bar.children].map(el => el.tagName === 'SLOT' ? `slot:${el.getAttribute('name')}` : el.getAttribute('data-part') ?? el.className),
-    ['slot:lead', 'nui-comment-bar-gap', 'new-comment-button', 'waiting-toggle', 'more-button', 'slot:trail']);
-  assert.equal(doc.querySelector('.nui-comment-chips'), null, 'no second row while the filter is the usual one');
-  assert.equal(barButton('more-button')!.hasAttribute('data-active'), false);
+    ['slot:lead', 'nui-comment-bar-gap', 'new-comment-button', 'waiting-toggle', 'status-button', 'scope-toggle', 'slot:trail']);
+  assert.equal(barButton('more-button'), null, 'no "..."');
+  assert.equal(doc.querySelector('[data-part="copy-changes"]'), null, 'no Copy changes');
+  assert.equal(doc.querySelector('.nui-comment-chips, .nui-comment-chip'), null, 'no second row: the row says every choice');
   const toggle = barButton('waiting-toggle')!;
   assert.equal(toggle.getAttribute('aria-pressed'), 'false', 'off by default without a host setting');
   assert.equal(toggle.querySelector('.nui-comment-count')!.textContent, '1', 'the only number: what waits for you');
   assert.equal(toggle.getAttribute('aria-label'), 'Waiting for you, 1 waiting');
-  assert.deepEqual(await filterEntries(),
-    [['open', null], ['done', null], ['all', null], ['scope:anchor', null], ['scope:all', null]],
-    'no totals in "...", and no "This Space": the pane shows its page\'s comments only (Flo, 2026-11-26)');
+  assert.equal(barButton('status-button')!.textContent, 'Open', 'the status button reads what the list holds');
+  assert.equal(barButton('status-button')!.getAttribute('aria-label'), 'Status: Open');
+  assert.deepEqual(await filterEntries(), [['open', null], ['done', null], ['all', null]],
+    'no totals, and no "This Space": the pane shows its page\'s comments only (Flo, 2026-11-26)');
+  assert.equal(barButton('scope-toggle')!.textContent, 'All items');
+  assert.equal(barButton('scope-toggle')!.getAttribute('aria-pressed'), 'false', 'the item\'s own comments first');
   assert.equal(controller!.waitingCount, 1, 'the open question of slide 1');
 
   // Where: all items.
   await pickScope('all');
   assert.deepEqual(cards(), ['c3', 'c2', 'c1'], 'flat, the newest thread first (a new reply does not move c1)');
-  assert.deepEqual([...doc.querySelectorAll('.nui-comment-chip')].map(el => [el.getAttribute('data-chip'), el.textContent]), [['all-items', 'All items']],
-    'one line says the filter is not the usual one');
-  assert.ok(barButton('more-button')!.hasAttribute('data-active'));
+  assert.equal(barButton('scope-toggle')!.getAttribute('aria-pressed'), 'true', 'the toggle says the list is not the usual one');
   // Which: Done, All, Waiting for you.
   await pickFilter('done');
   assert.deepEqual(cards(), ['c4'], 'deleted threads never show');
-  assert.deepEqual([...doc.querySelectorAll('.nui-comment-chip')].map(el => el.textContent), ['Done', 'All items']);
+  assert.equal(barButton('status-button')!.textContent, 'Done');
   await pickFilter('all');
   assert.deepEqual(cards(), ['c3', 'c2', 'c1', 'c4']);
+  assert.equal(barButton('status-button')!.textContent, 'All');
   await pickFilter('waiting');
   assert.deepEqual(cards(), ['c3', 'c2'], 'only what waits for you, on every item while All items is on');
   assert.equal(controller!.statusFilter, 'open');
   assert.equal(barButton('waiting-toggle')!.getAttribute('aria-pressed'), 'true');
-  assert.deepEqual([...doc.querySelectorAll('.nui-comment-chip')].map(el => el.getAttribute('data-chip')), ['all-items'],
-    'the toggle says Waiting for you: no chip repeats it');
-  // A second press on the toggle turns it off; a press on a chip removes that choice.
+  assert.equal(barButton('status-button')!.getAttribute('data-filter'), 'waiting');
+  // For you narrows Open: the button reads Open and its menu has Open checked, so the two never disagree.
+  assert.equal(barButton('status-button')!.textContent, 'Open');
+  await openFilterMenu();
+  assert.deepEqual([...doc.querySelectorAll('[role^="menuitem"]')].filter(el => el.querySelector('.nui-comment-filter-item[data-filter]'))
+    .map(el => [el.querySelector('.nui-comment-filter-item')!.getAttribute('data-filter'), el.getAttribute('aria-checked')]),
+    [['open', 'true'], ['done', 'false'], ['all', 'false']]);
+  await closeMenu();
+  // A second press on a toggle turns it off.
   await click(barButton('waiting-toggle')!);
   assert.equal(controller!.waitingFilter, false);
   assert.deepEqual(cards(), ['c3', 'c2', 'c1']);
-  await click(doc.querySelector('.nui-comment-chip[data-chip="all-items"]')!);
-  assert.equal(doc.querySelector('.nui-comment-chips'), null, 'the usual filter again: the second row goes');
+  await click(barButton('scope-toggle')!);
+  assert.equal(barButton('scope-toggle')!.getAttribute('aria-pressed'), 'false', 'the usual list again');
   assert.deepEqual(cards(), ['c2', 'c1']);
 
   await mount(<Harness {...base} anchorKey="nothing" />, fakeRuntime(ROWS, []));
@@ -1306,8 +1318,9 @@ test('A record page lists its own comments only: the Filter has no "This Space" 
   assert.equal(controller!.pageFilter, 'page', 'nothing widens the list');
   assert.deepEqual(cards(), ['p1']);
   assert.equal(controller!.wholeSpace, false);
+  assert.equal(barButton('scope-toggle'), null, 'no items on the page: no All items either');
   await openFilterMenu();
-  assert.equal(doc.querySelectorAll('.nui-comment-filter-item[data-scope="page"], .nui-comment-filter-item[data-scope="space"]').length, 0);
+  assert.equal(doc.querySelectorAll('.nui-comment-filter-item[data-scope]').length, 0, 'the status menu holds no place');
 });
 test('A part of a Space\'s comments: only the threads named are listed, counted and walked, each page under a heading with the host\'s slot', async () => {
   const rows = [
@@ -1700,22 +1713,23 @@ test('Copy changes: copies the digest, records the checkpoint and empties the co
   });
   const checkpoints: string[] = [];
   await mount(<Harness {...base} onCheckpoint={async at => { checkpoints.push(at); }} />, fakeRuntime(ROWS, []));
-  // Copy changes sits behind the header row's "..." menu, with the number of changes it would copy.
-  const copyItem = async () => {
-    await click(barButton('more-button')!);
-    return doc.querySelector('[data-part="copy-changes"]')!.closest('[role^="menuitem"]') as HTMLButtonElement;
-  };
-  let copy = await copyItem();
-  assert.match(copy.textContent!, /Copy changes since last turn/);
-  assert.equal(copy.querySelector('.nui-comment-count')!.textContent, '1');
-  await click(copy);
+  // No button of the pane copies changes (Flo, 2026-12-07: "Remove the copy changes since last turn button on all
+  // surfaces"); a Space that offers it calls the controller from a button of its own.
+  assert.equal(doc.querySelector('[data-part="copy-changes"]'), null);
+  assert.equal(barButton('more-button'), null);
+  assert.equal(controller!.changeCount, 1, 'the number of changes it would copy');
+  let copied = false;
+  await act(async () => { copied = await controller!.copyChanges(doc.querySelector<HTMLElement>('.nui-comment-pane')); });
+  await settle();
+  assert.equal(copied, true);
   assert.equal(written.length, 1);
   assert.match(written[0]!, /^# Slide comments: Q4 review/);
   assert.equal(checkpoints.length, 1);
   assert.match(doc.body.textContent!, /Copied 1 change/);
-  copy = await copyItem();
-  assert.equal(copy.querySelector('.nui-comment-count'), null, 'nothing left to copy: no number');
-  assert.ok(copy.disabled || copy.getAttribute('aria-disabled') === 'true');
+  assert.equal(controller!.changeCount, 0, 'nothing left to copy');
+  await act(async () => { copied = await controller!.copyChanges(null); });
+  assert.equal(copied, false, 'with nothing to copy nothing is copied');
+  assert.equal(written.length, 1);
 });
 
 test('Copy link: a card copies the link that reveals its thread, from the host or the page address, with a toast', async () => {
@@ -1799,13 +1813,12 @@ test('Copy link: a link the host works out later (the thread on its own page) is
 });
 
 test('French words through the SDK words mechanism, and a Space wording override', async () => {
-  await mount(<Harness {...base} words={{ thisAnchor: { en: 'This slide', fr: 'Cette diapositive' } }} />,
+  await mount(<Harness {...base} words={{ allItems: { en: 'All slides', fr: 'Toutes les diapositives' } }} />,
     fakeRuntime(ROWS, [], { locale: 'fr' }), 'fr');
   assert.equal(doc.querySelector('.nui-comment-pane')!.getAttribute('aria-label'), 'Commentaires');
   assert.equal(barButton('waiting-toggle')!.getAttribute('aria-label'), 'En attente de toi, 1 en attente');
-  await openFilterMenu();
-  assert.match(doc.body.textContent!, /Cette diapositive/, 'the Space names its own scope in the filter');
-  await key(doc.activeElement ?? doc.body, 'Escape');
+  assert.equal(barButton('scope-toggle')!.textContent, 'Toutes les diapositives', 'the Space names its own items on the toggle');
+  assert.equal(barButton('status-button')!.textContent, 'Ouverts');
   assert.ok(doc.querySelector('button[aria-label^="Archiver le fil de commentaires"]'));
   assert.ok(doc.querySelector('textarea[aria-label="Répondre"]'));
 });
@@ -3328,12 +3341,17 @@ test('CommentPane header stays on one line exclusively at every width, never wra
   assert.doesNotMatch(bar, /overflow/, 'nothing is cut at the panel\'s edge');
   assert.match(css, /@container comments-head \(max-width: 43\.999rem\)/, 'tightens bar controls under 44rem so all controls fit one line at 420px and 400px');
   assert.match(css, /@container comments-head \(max-width: 22\.999rem\)/, 'tightens further under 23rem content box (396px panel width) down to the 360px minimum width');
-  assert.match(css, /@media \(min-width: 576px\) and \(max-width: 1023px\) \{[\s\S]*?\.nui-comment-bar-btn\[data-part="waiting-toggle"\] \{ height: 44px; \}/, 'tablet waiting-toggle keeps 44px touch height beside compact bar buttons');
+  assert.match(css, /@media \(min-width: 576px\) and \(max-width: 1023px\) \{[\s\S]*?\.nui-comment-bar-btn:is\(\[data-part="waiting-toggle"\], \[data-part="status-button"\], \[data-part="scope-toggle"\]\) \{ height: 44px; \}/,
+    'tablet: the toggles and the status button keep a 44px touch height beside compact bar buttons');
   const phone = css.split('@media (max-width: 575px) {').slice(1).map(part => part.slice(0, part.indexOf('\n}\n')))
     .find(part => part.includes('waiting-toggle')) ?? '';
   assert.match(phone, /\.nui-comment-bar-btn\[data-part="waiting-toggle"\] \{ width: 36px; min-width: 36px; padding: 0; \}/);
   assert.match(phone, /\.nui-comment-bar-btn\[data-part="waiting-toggle"\] :is\(\.nui-comment-count, \.nui-comment-bar-label\) \{ display: none; \}/,
     'the switch beside it shows the same number, and its words give way to the icon');
+  // The last resort on a crowded row (360 px, "Toutes les diapositives", a run's "‹ 12/56 ›"): All items gives up its
+  // words' end, never the row's edge.
+  assert.match(css, /\n\.nui-comment-bar-btn\[data-part="scope-toggle"\] \{ flex: 0 1 auto; min-width: 48px; overflow: hidden; \}/);
+  assert.match(css, /\n\.nui-comment-bar-btn\[data-part="scope-toggle"\] \.nui-comment-bar-label \{ min-width: 0; overflow: hidden; text-overflow: ellipsis; \}/);
 });
 
 test('On a touch screen a card\'s Done and "..." take a finger: 36px by 44px around the 24px button, the card no taller', () => {
@@ -3355,9 +3373,7 @@ test('On a touch screen a card\'s Done and "..." take a finger: 36px by 44px aro
 test('Scope chips count the threads of the status filter, and the scope reads All items', async () => {
   await mount(<Harness {...base} />, fakeRuntime(ROWS, []));
   assert.deepEqual(controller!.scopeCounts, { anchor: 2, all: 3 });
-  await openFilterMenu();
-  assert.equal(doc.querySelector('.nui-comment-filter-item[data-scope="all"]')!.textContent, 'All items');
-  await key(doc.activeElement ?? doc.body, 'Escape');
+  assert.equal(barButton('scope-toggle')!.textContent, 'All items');
   await pickFilter('done');
   assert.deepEqual(controller!.scopeCounts, { anchor: 0, all: 1 });
   await pickFilter('all');
@@ -3975,17 +3991,16 @@ test('Down and Up on a card move to the next and previous card; the page\'s arro
   off?.();
 });
 
-test('French: a chip label keeps a narrow space before its colon, and conversation for manager threads', async () => {
+test('French: the status button\'s name keeps a narrow space before its colon, and conversation for manager threads', async () => {
   const comments: Partial<SpaceCommentsTransport> = {
     links: async () => ({ c1: [{ threadId: null, title: '', harness: 'claude', status: 'pending' }] }),
   };
   await mount(<Harness {...base} />, fakeRuntime(ROWS, [], { locale: 'fr', comments }), 'fr');
   await pickFilter('done');
-  assert.match(doc.querySelector('.nui-comment-chip[data-chip="done"]')!.getAttribute('aria-label')!, /filtre : Terminés$/);
+  assert.equal(barButton('status-button')!.getAttribute('aria-label'), 'Statut\u202F: Terminés');
   await pickFilter('open');
-  await click(barButton('more-button')!);
-  assert.match(doc.body.textContent!, /Copier les changements depuis le dernier tour/);
-  await key(doc.activeElement ?? doc.body, 'Escape');
+  assert.equal(barButton('status-button')!.getAttribute('aria-label'), 'Statut\u202F: Ouverts');
+  assert.doesNotMatch(doc.body.textContent!, /Copier les changements/, 'no Copy changes in French either');
   assert.equal(replyTo('c1'), 'Répondre à une nouvelle conversation Claude', 'a pending Claude thread: the reply box names who gets it');
 });
 
@@ -5165,7 +5180,7 @@ test('Comments switch: each position lists its threads, Later leaves Focus, and 
   });
 });
 
-test('Comments switch in the host panel: no "For you" toggle and no Open, Done, All in "..."; the pane says its position and numbers to the host', async () => {
+test('Comments switch in the host panel: no "For you" toggle, no status button and no "..."; the pane says its position and numbers to the host', async () => {
   await withMarks({ later: ['c2'], running: ['c3'] }, ['c1', 'c2', 'c3'], async () => {
     await mount(<Harness {...base} />, fakeRuntime(ROWS, [], { comments: { ...switchPanel, waitingFirst: true } }));
     const bar = runRoot().querySelector('.nui-comment-bar')!;
@@ -5174,10 +5189,9 @@ test('Comments switch in the host panel: no "For you" toggle and no Open, Done, 
     assert.ok(row && row.querySelector('slot[name="views"]'), 'on the header row, for the host\'s switch (Flo: "It needs to fit on the first line")');
     assert.equal(row.previousElementSibling?.getAttribute('name'), 'lead', 'right after the host\'s Chat | Comments switch');
     assert.equal(controller!.threadView, 'focus', 'Open in Focus mode: both panels start on Focus');
-    await act(async () => { (bar.querySelector('[data-part="more-button"]') as HTMLElement).dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })); });
-    await settle();
-    assert.equal(doc.querySelector('.nui-comment-filter-item[data-filter]'), null, 'Open, Done and All are positions of the switch now');
-    await closeMenu();
+    assert.equal(bar.querySelector('[data-part="status-button"]'), null, 'Open, Done and All are positions of the switch now');
+    assert.equal(bar.querySelector('[data-part="more-button"]'), null, 'no "..." in the host panel (Flo, 2026-12-07)');
+    assert.equal(bar.querySelector('[data-part="scope-toggle"]')?.getAttribute('aria-pressed'), 'false', 'All items stays on a page with items');
     const shown = commentPaneView()!;
     assert.equal(shown.view, 'focus');
     assert.deepEqual(shown.counts, { focus: 1, running: 0, later: 1 }, 'this item\'s threads: c1 waits, c2 is put off, c3 sits on slide 2');

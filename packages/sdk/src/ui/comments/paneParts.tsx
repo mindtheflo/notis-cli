@@ -1,7 +1,8 @@
 /**
  * Pieces both comment panes share (the pins pane `CommentPane` and the passage pane `PassageCommentPane`): the one
- * header row (New comment, the filter with "Waiting for you" first, the "..." menu), the hint a mode shows, the To chip
- * of a new comment, how a thread a comment goes to is named, the ordered and grouped list, and E / Shift+E.
+ * header row (New comment, All items on a page with items, and outside the host panel "For you" and the status
+ * button), the hint a mode shows, the To chip of a new comment, how a thread a comment goes to is named, the ordered
+ * and grouped list, and E / Shift+E.
  */
 
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
@@ -41,9 +42,12 @@ const STATUS_VIEWS = ['open', 'done', 'all'] as const;
 
 export interface CommentPaneBarProps {
   controller: CommentController;
-  /** The pane's root: Copy changes falls back to it when the clipboard needs an element. */
+  /** The pane's root: the row finds the host panel it is drawn in from it. */
   rootRef: RefObject<HTMLElement | null>;
-  /** Shows Copy changes behind "...". Default true. */
+  /**
+   * @deprecated No effect. The row has no Copy changes and no "..." on any surface (Flo, 2026-12-07); a Space that
+   * copies changes does it from a button of its own (`controller.copyChanges`).
+   */
   showCopy?: boolean;
   /**
    * What waits for the viewer in this pane. Default: the controller's count for its anchor filter. In the host panel
@@ -59,23 +63,24 @@ export interface CommentPaneBarProps {
 
 /**
  * The pane's one header row, the same on a phone and a computer: the host's Chat | Comments switch (`lead` slot), then
- * New comment (+), Filter, the "..." menu of what the Space adds to its panel, then the host's close button (`trail`
- * slot).
+ * New comment (+), All items on a page with items, then the host's close button (`trail` slot). There is no "..." and
+ * no Copy changes on any surface (Flo, 2026-12-07: "Remove the copy changes since last turn button on all surfaces
+ * please and the three dot menu"); a Space that copies changes does it from a button of its own
+ * (`controller.copyChanges`).
  *
  * - New comment starts the Space's one mode at once, or opens a menu of its modes, with "Comment on all of <item>"
  *   first on a page with items.
- * - Waiting for you is a toggle on the row with its number (the only one: no totals), as Focus mode in the Manager. The
- *   host says whether a pane starts with it on (`SpaceCommentsTransport.waitingFirst`, the person's Focus mode setting).
- * - "..." holds the rarer choices: Open, Done or All; where (this page or the whole Space on a record page; this item or
- *   all items, on a page with items); then what the Space adds to its panel.
- * - A second row shows only while those choices are not the usual ones (open threads, this page, this item): one chip
- *   per choice that differs, and a press on it puts that choice back.
+ * - On a page with items, All items is a toggle on the row (a Space words it, "All slides"): pressed, the list holds the
+ *   comments of every item; not pressed, the item's own.
  * - Where the host draws the Comments switch (the host panel, `hostDrawsCommentViews`; SPC-2170), the switch sits on
  *   this row, right after the host's Chat | Comments switch (`<slot name="views">`; Flo, 2026-12-04: "It needs to fit
- *   on the first line"): Focus, Running, Later, All and Done replace the toggle and the Open, Done and All of "...",
- *   and the pane tells the host which position it shows (`publishCommentPaneView`).
+ *   on the first line"): Focus, Running, Later, All and Done, and the pane tells the host which position it shows
+ *   (`publishCommentPaneView`).
+ * - Where it does not (a Space preview, the design system), "For you" is a toggle on the row with its number, as Focus
+ *   mode in the Manager, and the status button beside it says what the list holds, Open, Done or All, and opens their
+ *   menu.
  */
-export function CommentPaneBar({ controller, rootRef, showCopy = true, waitingCount: listed = controller.waitingCount, runCount = null }: CommentPaneBarProps) {
+export function CommentPaneBar({ controller, rootRef, waitingCount: listed = controller.waitingCount, runCount = null }: CommentPaneBarProps) {
   // In the host panel the number is the host's own (what waits in the Space on screen), the same as on its switch.
   const hostCount = useWaitingCommentCount();
   const [hosted, setHosted] = useState(false);
@@ -85,7 +90,7 @@ export function CommentPaneBar({ controller, rootRef, showCopy = true, waitingCo
     setSwitched(hostDrawsCommentViews(rootRef.current));
   });
   const waitingCount = hosted && hostCount !== null ? hostCount : listed;
-  const { modes, anchors, filter, changes, waitingFilter, threadView, setThreadView, viewCounts } = controller;
+  const { modes, anchors, filter, waitingFilter, threadView, setThreadView, viewCounts } = controller;
   // The host's switch shows what this pane lists: its position and the numbers on Running and Later; Focus carries
   // the host's own number, the one on the Chat | Comments switch above it, so the two never disagree.
   const focusCount = hostCount ?? viewCounts.focus;
@@ -94,23 +99,16 @@ export function CommentPaneBar({ controller, rootRef, showCopy = true, waitingCo
     publishCommentPaneView({ view: threadView, counts: { ...viewCounts, focus: focusCount }, setView: setThreadView });
     return undefined;
   }, [switched, threadView, viewCounts, focusCount, setThreadView]);
-  // All is the open threads there: a status of open and Done together (handed over from a pane with "...") is not one
-  // of the switch's positions.
+  // All is the open threads there: a status of open and Done together (handed over from a pane outside the host
+  // panel) is not one of the switch's positions.
   useEffect(() => {
     if (switched && controller.statusFilter === 'all') controller.setStatusFilter('open');
   }, [switched, controller]);
   useEffect(() => (switched ? () => withdrawCommentPaneView(setThreadView) : undefined), [switched, setThreadView]);
-  // Where the pane holds a part of the Space, the host counted the changes (`changeCount`).
-  const changeCount = controller.changeCount ?? changes.length;
   const statusFilter: CommentStatusView = controller.statusFilter === 'resolved' ? 'done' : controller.statusFilter;
   const statusLabel = (value: CommentStatusView) => controller.say(value === 'open' ? 'open' : value === 'done' ? 'resolvedFilter' : 'all');
   const scoped = anchors.length > 0 && controller.anchorKey != null;
   const widened = scoped && filter !== 'anchor';
-  // Waiting for you shows on its own toggle only, in a review run too (Flo, 2026-11-25: "I don't like the filter
-  // displayed like this"): the run's count is on its bar. A chip says only a choice of "...".
-  const runWaiting = waitingFilter && runCount != null;
-  const statusChip = !switched && !waitingFilter && statusFilter !== 'open';
-  const filtered = statusChip || (widened && !runWaiting);
   const shownStatus = statusLabel(statusFilter);
   const newLabel = controller.say('newCommentMenu');
   const wholeAnchor = scoped && controller.anchor ? controller.anchor : null;
@@ -122,100 +120,72 @@ export function CommentPaneBar({ controller, rootRef, showCopy = true, waitingCo
     </button>
   );
   return (
-    <>
-      <div className="nui-comment-bar" data-part="pane-bar">
-        <slot name="lead" />
-        {switched ? <span className="nui-comment-bar-views" data-part="view-switch"><slot name="views" /></span> : null}
-        <span className="nui-comment-bar-gap" />
-        {!modes.length && !wholeAnchor ? null : oneMode ? (
-          <Tooltip label={newLabel}>{newButton}</Tooltip>
-        ) : (
-          <Menu align="end" label={controller.words.newCommentMenu} accelerators={false} trigger={newButton}>
-            {wholeAnchor ? (
-              <Menu.Item icon="chat-circle-text" onSelect={() => controller.placePin(controller.anchorKey, null, null)}>
-                <span data-new-comment="anchor">
-                  {controller.say('commentOnAnchor', { n: wholeAnchor.order, anchor: controller.say('anchorLabel', { n: wholeAnchor.order }) })}
-                </span>
-              </Menu.Item>
-            ) : null}
-            {modes.map(mode => (
-              <Menu.Item key={mode} icon={COMMENT_MODE_ICON[mode]} checked={controller.commentMode === mode ? true : undefined}
-                onSelect={() => controller.startMode(mode)}>
-                {controller.say(COMMENT_MODE_WORD[mode])}
-              </Menu.Item>
-            ))}
-          </Menu>
-        )}
-        {/* Waiting for you is a toggle on the row, as Focus mode in the Manager: on, the list is what waits for you; off,
-            the open comment threads. It says so in words ("For you"), with what it does on hover: a lone icon said
-            nothing (Flo, 2026-12-02). The number is on the Comments side of the host's switch, not here; a pane with no
-            host switch keeps it beside the words. */}
-        {switched ? null : (<Tooltip label={controller.say('waitingToggleHint')}>
-          <button type="button" className="nui-comment-bar-btn" data-part="waiting-toggle" aria-pressed={waitingFilter}
-            data-count={!hosted && waitingCount > 0 && runCount == null ? '' : undefined}
-            aria-label={waitingCount > 0 ? `${controller.say('waitingForYou')}, ${controller.say('waitingCount', { n: waitingCount })}` : controller.say('waitingForYou')}
-            onClick={() => controller.setWaitingFilter(!waitingFilter)}>
-            <Icon name="chat-circle-dots" />
-            <span className="nui-comment-bar-label" aria-hidden="true">{controller.say('waitingToggle')}</span>
-            {!hosted && waitingCount > 0 && runCount == null ? <span className="nui-comment-count" data-waiting="" aria-hidden="true">{waitingCount}</span> : null}
-          </button>
-        </Tooltip>)}
-        {/* The rarer choices sit in "...": Open, Done or All, where (this page or the whole Space, this item or all
-            items), then what the Space adds to its panel. */}
-        {switched && !scoped && !showCopy ? null : <Menu align="end" label={controller.words.paneMore} accelerators={false}
+    <div className="nui-comment-bar" data-part="pane-bar">
+      <slot name="lead" />
+      {switched ? <span className="nui-comment-bar-views" data-part="view-switch"><slot name="views" /></span> : null}
+      <span className="nui-comment-bar-gap" />
+      {!modes.length && !wholeAnchor ? null : oneMode ? (
+        <Tooltip label={newLabel}>{newButton}</Tooltip>
+      ) : (
+        <Menu align="end" label={controller.words.newCommentMenu} accelerators={false} trigger={newButton}>
+          {wholeAnchor ? (
+            <Menu.Item icon="chat-circle-text" onSelect={() => controller.placePin(controller.anchorKey, null, null)}>
+              <span data-new-comment="anchor">
+                {controller.say('commentOnAnchor', { n: wholeAnchor.order, anchor: controller.say('anchorLabel', { n: wholeAnchor.order }) })}
+              </span>
+            </Menu.Item>
+          ) : null}
+          {modes.map(mode => (
+            <Menu.Item key={mode} icon={COMMENT_MODE_ICON[mode]} checked={controller.commentMode === mode ? true : undefined}
+              onSelect={() => controller.startMode(mode)}>
+              {controller.say(COMMENT_MODE_WORD[mode])}
+            </Menu.Item>
+          ))}
+        </Menu>
+      )}
+      {/* Waiting for you is a toggle on the row, as Focus mode in the Manager: on, the list is what waits for you; off,
+          the open comment threads. It says so in words ("For you"), with what it does on hover: a lone icon said
+          nothing (Flo, 2026-12-02). In the host panel the host's switch replaces it (its Focus position). */}
+      {switched ? null : (<Tooltip label={controller.say('waitingToggleHint')}>
+        <button type="button" className="nui-comment-bar-btn" data-part="waiting-toggle" aria-pressed={waitingFilter}
+          data-count={!hosted && waitingCount > 0 && runCount == null ? '' : undefined}
+          aria-label={waitingCount > 0 ? `${controller.say('waitingForYou')}, ${controller.say('waitingCount', { n: waitingCount })}` : controller.say('waitingForYou')}
+          onClick={() => controller.setWaitingFilter(!waitingFilter)}>
+          <Icon name="chat-circle-dots" />
+          <span className="nui-comment-bar-label" aria-hidden="true">{controller.say('waitingToggle')}</span>
+          {!hosted && waitingCount > 0 && runCount == null ? <span className="nui-comment-count" data-waiting="" aria-hidden="true">{waitingCount}</span> : null}
+        </button>
+      </Tooltip>)}
+      {/* Open, Done or All, outside the host panel only (there they are positions of the host's switch): the button
+          reads what the list holds and opens the three, the one it reads checked (For you narrows Open, so Open is
+          checked under it too; picking a status leaves For you). */}
+      {switched ? null : (
+        <Menu align="end" label={controller.say('status')} accelerators={false}
           trigger={(
-            <button type="button" className="nui-comment-bar-btn" data-part="more-button" data-active={filtered ? '' : undefined}
+            <button type="button" className="nui-comment-bar-btn" data-part="status-button"
               data-filter={waitingFilter ? 'waiting' : statusFilter}
-              aria-label={controller.say('paneMore')}>
-              <Icon name="dots-three" />
+              aria-label={controller.say('filterLabel', { filter: controller.say('status'), status: shownStatus })}>
+              <span className="nui-comment-bar-label" aria-hidden="true">{shownStatus}</span>
+              <Icon name="caret-down" />
             </button>
           )}>
-          {switched ? null : STATUS_VIEWS.map(value => (
-            <Menu.Item key={value} checked={!waitingFilter && statusFilter === value} onSelect={() => controller.setStatusFilter(value)}>
+          {STATUS_VIEWS.map(value => (
+            <Menu.Item key={value} checked={statusFilter === value} onSelect={() => controller.setStatusFilter(value)}>
               <span className="nui-comment-filter-item" data-filter={value}><span>{statusLabel(value)}</span></span>
             </Menu.Item>
           ))}
-          {scoped && !switched ? <Menu.Separator /> : null}
-          {scoped ? (['anchor', 'all'] as const).map(value => (
-            <Menu.Item key={`scope-${value}`} checked={filter === value} onSelect={() => controller.setFilter(value)}>
-              <span className="nui-comment-filter-item" data-scope={value}>
-                <span>{controller.say(value === 'anchor' ? 'thisAnchor' : 'allItems')}</span>
-              </span>
-            </Menu.Item>
-          )) : null}
-          {showCopy && (scoped || !switched) ? <Menu.Separator /> : null}
-          {showCopy ? (
-            <Menu.Item icon="copy" disabled={!changeCount || controller.copying}
-              onSelect={() => void controller.copyChanges(rootRef.current)}>
-              <span className="nui-comment-filter-item" data-part="copy-changes">
-                <span>{controller.say('copy')}</span>
-                {changeCount ? <span className="nui-comment-count">{changeCount}</span> : null}
-              </span>
-            </Menu.Item>
-          ) : null}
-        </Menu>}
-        <slot name="trail" />
-      </div>
-      {filtered ? (
-        <div className="nui-comment-chips" data-part="filter-chips">
-          {statusChip ? (
-            <button type="button" className="nui-comment-chip" data-chip={statusFilter}
-              aria-label={controller.say('removeFilter', { filter: shownStatus })}
-              onClick={() => controller.setStatusFilter('open')}>
-              <span data-part="chip-label">{shownStatus}</span>
-              <Icon name="x" />
-            </button>
-          ) : null}
-          {widened && !runWaiting ? (
-            <button type="button" className="nui-comment-chip" data-chip="all-items"
-              aria-label={controller.say('removeFilter', { filter: controller.say('allItems') })}
-              onClick={() => controller.setFilter('anchor')}>
-              <span>{controller.say('allItems')}</span><Icon name="x" />
-            </button>
-          ) : null}
-        </div>
+        </Menu>
+      )}
+      {/* On a page with items: the item's own comments, or pressed, those of every item (never the whole Space,
+          SPC-1920). */}
+      {scoped ? (
+        <button type="button" className="nui-comment-bar-btn" data-part="scope-toggle" aria-pressed={widened}
+          onClick={() => controller.setFilter(widened ? 'anchor' : 'all')}>
+          <span className="nui-comment-bar-label">{controller.say('allItems')}</span>
+        </button>
       ) : null}
-    </>
+      <slot name="trail" />
+    </div>
   );
 }
 
