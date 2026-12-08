@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
+  isComputerSshProxyInvocation,
   isSkillsSyncInvocation,
   channelProfileForArgs,
   executeChannelSwitch,
@@ -25,6 +26,17 @@ test('CLI launch defers base refresh only to the already-locked skills sync comm
   assert.equal(isSkillsSyncInvocation(['--json', 'skills', 'sync']), true);
   assert.equal(isSkillsSyncInvocation(['skills', 'list']), false);
   assert.equal(isSkillsSyncInvocation(['tools', 'search', 'skills sync']), false);
+});
+
+test('isComputerSshProxyInvocation matches only computer ssh --proxy invocations', () => {
+  assert.equal(isComputerSshProxyInvocation(['computer', 'ssh', '--proxy']), true);
+  assert.equal(isComputerSshProxyInvocation(['computer', 'ssh', '--proxy', 'notis-computer', '22']), true);
+  assert.equal(isComputerSshProxyInvocation(['--profile', 'beta', 'computer', 'ssh', '--proxy']), true);
+  assert.equal(isComputerSshProxyInvocation(['--api-base=https://api-nightly.notis.ai', '--quiet', 'computer', 'ssh', '--proxy']), true);
+  assert.equal(isComputerSshProxyInvocation(['computer', 'ssh', '--setup']), false);
+  assert.equal(isComputerSshProxyInvocation(['computer', 'ssh', '--', '--proxy']), false);
+  assert.equal(isComputerSshProxyInvocation(['computer', 'ssh', '--revoke', '--proxy']), false);
+  assert.equal(isComputerSshProxyInvocation(['tools', 'exec', 'computer', 'ssh', '--proxy']), false);
 });
 
 const INSTALLED = '/Users/x/.npm/_npx/abc/node_modules/@notis_ai/cli/src/runtime';

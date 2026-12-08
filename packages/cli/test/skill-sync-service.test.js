@@ -3,7 +3,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, sy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { installSkillSyncService } from '../src/runtime/skill-sync-service.js';
+import { installSkillSyncService, maybeInstallSkillSyncService } from '../src/runtime/skill-sync-service.js';
 import { main as runSkillSyncWorker, runAutomaticSkillSync, signInFingerprint } from '../src/skill-sync-worker.js';
 import { syncSkillsHandler } from '../src/command-specs/skills.js';
 import { refreshTokenFingerprint, resolveRuntimeProfile } from '../src/runtime/profiles.js';
@@ -284,4 +284,43 @@ test('manual sync on the cloud computer leaves the Notis-owned root alone and pr
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+test('installSkillSyncService honors lockOptions.timeoutMs when another skill sync holds the lock', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'notis-service-lock-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const lockDir = join(home, '.notis', 'skills', '.operation-lock');
+  mkdirSync(lockDir, { recursive: true });
+  writeFileSync(join(lockDir, 'owner'), JSON.stringify({ id: 'live-holder', pid: process.pid, at: Date.now() }));
+
+  const started = Date.now();
+  await assert.rejects(
+    installSkillSyncService(runtime(), {
+      home,
+      platform: 'darwin',
+      lockOptions: { timeoutMs: 40, pollMs: 5 },
+      run: () => assert.fail('must not run launchctl while lock is held'),
+    }),
+    /Timed out waiting for another Notis skill sync to finish/,
+  );
+  assert.ok(Date.now() - started < 2_000);
+});
+
+test('maybeInstallSkillSyncService forwards lockOptions to install', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'notis-maybe-install-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  let capturedOptions;
+  await maybeInstallSkillSyncService(runtime(), {
+    home,
+    platform: 'darwin',
+    config: { current_profile: account.profile },
+    refresh: async () => undefined,
+    fetchSettings: async () => ({ sync_enabled: true, user_id: 'owner' }),
+    lockOptions: { timeoutMs: 2_500 },
+    install: async (_rt, options) => {
+      capturedOptions = options;
+      return { status: 'installed' };
+    },
+  });
+  assert.deepEqual(capturedOptions, { lockOptions: { timeoutMs: 2_500 } });
 });

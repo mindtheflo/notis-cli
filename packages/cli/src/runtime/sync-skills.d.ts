@@ -13,8 +13,11 @@ export interface SkillSyncLockOptions {
   home?: string;
   timeoutMs?: number;
   staleMs?: number;
+  deadPidGraceMs?: number;
   pollMs?: number;
   now?: () => number;
+  pidNamespace?: string | null;
+  isProcessAlive?: (pid: number) => boolean;
 }
 
 export function withSkillSyncLock<T>(

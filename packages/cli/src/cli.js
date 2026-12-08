@@ -186,8 +186,20 @@ function attachSpec(program, parentMap, spec, specs, launchContext = {}) {
         ...launchContext,
       });
       process.exitCode = typeof exitCode === 'number' ? exitCode : 0;
-      if (process.exitCode === 0 && !['logout', 'agent-context', 'agent-capture'].includes(spec.command_path[0])) {
-        await maybeInstallSkillSyncService(runtime).catch(() => undefined);
+      const isSshProxyCommand = Boolean(launchContext.isSshProxy)
+        || (
+          spec.command_path[0] === 'computer'
+          && spec.command_path[1] === 'ssh'
+          && Boolean(commanderCommand.opts().proxy)
+        );
+      if (
+        process.exitCode === 0
+        && !isSshProxyCommand
+        && !['logout', 'agent-context', 'agent-capture'].includes(spec.command_path[0])
+      ) {
+        await maybeInstallSkillSyncService(runtime, {
+          lockOptions: { timeoutMs: BEST_EFFORT_SKILL_LOCK_TIMEOUT_MS },
+        }).catch(() => undefined);
       }
       await reportCliCommand({
         spec,
@@ -400,8 +412,52 @@ export function switchChannelIfNeeded(
   return result;
 }
 
+// Startup base-skill reconciliation and LaunchAgent registration are best-effort:
+// keep their lock wait short so an active background skill sync never stalls
+// ordinary commands for 30 s, while still exceeding deadPidGraceMs (2 s) to
+// reclaim a crashed holder's lock.
+const BEST_EFFORT_SKILL_LOCK_TIMEOUT_MS = 2_500;
+
+const FLAGS_WITH_VALUE = new Set([
+  '--output',
+  '--profile',
+  '--api-base',
+  '--timeout-ms',
+  '--idempotency-key',
+  '--agent-name',
+  '--agent-id',
+  '--agent-thread',
+  '--agent-thread-name',
+  '--revoke',
+]);
+
 export function isSkillsSyncInvocation(args) {
   return args.some((value, index) => value === 'skills' && args[index + 1] === 'sync');
+}
+
+/**
+ * True when `notis` was launched as the OpenSSH `ProxyCommand` (`computer ssh --proxy`).
+ * That process owns the raw SSH byte stream under OpenSSH's ConnectTimeout and must never
+ * touch the shared skill-sync lock before connecting or after closing.
+ */
+export function isComputerSshProxyInvocation(args = []) {
+  const positionals = [];
+  let sawProxy = false;
+  for (let index = 0; index < args.length; index += 1) {
+    const token = args[index];
+    if (token === '--') break;
+    if (FLAGS_WITH_VALUE.has(token)) {
+      index += 1;
+      continue;
+    }
+    if (token === '--proxy') {
+      sawProxy = true;
+      continue;
+    }
+    if (token.startsWith('-')) continue;
+    positionals.push(token);
+  }
+  return sawProxy && positionals.length >= 2 && positionals[0] === 'computer' && positionals[1] === 'ssh';
 }
 
 export async function run(argv = process.argv) {
@@ -410,13 +466,18 @@ export async function run(argv = process.argv) {
     process.exitCode = switched.exitCode;
     return;
   }
-  const preexistingAgentIds = detectedAgentIds();
-  // Every actual CLI launch repairs the three system skills before doing any
-  // command work, including before an authenticated command can fail. Capture
-  // vendor presence first because reconciliation creates their skill roots.
-  const basePreflightResult = await withSkillSyncLock(
-    async () => reconcileBaseSkillsBestEffort(),
-  ).catch(() => undefined);
-  const program = createProgram({ preexistingAgentIds, basePreflightResult });
+  const isSshProxy = isComputerSshProxyInvocation(argv.slice(2));
+  const preexistingAgentIds = isSshProxy ? [] : detectedAgentIds();
+  // Every interactive/tool CLI launch repairs the three system skills before
+  // doing command work, including before an authenticated command can fail.
+  // Skip it for `computer ssh --proxy`: OpenSSH kills a ProxyCommand that
+  // stalls on a background skill sync and leaves an abandoned lock behind.
+  const basePreflightResult = isSshProxy
+    ? undefined
+    : await withSkillSyncLock(
+      async () => reconcileBaseSkillsBestEffort(),
+      { timeoutMs: BEST_EFFORT_SKILL_LOCK_TIMEOUT_MS },
+    ).catch(() => undefined);
+  const program = createProgram({ preexistingAgentIds, basePreflightResult, isSshProxy });
   await program.parseAsync(argv);
 }

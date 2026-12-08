@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readlink, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -7,7 +7,39 @@ import { reconcileBaseSkills } from './base-skills.js';
 
 const DEFAULT_LOCK_TIMEOUT_MS = 30_000;
 const DEFAULT_LOCK_STALE_MS = 10 * 60_000;
+const DEFAULT_DEAD_PID_GRACE_MS = 2_000;
 const DEFAULT_LOCK_POLL_MS = 50;
+
+let cachedPidNamespace;
+
+async function currentPidNamespace() {
+  if (cachedPidNamespace !== undefined) return cachedPidNamespace;
+  if (process.platform !== 'linux') {
+    cachedPidNamespace = null;
+    return null;
+  }
+  try {
+    cachedPidNamespace = await readlink('/proc/self/ns/pid');
+  } catch {
+    cachedPidNamespace = null;
+  }
+  return cachedPidNamespace;
+}
+
+function samePidNamespace(observedPidNs, activePidNs) {
+  if (activePidNs === null) return observedPidNs === null;
+  return observedPidNs === activePidNs;
+}
+
+function canReclaimLock(snapshot, { nowMs, staleMs, deadPidGraceMs, currentPidNs, isProcessAlive }) {
+  if (!snapshot) return false;
+  const ageMs = nowMs - snapshot.at;
+  if (Number.isInteger(snapshot.pid) && snapshot.pid > 0 && samePidNamespace(snapshot.pidNs, currentPidNs)) {
+    if (isProcessAlive(snapshot.pid)) return false;
+    return ageMs > deadPidGraceMs;
+  }
+  return ageMs > staleMs;
+}
 
 async function lockSnapshot(lockDirectory) {
   try {
@@ -17,15 +49,21 @@ async function lockSnapshot(lockDirectory) {
     ]);
     let owner = {};
     try {
-      owner = raw ? JSON.parse(raw) : {};
+      const parsed = raw ? JSON.parse(raw) : {};
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        owner = parsed;
+      }
     } catch {
       // A lock left by an older CLI can lack its owner. Preserve the
       // directory mtime as a reclaimable ownerless lease.
     }
+    const parsedPid = typeof owner.pid === 'number' ? owner.pid : Number.NaN;
+    const parsedAt = typeof owner.at === 'number' ? owner.at : Number.NaN;
     return {
       id: typeof owner.id === 'string' ? owner.id : null,
-      pid: Number.isInteger(Number(owner.pid)) ? Number(owner.pid) : null,
-      at: Number.isFinite(Number(owner.at)) ? Number(owner.at) : metadata.mtimeMs,
+      pid: Number.isInteger(parsedPid) && parsedPid > 0 ? parsedPid : null,
+      pidNs: typeof owner.pidNs === 'string' && owner.pidNs ? owner.pidNs : null,
+      at: Number.isFinite(parsedAt) ? parsedAt : metadata.mtimeMs,
       mtimeMs: metadata.mtimeMs,
     };
   } catch {
@@ -39,6 +77,7 @@ function sameLockSnapshot(left, right) {
     && right
     && left.id === right.id
     && left.pid === right.pid
+    && left.pidNs === right.pidNs
     && left.at === right.at
     && left.mtimeMs === right.mtimeMs,
   );
@@ -124,33 +163,60 @@ export async function withSkillSyncLock(callback, {
   home = homedir(),
   timeoutMs = DEFAULT_LOCK_TIMEOUT_MS,
   staleMs = DEFAULT_LOCK_STALE_MS,
+  deadPidGraceMs,
   pollMs = DEFAULT_LOCK_POLL_MS,
   now = () => Date.now(),
+  pidNamespace,
+  isProcessAlive = processIsAlive,
 } = {}) {
   const lockDirectory = join(home, '.notis', 'skills', '.operation-lock');
   const ownerId = `${process.pid}.${randomUUID()}`;
+  const rawPidNs = pidNamespace === undefined ? await currentPidNamespace() : pidNamespace;
+  const activePidNs = typeof rawPidNs === 'string' && rawPidNs ? rawPidNs : null;
+  const effectiveDeadPidGraceMs = Math.min(staleMs, deadPidGraceMs ?? DEFAULT_DEAD_PID_GRACE_MS);
   const deadline = now() + timeoutMs;
   await mkdir(dirname(lockDirectory), { recursive: true, mode: 0o700 });
 
   for (;;) {
-    try {
-      await publishOwnedLock(lockDirectory, { id: ownerId, pid: process.pid, at: now() });
-      break;
-    } catch (error) {
-      if (error?.code !== 'EEXIST') throw error;
+    // Check before staging so waiters polling a live lock do not create and
+    // delete staging directories every 50 ms (or leak them if killed by a timeout).
+    let observed = await lockSnapshot(lockDirectory);
+    if (!observed) {
+      try {
+        await publishOwnedLock(lockDirectory, {
+          id: ownerId,
+          pid: process.pid,
+          ...(activePidNs ? { pidNs: activePidNs } : {}),
+          at: now(),
+        });
+        break;
+      } catch (error) {
+        if (error?.code !== 'EEXIST') throw error;
+      }
+      observed = await lockSnapshot(lockDirectory);
     }
 
-    const observed = await lockSnapshot(lockDirectory);
-    if (
-      observed
-      && now() - observed.at > staleMs
-      && !processIsAlive(observed.pid)
-    ) {
+    if (canReclaimLock(observed, {
+      nowMs: now(),
+      staleMs,
+      deadPidGraceMs: effectiveDeadPidGraceMs,
+      currentPidNs: activePidNs,
+      isProcessAlive,
+    })) {
       // Require an unchanged observation interval before stealing. This avoids
       // racing a holder that is publishing or refreshing its owner lease.
       await delay(Math.max(pollMs, 10));
       const current = await lockSnapshot(lockDirectory);
-      if (sameLockSnapshot(observed, current) && !processIsAlive(current?.pid)) {
+      if (
+        sameLockSnapshot(observed, current)
+        && canReclaimLock(current, {
+          nowMs: now(),
+          staleMs,
+          deadPidGraceMs: effectiveDeadPidGraceMs,
+          currentPidNs: activePidNs,
+          isProcessAlive,
+        })
+      ) {
         if (await quarantineStaleLock(lockDirectory, current)) continue;
       }
     }
@@ -168,7 +234,12 @@ export async function withSkillSyncLock(callback, {
       const temporaryOwnerPath = join(lockDirectory, `.owner.${ownerId}.tmp`);
       await writeFile(
         temporaryOwnerPath,
-        JSON.stringify({ id: ownerId, pid: process.pid, at: now() }),
+        JSON.stringify({
+          id: ownerId,
+          pid: process.pid,
+          ...(activePidNs ? { pidNs: activePidNs } : {}),
+          at: now(),
+        }),
         { mode: 0o600 },
       );
       const owner = await lockSnapshot(lockDirectory);

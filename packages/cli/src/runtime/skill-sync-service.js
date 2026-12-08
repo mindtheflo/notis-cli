@@ -26,24 +26,29 @@ function xml(value) {
 
 export async function maybeInstallSkillSyncService(runtime, {
   config = loadConfig(), install = installSkillSyncService,
-  fetchSettings, refresh,
+  fetchSettings, refresh, lockOptions, home = homedir(), platform = process.platform,
 } = {}) {
-  if (process.platform !== 'darwin' || runtime.credentialKind !== 'oauth'
+  const installOptions = lockOptions ? { lockOptions } : undefined;
+  if (platform !== 'darwin' || runtime.credentialKind !== 'oauth'
     || config.current_profile !== runtime.profileName
     || !LIVE_API_ORIGINS.includes(runtime.apiBase)) return;
   // Ordinary commands must not steal another explicitly bound account's job.
-  const plist = join(homedir(), 'Library', 'LaunchAgents', `${SKILL_SYNC_SERVICE_LABEL}.plist`);
+  const plist = join(home, 'Library', 'LaunchAgents', `${SKILL_SYNC_SERVICE_LABEL}.plist`);
   if (existsSync(plist)) {
     const saved = readFileSync(plist, 'utf8');
     if (runtime.oauthUserId && [runtime.profileName, runtime.apiBase, runtime.oauthUserId]
-      .every(value => saved.includes(`<string>${xml(value)}</string>`))) return install(runtime);
+      .every(value => saved.includes(`<string>${xml(value)}</string>`))) {
+      return installOptions ? install(runtime, installOptions) : install(runtime);
+    }
     return;
   }
   const refreshCredential = refresh || (await import('./oauth.js')).ensureFreshOAuthCredential;
   await refreshCredential(runtime);
   const getSettings = fetchSettings || (await import('../../dist/skill-sync/index.js')).fetchSyncSettings;
   const settings = await getSettings(runtime.apiBase, runtime.jwt);
-  if (settings.sync_enabled && settings.user_id === runtime.oauthUserId) return install(runtime);
+  if (settings.sync_enabled && settings.user_id === runtime.oauthUserId) {
+    return installOptions ? install(runtime, installOptions) : install(runtime);
+  }
 }
 
 export async function installSkillSyncService(runtime, options = {}) {
@@ -54,8 +59,10 @@ export async function installSkillSyncService(runtime, options = {}) {
   }
   // Registration upgrades must not kill a worker holding the filesystem lock,
   // nor race another CLI registering the same LaunchAgent.
-  return withSkillSyncLock(() => installSkillSyncServiceLocked(runtime, options),
-    options.home ? { home: options.home } : {});
+  return withSkillSyncLock(() => installSkillSyncServiceLocked(runtime, options), {
+    ...(options.lockOptions || {}),
+    ...(options.home ? { home: options.home } : {}),
+  });
 }
 
 async function installSkillSyncServiceLocked(runtime, {

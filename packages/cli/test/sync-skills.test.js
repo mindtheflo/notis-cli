@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { reconcileAllSkills } from '../src/runtime/sync-skills.js';
+import { reconcileAllSkills, withSkillSyncLock } from '../src/runtime/sync-skills.js';
 
 test('shared skill orchestration keeps base skills current when account sync is disabled', async (t) => {
   const fixtureHome = mkdtempSync(join(tmpdir(), 'notis-base-skill-lock-'));
@@ -177,4 +177,152 @@ test('an acquirer that finds a live lock leaves its owner in place and no stagin
   const staging = existsSync(join(skills, '.stale-operation-locks'))
     ? readdirSync(join(skills, '.stale-operation-locks')).filter((name) => name.startsWith('staging.')) : [];
   assert.deepEqual(staging, []);
+});
+
+test('reclaims a dead-PID lock in the same PID namespace after deadPidGraceMs without waiting staleMs', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'notis-dead-pid-lock-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const lockDirectory = join(home, '.notis', 'skills', '.operation-lock');
+  mkdirSync(lockDirectory, { recursive: true });
+  const nowMs = 1_000_000;
+  writeFileSync(
+    join(lockDirectory, 'owner'),
+    JSON.stringify({ id: 'dead-87533', pid: 87533, at: nowMs - 3_000 }),
+  );
+
+  let entered = false;
+  await withSkillSyncLock(async () => {
+    entered = true;
+  }, {
+    home,
+    staleMs: 10 * 60_000,
+    deadPidGraceMs: 2_000,
+    pollMs: 5,
+    timeoutMs: 1_000,
+    now: () => nowMs,
+    pidNamespace: null,
+    isProcessAlive: () => false,
+  });
+
+  assert.equal(entered, true);
+});
+
+test('does not reclaim a lock from another PID namespace before staleMs even if its PID is absent here', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'notis-other-ns-lock-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const lockDirectory = join(home, '.notis', 'skills', '.operation-lock');
+  mkdirSync(lockDirectory, { recursive: true });
+  const nowMs = 1_000_000;
+  const holder = JSON.stringify({ id: 'other-ns', pid: 42, pidNs: 'pid:[111]', at: nowMs - 5_000 });
+  writeFileSync(join(lockDirectory, 'owner'), holder);
+
+  let tick = nowMs;
+  await assert.rejects(withSkillSyncLock(() => assert.fail('must not steal cross-namespace lock early'), {
+    home,
+    staleMs: 10 * 60_000,
+    deadPidGraceMs: 2_000,
+    pollMs: 5,
+    timeoutMs: 40,
+    now: () => {
+      tick += 20;
+      return tick;
+    },
+    pidNamespace: 'pid:[222]',
+    isProcessAlive: () => false,
+  }));
+
+  assert.equal(readFileSync(join(lockDirectory, 'owner'), 'utf8'), holder);
+});
+
+test('reclaims a same-PID-namespace Linux dead-PID lock promptly after deadPidGraceMs', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'notis-same-ns-dead-lock-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const lockDirectory = join(home, '.notis', 'skills', '.operation-lock');
+  mkdirSync(lockDirectory, { recursive: true });
+  const nowMs = 1_000_000;
+  writeFileSync(
+    join(lockDirectory, 'owner'),
+    JSON.stringify({ id: 'same-ns-dead', pid: 4242, pidNs: 'pid:[111]', at: nowMs - 3_000 }),
+  );
+
+  let entered = false;
+  await withSkillSyncLock(async () => {
+    entered = true;
+  }, {
+    home,
+    staleMs: 10 * 60_000,
+    deadPidGraceMs: 2_000,
+    pollMs: 5,
+    timeoutMs: 1_000,
+    now: () => nowMs,
+    pidNamespace: 'pid:[111]',
+    isProcessAlive: () => false,
+  });
+
+  assert.equal(entered, true);
+});
+
+test('preserves staleMs for ownerless/invalid-PID locks and reclaims non-object owner files without staging churn', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'notis-ownerless-lock-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const skillsDir = join(home, '.notis', 'skills');
+  const lockDirectory = join(skillsDir, '.operation-lock');
+  mkdirSync(lockDirectory, { recursive: true });
+  const nowMs = 1_000_000;
+
+  for (const rawPid of [null, 0, -1, '', false, true]) {
+    const holder = JSON.stringify({ id: 'ownerless', pid: rawPid, at: nowMs - 5_000 });
+    writeFileSync(join(lockDirectory, 'owner'), holder);
+    let tick = nowMs;
+    await assert.rejects(withSkillSyncLock(() => assert.fail(`pid=${String(rawPid)} must wait staleMs`), {
+      home,
+      staleMs: 10 * 60_000,
+      deadPidGraceMs: 2_000,
+      pollMs: 5,
+      timeoutMs: 30,
+      now: () => {
+        tick += 15;
+        return tick;
+      },
+      pidNamespace: null,
+      isProcessAlive: () => false,
+    }));
+    assert.equal(readFileSync(join(lockDirectory, 'owner'), 'utf8'), holder);
+  }
+  assert.equal(existsSync(join(skillsDir, '.stale-operation-locks')), false);
+
+  // Non-object JSON (`null`) still produces a valid ownerless snapshot and reclaims after staleMs.
+  writeFileSync(join(lockDirectory, 'owner'), 'null');
+  let entered = false;
+  await withSkillSyncLock(async () => {
+    entered = true;
+  }, {
+    home,
+    staleMs: 10,
+    deadPidGraceMs: 2_000,
+    pollMs: 5,
+    timeoutMs: 1_000,
+    now: () => Date.now() + 60_000,
+    pidNamespace: '',
+    isProcessAlive: () => false,
+  });
+  assert.equal(entered, true);
+
+  // Explicit deadPidGraceMs larger than staleMs still clamps to staleMs.
+  mkdirSync(lockDirectory, { recursive: true });
+  writeFileSync(join(lockDirectory, 'owner'), JSON.stringify({ id: 'clamped', pid: 87533, at: nowMs - 1_000 }));
+  let clampedEntered = false;
+  await withSkillSyncLock(async () => {
+    clampedEntered = true;
+  }, {
+    home,
+    staleMs: 500,
+    deadPidGraceMs: 2_000,
+    pollMs: 5,
+    timeoutMs: 1_000,
+    now: () => nowMs,
+    pidNamespace: null,
+    isProcessAlive: () => false,
+  });
+  assert.equal(clampedEntered, true);
 });

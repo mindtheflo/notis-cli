@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createTcpServer } from 'node:net';
-import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -246,6 +246,64 @@ test('--list and --revoke call the account operations', async () => {
     assert.deepEqual(api.received.map((r) => r.body), [{ operation: 'list' }, { operation: 'revoke', key_id: 'k1' }]);
     const both = await cli(home, api.base, ['computer', 'ssh', '--list', '--revoke', 'k1']);
     assert.equal(both.code, 2);
+  } finally {
+    await new Promise((resolve) => api.server.close(resolve));
+  }
+});
+
+test('--proxy connects immediately without touching a held skill-sync lock', async (t) => {
+  const { home, paths } = devicePaths();
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  mkdirSync(paths.dir, { recursive: true });
+  writeFileSync(paths.publicKey, 'ssh-ed25519 AAAAdevice me@here\n');
+  const skillsDir = join(home, '.notis', 'skills');
+  const lockDir = join(skillsDir, '.operation-lock');
+  mkdirSync(lockDir, { recursive: true });
+  const holder = JSON.stringify({ id: 'live-sync', pid: process.pid, at: Date.now() });
+  writeFileSync(join(lockDir, 'owner'), holder);
+
+  const sshd = createTcpServer((socket) => {
+    socket.write('SSH-2.0-fake\r\n');
+    socket.on('data', (chunk) => socket.write(chunk));
+    socket.on('end', () => socket.end());
+  });
+  await new Promise((resolve) => sshd.listen(0, '127.0.0.1', resolve));
+  const api = await fakeApi(() => [200, {
+    status: 'ready', host: '127.0.0.1', port: sshd.address().port, user: 'user', host_key: HOST_KEY,
+  }]);
+  try {
+    const started = Date.now();
+    const result = await cli(home, api.base, ['computer', 'ssh', '--proxy'], { input: 'hello' });
+    const elapsedMs = Date.now() - started;
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(result.stdout, 'SSH-2.0-fake\r\nhello');
+    assert.ok(elapsedMs < 5_000, `expected --proxy to skip skill-sync lock wait, took ${elapsedMs}ms`);
+    assert.equal(readFileSync(join(lockDir, 'owner'), 'utf8'), holder);
+    assert.equal(existsSync(join(skillsDir, '.stale-operation-locks')), false);
+  } finally {
+    await new Promise((resolve) => api.server.close(resolve));
+    await new Promise((resolve) => sshd.close(resolve));
+  }
+});
+
+test('ordinary CLI commands bound startup skill-sync lock waits instead of stalling 30s', async (t) => {
+  const { home } = devicePaths();
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const skillsDir = join(home, '.notis', 'skills');
+  const lockDir = join(skillsDir, '.operation-lock');
+  mkdirSync(lockDir, { recursive: true });
+  const holder = JSON.stringify({ id: 'live-sync', pid: process.pid, at: Date.now() });
+  writeFileSync(join(lockDir, 'owner'), holder);
+
+  const api = await fakeApi(() => [200, { keys: [] }]);
+  try {
+    const started = Date.now();
+    const result = await cli(home, api.base, ['computer', 'ssh', '--list']);
+    const elapsedMs = Date.now() - started;
+    assert.equal(result.code, 0, result.stderr);
+    assert.ok(elapsedMs < 10_000, `expected bounded preflight lock wait (<10s), took ${elapsedMs}ms`);
+    assert.equal(readFileSync(join(lockDir, 'owner'), 'utf8'), holder);
+    assert.equal(existsSync(join(skillsDir, '.stale-operation-locks')), false);
   } finally {
     await new Promise((resolve) => api.server.close(resolve));
   }
