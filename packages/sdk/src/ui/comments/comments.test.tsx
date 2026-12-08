@@ -13,7 +13,7 @@ import {
   CommentPane, CommentPins, applyCommentPatches, commentAnchorOfDraft, commentAttachmentFor, commentBodyParts,
   commentChangesSince, commentDigest, commentDraftOfAnchor, commentFromRow, commentRelativeTime, commentStatusOf, commentThreads,
   commentGroupSlot, isCommentZone, storeStatusOf, useComments,
-  type CommentAnchor, type CommentController, type CommentPaneProps, type CommentRecord,
+  type CommentAnchor, type CommentController, type CommentPaneProps, type CommentRecord, type CommentThread,
   type UseCommentsOptions,
 } from '.';
 import * as ui from '..';
@@ -1304,6 +1304,28 @@ test('The Space home lists its own comments only; a whole-Space pane (scope null
 
   await mount(<Harness {...base} />, fakeRuntime(ROWS, []));
   assert.equal(doc.querySelectorAll('.nui-comment-group').length, 0, 'a scoped pane is flat');
+});
+
+test('A Space that lists the whole Space beside a page groups every page\'s threads, writes on the page on screen and hears which card was picked (Flo, 2026-12-07; SPC-2701)', async () => {
+  const rows = [
+    row('t1', { body: 'On this ticket', createdAt: '2026-10-21T09:00:00.000Z' }),
+    row('t2', { body: 'On another ticket', createdAt: '2026-10-21T12:00:00.000Z', page: 'deck-2' }),
+    row('t3', { body: 'On the home', createdAt: '2026-10-21T11:00:00.000Z', page: null }),
+  ];
+  const calls: Call[] = [];
+  const picked: string[] = [];
+  const onSelectThread = (thread: CommentThread) => { picked.push(thread.root.scopeIds[0] ?? ''); };
+  await mount(<Harness pins={false} scope={scope} list="space" onSelectThread={onSelectThread}
+    scopeNames={{ 'deck-2': 'Launch deck', [PAGE]: 'Q4 review' }} />, fakeRuntime(rows, calls));
+  assert.equal(controller!.wholeSpace, true);
+  assert.deepEqual([...doc.querySelectorAll('.nui-comment-group-name')].map(el => el.textContent), ['Launch deck', 'This Space', 'Q4 review']);
+  assert.deepEqual(cards(), ['t2', 't3', 't1'], 'every page\'s threads, newest first');
+  const other = controller!.threads.find(thread => thread.root.recordKey === 't2')!;
+  await act(async () => { controller!.selectThread(other); });
+  assert.deepEqual(picked, ['deck-2'], 'the Space hears the page of the card picked, to open it');
+  await act(async () => { await controller!.sendAt({ anchorKey: null, x: null, y: null, w: null, h: null }, 'New on this ticket'); });
+  const insert = writes(calls, 'insert').at(-1);
+  assert.equal(insert?.input.page_key, PAGE, 'a new comment goes on the page on screen');
 });
 
 test('A record page lists its own comments only: the Filter has no "This Space" and no chip widens the list (Flo, 2026-11-26)', async () => {

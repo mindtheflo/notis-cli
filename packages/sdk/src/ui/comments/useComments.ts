@@ -128,6 +128,13 @@ export interface UseCommentsOptions {
    * by page and writes new ones on no page.
    */
   scope?: CommentScope | null;
+  /**
+   * Which comments the pane lists. 'page' (the default): those of the scope only (SPC-1920). 'space': every comment of
+   * the Space, grouped by page (`scopeNames` names them), while new comments are still written on the scope (the page
+   * on screen). For a Space whose pages are its records, such as Tickets (SPC-2701): `onSelectThread` opens the page of
+   * a card picked from another one.
+   */
+  list?: 'page' | 'space';
   /** The records threads sit on, in order. Empty: comments are not anchored. */
   anchors?: readonly CommentAnchor[];
   /** The anchor on screen (its record key): the pane's "this item" filter and where pins are placed. */
@@ -675,9 +682,12 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   // from the page your looking through"): a record page its own, the Space home those on no page. The next page that
   // waits is a button at the end of the list, never a wider list. Only a pane given `scope: null` itself (a
   // conversation's Comments, its threads across the Space) lists the whole Space, grouped by page.
+  // A Space may ask for its whole list beside every page (`list: 'space'`, SPC-2701): it reads the whole Space and
+  // writes on the page on screen.
   const pageKey = scope?.recordKey ?? null;
-  const homeOnly = options.scope === undefined && !hostScope;
-  const readScope = scope;
+  const listSpace = options.list === 'space';
+  const homeOnly = !listSpace && options.scope === undefined && !hostScope;
+  const readScope = listSpace ? null : scope;
   const setPageFilter = useCallback((_next: CommentPageFilter) => undefined, []);
   const view = hostPage?.view ?? null;
   const me = viewer?.name ?? '';
