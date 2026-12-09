@@ -141,6 +141,9 @@ export const COMMENT_WORDS = Object.freeze({
   paste: w('Paste text', 'Coller du texte'),
   // "{answer}" loses its closing punctuation first, so "waits." never reads "waits., sent".
   sent: w('{answer}, sent to the agent', '{answer}, envoyé à l’agent'),
+  // A choice picked on a touch screen waits a moment before it is sent, the row shown as chosen, with Undo (SPC-2910).
+  answerSending: w('“{answer}” sends in a moment', `«${NNBSP}{answer}${NNBSP}» part dans un instant`),
+  undoAnswer: w('Undo', 'Annuler'),
   // An input ask's answer is the reply under it: the ask says it was answered without repeating the text.
   answeredInput: w('Answered below, sent to the agent', 'Répondu ci-dessous, envoyé à l’agent'),
   example: w('Example', 'Exemple'),

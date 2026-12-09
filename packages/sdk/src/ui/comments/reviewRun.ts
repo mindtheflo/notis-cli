@@ -25,6 +25,7 @@
  * in the pane.
  */
 
+import { answerHeld } from './heldAnswers';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { CommentRecord, CommentThread } from './commentModel';
 import type { CommentController } from './useComments';
@@ -282,6 +283,9 @@ export type ReviewRunAction = {
   wasWaiting?: boolean;
   /** Explicit advance (Cmd/Ctrl+Enter): moves on even when the auto-advance setting is off. */
   advance?: boolean;
+  /** An answer held on a touch screen and sent after its hold (SPC-2910): it moves on only while its card is still the
+   * selected one, so a card the person went to meanwhile keeps the selection. */
+  late?: boolean;
 };
 
 const actionListeners = new Set<(action: ReviewRunAction) => boolean>();
@@ -645,7 +649,7 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
       // the list"). With "Move to the next one after sending" on (or Cmd/Ctrl+Enter) the next card is selected now, read
       // while this one is still listed, and this one leaves; off, the selected card stays in place with its answer and
       // leaves when J, K, a click or the bar selects another (`useComments` releases it).
-      if (!now.run.advance && !action.advance) {
+      if ((!now.run.advance && !action.advance) || (action.late && live.current.controller.threadKey !== action.key)) {
         if (shouldEmit) {
           markReviewRunAnswered(action.key, true);
           emitReviewRunEvent({ type: 'answered', key: action.key });
@@ -861,8 +865,8 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
       const reply = (other?: string) => cardOf(thread.root.recordKey)?.dispatchEvent(
         new view.CustomEvent('notis-comment-reply', { bubbles: false, detail: other ? { other } : null }));
       // One answer per question: a key in the same instant as the one that answered is spent and sends nothing.
-      if ((key === 'Enter' || /^[1-9]$/.test(key)) && ask && now.controller.actions.answering(ask.comment.recordKey)
-        && !(key === 'Enter' && onControl)) { take(); return; }
+      if ((key === 'Enter' || /^[1-9]$/.test(key)) && ask && (now.controller.actions.answering(ask.comment.recordKey)
+        || answerHeld(ask.comment.recordKey)) && !(key === 'Enter' && onControl)) { take(); return; }
       if (key === 'Enter') {
         if (onControl || !ask?.recommended) return;
         take();

@@ -33,6 +33,7 @@ import {
 } from './reviewRun';
 import { clearCommentRoutingCache } from './useCommentRouting';
 import { commentThreadHolder } from './CommentPane';
+import { sendHeldAnswers, TOUCH_ANSWER_HOLD_MS } from './heldAnswers';
 import { CommentPageRootProvider } from './pageRoot';
 import { isCommentOnAnchor } from './commentModel';
 import { commentRow, memoryCommentStore, type MemoryCommentOp, type MemoryCommentStore } from '../../../design-system/runtime/memoryComments';
@@ -2953,6 +2954,50 @@ test('Older Spaces keep working: deleting, cancelDelete, confirmDelete and the r
   assert.deepEqual(calls.at(-1), { op: 'remove', input: { id: 'r1' } }, 'confirmDelete deletes at once');
   await act(async () => { controller!.setStatusFilter('resolved'); });
   assert.equal(controller!.statusFilter, 'done');
+});
+
+test('On a touch screen a choice picked is held a moment with Undo before it is sent; Undo writes nothing (SPC-2910)', async () => {
+  const win = dom.window as unknown as { matchMedia?: (query: string) => unknown };
+  const before = win.matchMedia;
+  win.matchMedia = query => ({ matches: query === '(pointer: coarse)', media: query, addEventListener() {}, removeEventListener() {} });
+  try {
+    const calls: Call[] = [];
+    await mount(<Harness {...base} />, fakeRuntime([row('q1', { body: 'Which date?', author: 'Claude', slide: 'slide-1', needs: 'choice',
+      options: 'Keep the date | Move it | Cancel' })], calls));
+    const card = () => doc.querySelector('[data-thread="q1"]') as HTMLElement;
+    const held = () => card().querySelector('.nui-comment-answer-held');
+    assert.equal(TOUCH_ANSWER_HOLD_MS, 5000);
+    await click(option('Move it')!);
+    assert.equal(calls.filter(call => call.op === 'answer').length, 0, 'nothing is written while the answer is held');
+    assert.ok(option('Move it')!.hasAttribute('data-chosen'), 'the row picked reads as chosen');
+    assert.equal(option('Move it')!.getAttribute('aria-pressed'), 'true');
+    assert.equal(option('Cancel')!.getAttribute('aria-pressed'), 'false');
+    assert.ok(option('Cancel')!.hasAttribute('disabled'), 'another row cannot be picked on top of it');
+    assert.equal(held()!.getAttribute('role'), 'status');
+    assert.match(held()!.textContent!, /“Move it” sends in a moment/);
+    // A key that answers (a touch screen with a keyboard) is spent on the held question: nothing more is sent.
+    card().focus();
+    await settle();
+    await key(card(), '3');
+    await key(card(), 'Enter');
+    assert.equal(calls.filter(call => call.op === 'answer').length, 0, 'no second answer while one is held');
+    // Undo: the answer is dropped, nothing was sent, and the question waits as before.
+    await click(held()!.querySelector('.nui-comment-answer-undo')!);
+    assert.equal(held(), null);
+    assert.equal(calls.filter(call => call.op === 'answer').length, 0, 'Undo writes nothing');
+    assert.equal(option('Move it')!.hasAttribute('data-chosen'), false);
+    assert.equal(option('Cancel')!.hasAttribute('disabled'), false);
+    // Picked again, then the hold ends (or the page is hidden): the answer is sent once.
+    await click(option('Cancel')!);
+    assert.ok(held());
+    await act(async () => { sendHeldAnswers(); });
+    await settle();
+    assert.deepEqual(calls.filter(call => call.op === 'answer'), [{ op: 'answer', input: { id: 'q1', answer: 'Cancel' } }]);
+    assert.equal(held(), null);
+    assert.match(card().querySelector('.nui-comment-answer')!.textContent!, /Cancel, sent to the agent/);
+  } finally {
+    win.matchMedia = before;
+  }
 });
 
 test('On a touch screen a delete\'s Undo toast stays 8 seconds, or until dismissed; desktop keeps 6 seconds', async () => {

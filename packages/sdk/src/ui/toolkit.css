@@ -1686,6 +1686,18 @@ button.nui-comment-agent:hover { background: hsl(var(--muted)); color: hsl(var(-
 @media (hover: none) {
   .nui-comment-option { min-height: 44px; }
 }
+/* A choice picked on a touch screen is held a moment before it is sent (SPC-2910): its row reads as chosen (the
+   others step back) and a line under the rows says it is about to go, with Undo, a 44px target at its end. */
+.nui-comment-option[data-chosen] { background: hsl(var(--foreground) / .12); opacity: 1; }
+.nui-comment-option[data-chosen] .nui-comment-option-key { border-color: hsl(var(--foreground)); background: hsl(var(--foreground));
+  color: hsl(var(--background)); }
+.nui-comment-answer-held { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 0 -10px; padding: 0 4px 0 10px;
+  border-radius: 10px; background: hsl(var(--foreground)); color: hsl(var(--background)); }
+.nui-comment-answer-held > svg { flex: none; width: 16px; height: 16px; }
+.nui-comment-answer-held-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.nui-comment-answer-undo { flex: none; min-width: 44px; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px;
+  background: none; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px;
+  cursor: pointer; }
 
 .nui-comment-answer { display: flex; align-items: center; gap: 6px; margin: 0; color: hsl(var(--muted-foreground)); }
 /* An input ask's own answer field, with Attach and Paste under it. */
