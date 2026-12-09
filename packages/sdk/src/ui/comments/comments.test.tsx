@@ -3711,6 +3711,57 @@ test('A comment taller than about six lines is cropped, with Show more to open i
   assert.match(css, /@media \(max-width: 1023px\) \{ \.nui-comment-more \{ min-height: 40px; margin: -8px 0 -9px; padding: 0; \} \}/);
 });
 
+test('On a touch screen a tap on a comment\'s words opens it in place and folds it back, never selecting the card (Flo, 2026-12-08)', async () => {
+  const proto = dom.window.HTMLElement.prototype;
+  const saved = ['scrollHeight', 'clientHeight'].map(name => [name, Object.getOwnPropertyDescriptor(proto, name)] as const);
+  const tall = (el: HTMLElement) => el.classList.contains('nui-comment-body-clip') && (el.textContent ?? '').length > 300;
+  Object.defineProperty(proto, 'scrollHeight', { configurable: true, get(this: HTMLElement) { return tall(this) ? 400 : 20; } });
+  Object.defineProperty(proto, 'clientHeight', { configurable: true,
+    get(this: HTMLElement) { return tall(this) && this.hasAttribute('data-cropped') ? 120 : tall(this) ? 400 : 20; } });
+  const win = dom.window as unknown as { matchMedia?: (query: string) => unknown };
+  const before = win.matchMedia;
+  let coarse = true;
+  win.matchMedia = query => ({ matches: coarse && query === '(pointer: coarse)', media: query, addEventListener() {}, removeEventListener() {} });
+  try {
+    const long = Array.from({ length: 12 }, (_, i) => `Line ${i + 1} of a long agent report with its details.`).join('\n');
+    const rows = [
+      row('t1', { body: long, author: 'Claude', slide: 'slide-1', createdAt: '2026-10-21T09:00:00.000Z' }),
+      row('t2', { body: 'Short and [a link](https://example.com).', slide: 'slide-1', createdAt: '2026-10-21T10:00:00.000Z' }),
+    ];
+    await mount(<Harness {...base} />, fakeRuntime(rows, []));
+    const clip = (key: string) => doc.querySelector<HTMLElement>(`[data-comment="${key}"] .nui-comment-body-clip`)!;
+    const more = () => doc.querySelector<HTMLButtonElement>('[data-comment="t1"] [data-part="show-more"]')!;
+    assert.equal(clip('t1').hasAttribute('data-opens'), true, 'a cropped text says a tap opens it');
+    assert.equal(clip('t2').hasAttribute('data-opens'), false);
+    const selectedBefore = controller!.threadKey;
+    // The press keeps the focus where it is: a focused card would take the selection (onCardFocus).
+    const press = new dom.window.MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    clip('t1').dispatchEvent(press);
+    assert.equal(press.defaultPrevented, true, 'the press on the words never focuses the card');
+    await click(clip('t1').querySelector('p') ?? clip('t1'));
+    assert.equal(clip('t1').hasAttribute('data-cropped'), false, 'opened in place');
+    assert.equal(more().textContent, 'Show less', 'Show more follows');
+    assert.equal(controller!.threadKey, selectedBefore, 'the card is not selected: nothing moves');
+    await click(clip('t1'));
+    assert.ok(clip('t1').hasAttribute('data-cropped'), 'a second tap folds it back');
+    await click(clip('t2'));
+    assert.equal(controller!.threadKey, selectedBefore, 'a short text takes the tap too, and moves nothing');
+    // With a mouse, a click on the words still selects the card (it shows its words on the page).
+    coarse = false;
+    const mousePress = new dom.window.MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    clip('t2').dispatchEvent(mousePress);
+    assert.equal(mousePress.defaultPrevented, false, 'a mouse press still focuses as before');
+    await click(clip('t2'));
+    assert.equal(controller!.threadKey, 't2');
+    assert.equal(clip('t1').hasAttribute('data-cropped'), true);
+  } finally {
+    win.matchMedia = before;
+    for (const [name, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(proto, name, descriptor); else delete (proto as unknown as Record<string, unknown>)[name];
+    }
+  }
+});
+
 test('A question others came after folds its options into Show more, and takes no key until it is open (SPC-2254)', async () => {
   const rects = dom.window.HTMLElement.prototype.getClientRects;
   dom.window.HTMLElement.prototype.getClientRects = function shownRects() { return [{}] as unknown as DOMRectList; };

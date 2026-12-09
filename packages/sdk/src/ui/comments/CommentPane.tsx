@@ -72,7 +72,7 @@ import {
 } from './paneParts';
 import { elsewhere, NO_THREAD, outsideClaim } from './useCommentRouting';
 import { isCommentUiTarget, isOnElementScrollbar, isSurfaceOverlayChild, measureCommentSurface, useCommentPageRoot, useHasExplicitPagePins } from './pageRoot';
-import type { CommentController, CommentFile } from './useComments';
+import { touchScreen, type CommentController, type CommentFile } from './useComments';
 
 // ---------------------------------------------------------------------------
 // Small pieces
@@ -228,10 +228,29 @@ function CommentBody({ body, say, folded, open: shownOpen, onToggle }: {
   }, [text, open]);
   if (!text && !folded) return null;
   const more = long || Boolean(folded);
+  // On a touch screen a tap on the words opens a cropped text in place and folds an open one back, like Show more; it
+  // never selects the card, so the panel and the page stay where they are (Flo, 2026-12-08: "I want to click on the
+  // text to expand and instead it navigates"). The comment's place on the page is its own control (the quote above).
+  // A link in the text keeps its own tap, and a press that selected words leaves the text as it is. A computer's click
+  // still selects the card, which shows its words on the page.
+  const onTextTap = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!touchScreen()) return;
+    event.stopPropagation();
+    if ((event.target as Element | null)?.closest?.('a, button, [role="button"]')) return;
+    const picked = event.currentTarget.ownerDocument.defaultView?.getSelection?.();
+    if (picked && !picked.isCollapsed && picked.toString().trim()) return;
+    if (more) toggle();
+  };
+  // The press that starts that tap would focus the card first, and a card takes the selection with the focus
+  // (`onCardFocus`): on a touch screen the words keep the press to themselves.
+  const onTextPress = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (touchScreen() && !(event.target as Element | null)?.closest?.('a, button, [role="button"]')) event.preventDefault();
+  };
   return (
     <>
       {text ? (
-        <div ref={clip} className="nui-comment-body-clip" data-cropped={open ? undefined : ''} data-long={long ? '' : undefined}>
+        <div ref={clip} className="nui-comment-body-clip" data-cropped={open ? undefined : ''} data-long={long ? '' : undefined}
+          data-opens={more ? '' : undefined} onMouseDown={onTextPress} onClick={onTextTap}>
           <Markdown value={text} keepLineBreaks className="nui-comment-body" components={COMMENT_MARKDOWN_COMPONENTS} />
         </div>
       ) : null}

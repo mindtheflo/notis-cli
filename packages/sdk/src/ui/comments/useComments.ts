@@ -432,8 +432,11 @@ function narrowScreen(): boolean {
 /** How long a delete's Undo toast stays on a touch screen (a coarse pointer, or a phone-width window). */
 export const DELETE_UNDO_TOUCH_MS = 8000;
 
-/** A touch screen: a coarse pointer or a window narrower than 768px. Desktop keeps the usual toast time. */
-function touchScreen(): boolean {
+/**
+ * A touch screen: a coarse pointer or a window narrower than 768px. Desktop keeps the usual toast time, and a click on a
+ * comment's text selects its card there (on a touch screen the tap opens the text instead, `CommentBody`).
+ */
+export function touchScreen(): boolean {
   if (typeof window === 'undefined') return false;
   try {
     if (window.matchMedia?.('(pointer: coarse)').matches) return true;
