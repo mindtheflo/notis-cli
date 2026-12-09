@@ -973,3 +973,24 @@ test('agents without a capture hook get the explicit capture rule once; hooked a
   const unhooked = installAgentSetup({ profileName: 'work', home, agents: ['claude-code'], memoryHooks: false, env: {} });
   assert.match(readFileSync(unhooked[0].instructions.path, 'utf-8'), /### Memory capture/);
 });
+
+test('Grok Bot gets one notis skill in its workflows folder, only where it lives', () => {
+  const home = tempHome();
+  assert.equal(detectedAgentIds(home).includes('grok-bot'), false);
+  const skipped = installAgentSetup({ profileName: 'default', home, agents: ['grok-bot'], onlyExisting: true, detectedAgents: detectedAgentIds(home), env: {} });
+  assert.deepEqual(skipped, [{ agent: 'grok-bot', status: 'not_detected' }]);
+
+  mkdirSync(join(home, 'agent-data', 'workflows'), { recursive: true });
+  assert.ok(detectedAgentIds(home).includes('grok-bot'));
+  const [result] = installAgentSetup({ profileName: 'default', home, agents: ['grok-bot'], onlyExisting: true, detectedAgents: detectedAgentIds(home), channel: 'nightly', env: {} });
+  const skill = join(home, 'agent-data', 'workflows', 'notis', 'SKILL.md');
+  assert.equal(result.instructions.path, skill);
+  assert.equal(result.instructions.status, 'installed');
+  assert.deepEqual(result.memory_hook, { path: null, status: 'not_supported' });
+  const text = readFileSync(skill, 'utf-8');
+  assert.match(text, /^---\nname: notis\ndescription: .+\n---\n/);
+  assert.match(text, /@notis_ai\/cli@nightly/);
+  assert.match(text, /### Memory capture \(this agent has no capture hook\)/);
+  const again = installAgentSetup({ profileName: 'default', home, agents: ['grok-bot'], env: {}, channel: 'nightly' });
+  assert.equal(again[0].instructions.status, 'unchanged');
+});

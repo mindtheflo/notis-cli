@@ -3,7 +3,9 @@ import { basename, isAbsolute } from 'node:path';
 
 import {
   AGENT_IDS,
+  EXTRA_AGENT_IDS,
   MEMORY_HOOK_AGENT_IDS,
+  detectedAgentIds,
   installAgentSetup,
   installRecallOnlyAgentHooks,
   shouldInstallLocalAgentSetup,
@@ -30,9 +32,10 @@ const AGENT_CLI_ALIASES = Object.freeze({
 function normalizeAgentOption(raw) {
   const token = String(raw || '').trim().toLowerCase();
   const mapped = AGENT_CLI_ALIASES[token] || token;
+  if (EXTRA_AGENT_IDS.includes(mapped)) return mapped;
   const harness = localHarnessByCliId(mapped);
   if (!harness) {
-    throw usageError(`Unknown coding agent "${raw}". Choose one of: ${AGENT_IDS.join(', ')}.`);
+    throw usageError(`Unknown coding agent "${raw}". Choose one of: ${[...AGENT_IDS, ...EXTRA_AGENT_IDS].join(', ')}.`);
   }
   return harness.cliId;
 }
@@ -63,7 +66,10 @@ function selectedAgents(options, { recallOnly = false } = {}) {
     }
     return normalized;
   }
-  return recallOnly ? [...MEMORY_HOOK_AGENT_IDS] : [...AGENT_IDS];
+  if (recallOnly) return [...MEMORY_HOOK_AGENT_IDS];
+  // An extra target (Grok Bot) is installed by default only where it lives.
+  const detected = detectedAgentIds();
+  return [...AGENT_IDS, ...EXTRA_AGENT_IDS.filter((id) => detected.includes(id))];
 }
 
 export function installLocalAgentContext(
@@ -487,11 +493,11 @@ export const agentsCommandSpecs = [
     command_path: ['agents', 'install'],
     summary: 'Install Notis instructions for local coding agents and recall/capture hooks where supported.',
     when_to_use:
-      'Run after login to give local coding agents (Claude Code, Codex, Cursor, OpenCode, Grok Build, Pi, fx, Muse Code, Antigravity / Google CLI, Kiro) durable Notis CLI guidance, plus session-start profile context, deduplicated relevant recall, and automatic completed-turn capture for Codex and Claude Code. Hosted Notis sandboxes are skipped unless --recall-only is given: that mode installs only recall hooks into the hosted agent\'s own config folder, signed in with the session\'s injected credential.',
+      'Run after login to give local coding agents (Claude Code, Codex, Cursor, OpenCode, Grok Build, Pi, fx, Muse Code, Antigravity / Google CLI, Kiro, and Grok Bot as a `notis` skill in ~/agent-data/workflows) durable Notis CLI guidance, plus session-start profile context, deduplicated relevant recall, and automatic completed-turn capture for Codex and Claude Code. Hosted Notis sandboxes are skipped unless --recall-only is given: that mode installs only recall hooks into the hosted agent\'s own config folder, signed in with the session\'s injected credential.',
     args_schema: {
       arguments: [],
       options: [
-        { flags: '--agent <id>', description: 'Configure one or more specific harnesses (repeatable or comma-separated: claude-code, codex, opencode, grok-build, pi, fx, cursor, muse, antigravity, kiro).', collect: true },
+        { flags: '--agent <id>', description: 'Configure one or more specific harnesses (repeatable or comma-separated: claude-code, codex, opencode, grok-build, pi, fx, cursor, muse, antigravity, kiro, grok-bot).', collect: true },
         { flags: '--codex-only', description: 'Configure only Codex.' },
         { flags: '--claude-only', description: 'Configure only Claude Code.' },
         { flags: '--no-memory-hooks', description: 'Install static instructions and remove Notis recall/capture hooks.' },
@@ -502,6 +508,7 @@ export const agentsCommandSpecs = [
     examples: [
       'notis agents install',
       'notis agents install --agent antigravity',
+      'notis agents install --agent grok-bot',
       'notis agents install --codex-only',
       'notis agents install --claude-only',
       'notis agents install --no-memory-hooks',

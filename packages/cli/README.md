@@ -136,10 +136,10 @@ Examples:
 
 Install Notis instructions for local coding agents and recall/capture hooks where supported.
 
-When to use: Run after login to give local coding agents (Claude Code, Codex, Cursor, OpenCode, Grok Build, Pi, fx, Muse Code, Antigravity / Google CLI, Kiro) durable Notis CLI guidance, plus session-start profile context, deduplicated relevant recall, and automatic completed-turn capture for Codex and Claude Code. Hosted Notis sandboxes are skipped unless --recall-only is given: that mode installs only recall hooks into the hosted agent's own config folder, signed in with the session's injected credential.
+When to use: Run after login to give local coding agents (Claude Code, Codex, Cursor, OpenCode, Grok Build, Pi, fx, Muse Code, Antigravity / Google CLI, Kiro, and Grok Bot as a `notis` skill in ~/agent-data/workflows) durable Notis CLI guidance, plus session-start profile context, deduplicated relevant recall, and automatic completed-turn capture for Codex and Claude Code. Hosted Notis sandboxes are skipped unless --recall-only is given: that mode installs only recall hooks into the hosted agent's own config folder, signed in with the session's injected credential.
 
 Options:
-- `--agent <id>` — Configure one or more specific harnesses (repeatable or comma-separated: claude-code, codex, opencode, grok-build, pi, fx, cursor, muse, antigravity, kiro).
+- `--agent <id>` — Configure one or more specific harnesses (repeatable or comma-separated: claude-code, codex, opencode, grok-build, pi, fx, cursor, muse, antigravity, kiro, grok-bot).
 - `--codex-only` — Configure only Codex.
 - `--claude-only` — Configure only Claude Code.
 - `--no-memory-hooks` — Install static instructions and remove Notis recall/capture hooks.
@@ -149,6 +149,7 @@ Options:
 Examples:
 - `npx --package @notis_ai/cli@latest -- notis agents install`
 - `npx --package @notis_ai/cli@latest -- notis agents install --agent antigravity`
+- `npx --package @notis_ai/cli@latest -- notis agents install --agent grok-bot`
 - `npx --package @notis_ai/cli@latest -- notis agents install --codex-only`
 - `npx --package @notis_ai/cli@latest -- notis agents install --claude-only`
 - `npx --package @notis_ai/cli@latest -- notis agents install --no-memory-hooks`

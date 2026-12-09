@@ -77,6 +77,36 @@ const CODEX_EVENT_LABELS = Object.freeze({
 export const RECALL_ONLY_HOOK_EVENTS = Object.freeze(['SessionStart', 'UserPromptSubmit']);
 
 export const AGENT_IDS = LOCAL_HARNESS_CLI_IDS;
+
+/**
+ * Agents that are not Cloud Computer coding harnesses (so they stay out of
+ * LOCAL_HARNESSES, which mirrors the server's harness registry) but read Notis
+ * guidance on a computer of their own. Grok Bot loads skills from
+ * `~/agent-data/workflows/<slug>/SKILL.md` and has no always-loaded
+ * instructions file or hook, so it gets one `notis` skill: the CLI guidance and
+ * the explicit capture rule. Installed only when asked for or detected.
+ */
+export const EXTRA_AGENT_TARGETS = Object.freeze([
+  Object.freeze({
+    cliId: 'grok-bot',
+    label: 'Grok Bot',
+    rootSegments: Object.freeze(['agent-data', 'workflows']),
+    instructionsSegments: Object.freeze(['agent-data', 'workflows', 'notis', 'SKILL.md']),
+    instructionsFormat: 'skill_md',
+  }),
+]);
+export const EXTRA_AGENT_IDS = Object.freeze(EXTRA_AGENT_TARGETS.map((target) => target.cliId));
+
+export function extraAgentTarget(cliId) {
+  return EXTRA_AGENT_TARGETS.find((target) => target.cliId === cliId) || null;
+}
+
+const NOTIS_SKILL_FRONTMATTER = [
+  '---',
+  'name: notis',
+  'description: Use for anything involving the user\'s Notis account or connected services (memory, integrations, Spaces and comments, skills, automations, files, the Cloud Computer, the Vault) through the Notis CLI, and to save what the user wants remembered.',
+  '---',
+].join('\n');
 export const MEMORY_HOOK_AGENT_IDS = MEMORY_HOOK_CLI_IDS;
 
 const CURSOR_MDC_FRONTMATTER = [
@@ -131,6 +161,8 @@ function upsertInstructionBlock(filePath, block, { format = 'markdown' } = {}) {
     const prefix = existing.trimEnd();
     if (!prefix && format === 'cursor_mdc') {
       next = `${CURSOR_MDC_FRONTMATTER}\n\n${block.trim()}\n`;
+    } else if (!prefix && format === 'skill_md') {
+      next = `${NOTIS_SKILL_FRONTMATTER}\n\n${block.trim()}\n`;
     } else {
       next = `${prefix ? `${prefix}\n\n` : ''}${block.trim()}\n`;
     }
@@ -455,6 +487,18 @@ export function upsertCodexHookTrust(configPath, hooksPath, managed) {
 }
 
 function agentPaths(agentId, home) {
+  const extra = extraAgentTarget(agentId);
+  if (extra) {
+    return {
+      cliId: extra.cliId,
+      root: join(home, ...extra.rootSegments),
+      instructions: join(home, ...extra.instructionsSegments),
+      instructionsFormat: extra.instructionsFormat,
+      hooks: null,
+      settings: null,
+      memoryHooks: null,
+    };
+  }
   const harness = localHarnessByCliId(agentId);
   if (!harness) {
     throw new Error(`Unsupported agent: ${agentId}`);
@@ -529,7 +573,9 @@ export function installAgentSetup({
     const paths = agentPaths(agentId, home);
     const detected = Array.isArray(detectedAgents)
       ? detectedAgents.includes(paths.cliId) || detectedAgents.includes(agentId)
-      : hasGenuineHarnessRoot(localHarnessByCliId(agentId), home);
+      : extraAgentTarget(agentId)
+        ? existsSync(paths.root)
+        : hasGenuineHarnessRoot(localHarnessByCliId(agentId), home);
     if (onlyExisting && !detected) {
       results.push({ agent: paths.cliId, status: 'not_detected' });
       continue;
@@ -672,9 +718,14 @@ function hasGenuineHarnessRoot(harness, home) {
 }
 
 export function detectedAgentIds(home = homedir()) {
-  return LOCAL_HARNESSES
-    .filter((harness) => hasGenuineHarnessRoot(harness, home))
-    .map((harness) => harness.cliId);
+  return [
+    ...LOCAL_HARNESSES
+      .filter((harness) => hasGenuineHarnessRoot(harness, home))
+      .map((harness) => harness.cliId),
+    ...EXTRA_AGENT_TARGETS
+      .filter((target) => existsSync(join(home, ...target.rootSegments)))
+      .map((target) => target.cliId),
+  ];
 }
 
 export function instructionTemplatePath() {
