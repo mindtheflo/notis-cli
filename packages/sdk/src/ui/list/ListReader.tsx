@@ -781,6 +781,36 @@ export function ListReader<T>(props: ListReaderProps<T>) {
   );
 }
 
+/**
+ * The finger that held a row for its menu is still down when the menu opens, and on a phone the menu can open under it
+ * (a list sheet rising from the bottom, LAY-048): the click its lift makes would pick the item it lands on. As in an
+ * iOS context menu, that lift picks nothing; the next touch is an ordinary one.
+ */
+function ignoreHoldLift(): void {
+  if (typeof document === 'undefined') return;
+  let lifted = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const stop = () => {
+    if (timer) clearTimeout(timer);
+    document.removeEventListener('pointerup', onLift, true);
+    document.removeEventListener('touchend', onLift, true);
+    document.removeEventListener('click', onClick, true);
+    document.removeEventListener('pointerdown', onDown, true);
+  };
+  const onLift = (event: Event) => {
+    if (event.type === 'touchend' && event.cancelable) event.preventDefault();
+    if (lifted) return;
+    lifted = true;
+    timer = setTimeout(stop, 700);
+  };
+  const onClick = (event: MouseEvent) => { event.preventDefault(); event.stopPropagation(); stop(); };
+  const onDown = () => { if (lifted) stop(); };
+  document.addEventListener('pointerup', onLift, true);
+  document.addEventListener('touchend', onLift, { capture: true, passive: false });
+  document.addEventListener('click', onClick, true);
+  document.addEventListener('pointerdown', onDown, true);
+}
+
 function ListReaderInner<T>({
   getId = defaultGetId, row, reader, actions = [], handlers, openAs, density = 'comfortable', layout = 'list',
   columns, groupBy, selectable, dragSelect = true, wrap = true, empty, title, tabs, toolbarActions, create, viewMenu, infoLine, filters, search, footer,
@@ -1340,6 +1370,7 @@ function ListReaderInner<T>({
     if (!holdMenuShowsRef.current(id)) return;
     // The finger stays down after the menu opens: moving it now must not also swipe the row.
     swipeCancelRef.current();
+    ignoreHoldLift();
     setHeld({ id, row });
   }, []);
   const wraps = wrap && !hasMore;

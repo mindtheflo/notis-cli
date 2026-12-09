@@ -182,6 +182,23 @@ test('press and hold opens the row menu with Select; the next tap still opens a 
   assert.deepEqual(runs.filter((entry) => entry.startsWith('open:')), ['open:b']);
 });
 
+test('the lift that ends a press and hold picks nothing in the menu it opened, even an item under the finger', async () => {
+  const runs: string[] = [];
+  await mount(setup(runs, { holdAction: 'menu', selectable: true }));
+  const title = row('a').querySelector('.nui-row-title') ?? row('a');
+  await act(async () => { pointer(title, 'pointerdown'); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 700)); });
+  const openItem = () => [...doc.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.trim() === 'Open') as HTMLElement;
+  assert.ok(openItem(), 'the held row’s menu is open');
+  // On a phone the menu rises under the finger: the click of its lift lands on an item.
+  await act(async () => { pointer(openItem(), 'pointerup'); openItem().click(); });
+  assert.deepEqual(runs.filter((entry) => entry.startsWith('open:')), [], 'the lift opened nothing');
+  assert.ok(openItem(), 'and the menu is still open');
+  // A new tap on the item is an ordinary one.
+  await act(async () => { pointer(openItem(), 'pointerdown'); pointer(openItem(), 'pointerup'); openItem().click(); });
+  assert.deepEqual(runs.filter((entry) => entry.startsWith('open:')), ['open:a'], 'a fresh tap on Open opens the row');
+});
+
 test('with a mouse or on a wider screen rows never swipe', async () => {
   const runs: string[] = [];
   phone = false;
