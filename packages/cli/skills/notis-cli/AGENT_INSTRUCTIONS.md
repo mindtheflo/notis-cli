@@ -41,7 +41,7 @@ Call these with `notis tools exec <TOOL>` (add `--get-schema` first when you nee
  },
  {
   "name": "LOCAL_NOTIS_SEARCH_MEMORIES",
-  "description": "Search the user's Supermemory knowledge, including long-term memories and synced native documents."
+  "description": "Recall what Notis knows about the user: search their memory (long-term memories they saved, what Notis remembered from conversations, and synced native documents) for facts, preferences and past context. Use it before asking the user something they may already have told Notis."
  },
  {
   "name": "LOCAL_NOTIS_SEARCH_HELP_CENTER",
