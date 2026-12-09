@@ -22,10 +22,44 @@ import {
   extraAntigravitySkillDirs,
   localHarnessByCliId,
 } from './local-harnesses.js';
+import { cliCommandForChannel } from './channel.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const INSTRUCTIONS_PATH = join(HERE, '..', '..', 'skills', 'notis-cli', 'AGENT_INSTRUCTIONS.md');
 const HOOK_BUNDLE_PATH = join(HERE, '..', '..', 'dist', 'agent-hooks', 'notis-agent-hook.mjs');
+const PUBLISHED_CLI_COMMAND = 'npx --package @notis_ai/cli@latest -- notis';
+
+/**
+ * Agents without a capture hook (every harness but Codex and Claude Code, or
+ * any install with --no-memory-hooks) save memory only on purpose, and say so.
+ */
+export const EXPLICIT_CAPTURE_RULE = [
+  '### Memory capture (this agent has no capture hook)',
+  '',
+  'Nothing saves your turns to Notis memory automatically. Save on purpose, never silently:',
+  '',
+  '- When the user asks you to remember something, or states a lasting preference, decision or fact about themselves or their work that other agents should know, save it once with `{{CLI}} tools exec LOCAL_NOTIS_SAVE_LONG_TERM_MEMORY --arguments \'{"memory":"<one self-contained fact>","metadata":{"memory_kind":"explicit"}}\'`.',
+  '- One fact per call, written so it reads on its own later. Never save secrets, one-off details, failed-operation conclusions, or anything the user asked you not to keep.',
+  '- Tell the user in your reply what you saved (`Saved to Notis memory: ...`).',
+].join('\n');
+
+/**
+ * The instruction text one agent receives: the CLI command of the profile's
+ * release channel (a nightly account must never be told to run the stable
+ * package), plus the explicit capture rule when no hook captures its turns.
+ */
+export function renderAgentInstructions(template, { channel = 'stable', captureHook = false, env = process.env } = {}) {
+  const command = cliCommandForChannel(channel, env);
+  let text = template.split(PUBLISHED_CLI_COMMAND).join(command);
+  if (captureHook) return text;
+  const rule = EXPLICIT_CAPTURE_RULE.split('{{CLI}}').join(command);
+  // Inside the managed block, so a later install replaces it instead of adding another copy.
+  const end = text.lastIndexOf(END_MARKER);
+  return end === -1
+    ? `${text}\n\n${rule}`
+    : `${text.slice(0, end).trimEnd()}\n\n${rule}\n${text.slice(end)}`;
+}
+
 const START_MARKER = '<!-- notis-cli:instructions:start -->';
 const END_MARKER = '<!-- notis-cli:instructions:end -->';
 const LEGACY_SENTINEL = 'Use the Notis CLI (`npx --package @notis_ai/cli@latest -- notis ...`)';
@@ -469,6 +503,8 @@ export function installAgentSetup({
   detectedAgents = null,
   home = homedir(),
   platform = process.platform,
+  channel = 'stable',
+  env = process.env,
 } = {}) {
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(String(profileName || ''))) {
     throw new Error('A valid authenticated Notis profile is required for agent setup');
@@ -498,9 +534,11 @@ export function installAgentSetup({
       results.push({ agent: paths.cliId, status: 'not_detected' });
       continue;
     }
+    const captureHook = Boolean(paths.hooks) && memoryHooks !== false
+      && (memoryHooks === true || fileHasManagedNotisHook(paths.hooks));
     const result = {
       agent: paths.cliId,
-      instructions: upsertInstructionBlock(paths.instructions, instructions, {
+      instructions: upsertInstructionBlock(paths.instructions, renderAgentInstructions(instructions, { channel, captureHook, env }), {
         format: paths.instructionsFormat,
       }),
       memory_hook: null,

@@ -14,7 +14,9 @@ import {
   installManagedHookRuntime,
   installAgentSetup,
   installRecallOnlyAgentHooks,
+  instructionTemplatePath,
   onCloudComputer,
+  renderAgentInstructions,
   shouldInstallLocalAgentSetup,
 } from '../src/runtime/agent-setup.js';
 import {
@@ -940,4 +942,34 @@ test('recall-only agent-context applies the privacy boundary to the extracted re
     },
   );
   assert.equal(toolCalls, 0);
+});
+
+test('a nightly account installs instructions that run the nightly package, never @latest', () => {
+  const home = tempHome();
+  const results = installAgentSetup({ profileName: 'default', home, agents: ['grok-build', 'cursor'], channel: 'nightly', env: {} });
+  for (const file of results.map((result) => result.instructions.path)) {
+    const text = readFileSync(file, 'utf-8');
+    assert.match(text, /npx --package @notis_ai\/cli@nightly -- notis/);
+    assert.doesNotMatch(text, /@notis_ai\/cli@latest/);
+  }
+  const template = readFileSync(instructionTemplatePath(), 'utf-8');
+  assert.match(renderAgentInstructions(template, { channel: 'stable', captureHook: true, env: {} }), /@notis_ai\/cli@latest/);
+});
+
+test('agents without a capture hook get the explicit capture rule once; hooked agents do not', () => {
+  const home = tempHome();
+  const install = () => installAgentSetup({ profileName: 'work', home, agents: ['grok-build', 'muse'], env: {} });
+  install();
+  const second = install();
+  assert.ok(second.every((result) => result.instructions.status === 'unchanged'));
+  for (const file of second.map((result) => result.instructions.path)) {
+    const text = readFileSync(file, 'utf-8');
+    assert.equal(text.match(/### Memory capture \(this agent has no capture hook\)/g)?.length, 1);
+    assert.match(text, /LOCAL_NOTIS_SAVE_LONG_TERM_MEMORY/);
+    assert.ok(text.indexOf('### Memory capture') < text.indexOf('<!-- notis-cli:instructions:end -->'));
+  }
+  const template = readFileSync(instructionTemplatePath(), 'utf-8');
+  assert.doesNotMatch(renderAgentInstructions(template, { captureHook: true, env: {} }), /### Memory capture/);
+  const unhooked = installAgentSetup({ profileName: 'work', home, agents: ['claude-code'], memoryHooks: false, env: {} });
+  assert.match(readFileSync(unhooked[0].instructions.path, 'utf-8'), /### Memory capture/);
 });

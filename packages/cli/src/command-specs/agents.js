@@ -8,6 +8,7 @@ import {
   installRecallOnlyAgentHooks,
   shouldInstallLocalAgentSetup,
 } from '../runtime/agent-setup.js';
+import { channelFromProfile } from '../runtime/channel.js';
 import { localHarnessByCliId } from '../runtime/local-harnesses.js';
 import {
   completePendingTurn,
@@ -84,6 +85,7 @@ export function installLocalAgentContext(
     memoryHooks,
     onlyExisting,
     detectedAgents: ctx.preexistingAgentIds,
+    channel: ctx.runtime.channel || channelFromProfile({ api_base: ctx.runtime.apiBase }) || 'stable',
   });
 }
 
