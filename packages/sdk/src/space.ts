@@ -519,6 +519,11 @@ export interface SpaceCommentsTransport {
   /** The best-match thread for a new comment on this page (THR-024), the one the chat suggests; null starts a new one. */
   bestMatch?(input: { recordKey?: string | null }): Promise<SpaceCommentThreadRef | null>;
   /**
+   * Calls `listener` when the thread a new comment goes to may have changed without a link (the person picked another
+   * thread in the right panel): the pane asks `bestMatch` again. Returns the call that stops listening.
+   */
+  onBestMatchChange?(listener: () => void): () => void;
+  /**
    * Opens the host @ thread picker (chips All, Threads, Harness, People, Spaces; SPC-119) under `anchor`. Resolves with
    * the pick, `{ newThread: harness }` for a "New Claude thread" style row, or null when dismissed.
    */

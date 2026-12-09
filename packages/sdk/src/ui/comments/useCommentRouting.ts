@@ -409,6 +409,13 @@ export function useCommentRouting(input: {
     }
   }, [canRead, links, database, savingIds, rereadAt]);
 
+  // The host says when the thread a new comment goes to changed without a link (the right panel's thread): ask again.
+  const hasBestMatchChange = Boolean(transport?.onBestMatchChange);
+  useEffect(() => {
+    const host = transportRef.current;
+    if (!hasBestMatchChange || !host?.onBestMatchChange) return undefined;
+    return host.onBestMatchChange(() => { if (mounted.current) setBestAsk(ask => ask + 1); });
+  }, [hasBestMatchChange]);
   const bestId = sessionId(`best\u0000${recordKey ?? ''}`);
   useEffect(() => {
     const host = transportRef.current;

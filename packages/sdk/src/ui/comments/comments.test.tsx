@@ -1129,6 +1129,26 @@ test('A comment sent to a picked thread makes the next new comment ask the best 
   assert.match(chip().textContent!, /To Copy pass/, 'the next comment goes to the thread just used');
 });
 
+test('A new comment follows the thread the person picks in the right panel: the host says so and the To chip asks again (Flo, 2026-12-09)', async () => {
+  let panel: { threadId: string; title: string } | null = null;
+  const listeners = new Set<() => void>();
+  const comments: Partial<SpaceCommentsTransport> = {
+    bestMatch: async () => panel ?? { threadId: 't-best', title: 'Deck polish' },
+    onBestMatchChange: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+  };
+  await mount(<Harness {...base} />, fakeRuntime(ROWS, [], { comments }));
+  await act(async () => { controller!.placePin('sk1', 0.4, 0.3); });
+  await settle();
+  const chip = () => doc.querySelector('.nui-comment-new-box [data-part="to-chip"]')!;
+  assert.match(chip().textContent!, /To Deck polish/);
+  assert.equal(listeners.size, 1, 'the pane listens');
+  // The person picks "Navigation" in the panel's thread menu, then comes back to Comments.
+  panel = { threadId: 't-nav', title: 'Navigation' };
+  await act(async () => { for (const listener of listeners) listener(); });
+  await settle();
+  assert.match(chip().textContent!, /To Navigation/);
+});
+
 test('New comment: a To chip names the best match, @ or the chip picks another, and the first save links it', async () => {
   const calls: Call[] = [];
   const linked: Array<Record<string, unknown>> = [];
