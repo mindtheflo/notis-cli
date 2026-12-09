@@ -641,9 +641,26 @@ export function useCollectionInteractions<T>(
   useEffect(() => {
     const owner = shortcutCollectionOwnerRef.current!;
     const container = containerElement;
-    const Observer = container?.ownerDocument.defaultView?.MutationObserver;
-    const observer = Observer ? new Observer(() => {
+    const view = container?.ownerDocument.defaultView ?? null;
+    const Observer = view?.MutationObserver;
+    // The check reads every ancestor's computed style, which lays the page out at once. An ancestor's `style` changes on
+    // every frame of a move (the root's viewport and notice variables while a phone keyboard rides), so the check waits
+    // for that frame to be drawn and runs once for all the changes in it, never in the middle of the page's own writes.
+    // A key press reads `isAvailable` itself, so the collection never answers keys while hidden in between.
+    let frame = 0;
+    let timer = 0;
+    const check = () => {
+      frame = 0;
+      timer = 0;
       if (!isAvailable()) releaseShortcutCollection(owner);
+    };
+    const observer = Observer && view ? new Observer(() => {
+      if (frame || timer) return;
+      if (typeof view.requestAnimationFrame === 'function') {
+        frame = view.requestAnimationFrame(() => { frame = 0; timer = view.setTimeout(check, 0); });
+      } else {
+        timer = view.setTimeout(check, 0);
+      }
     }) : null;
     let element: Element | null = container;
     while (element) {
@@ -651,7 +668,12 @@ export function useCollectionInteractions<T>(
       const root: Node = element.getRootNode();
       element = element.parentElement ?? ('host' in root ? (root as ShadowRoot).host : null);
     }
-    return () => { observer?.disconnect(); releaseShortcutCollection(owner); };
+    return () => {
+      observer?.disconnect();
+      if (frame) view?.cancelAnimationFrame(frame);
+      if (timer) view?.clearTimeout(timer);
+      releaseShortcutCollection(owner);
+    };
   }, [containerElement, isAvailable]);
 
   useShortcuts(keyDefinitions, {
