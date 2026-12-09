@@ -53,6 +53,7 @@ import { continuationOf, stepCursor, travelBetween, type TravelDirection } from 
 import type { ShortcutDef } from '../engine/types';
 import { Icon } from '../icons';
 import { Panels, usePanels } from '../layout/Panels';
+import { usePhoneWidth } from '../layout/phoneWidth';
 import { Menu } from '../overlay/Menu';
 import { Tooltip } from '../overlay/Tooltip';
 import { cx, deepActiveElement, flag, useIsoLayoutEffect, useLabelValue, useLatest, useStableId, useT } from '../util';
@@ -76,6 +77,8 @@ import { ROW_ID_ATTRIBUTE, ROW_INTERACTIVE_SELECTOR, findRow, useListKeys } from
 import { REORDER_WORDS, chainReorderProps, useReorder, type ReorderChange } from './useReorder';
 import { useAnimatedOrder } from './useAnimatedOrder';
 import { useSelection, type Selection } from './useSelection';
+import { READER_EDGE_PX, readerSwipe, swipeOwnedByContent } from './readerSwipe';
+import { hasSelectionIn } from '../../components/selectionRange';
 
 /** What the reader slot and the header get besides their item. */
 export interface ReaderCtx<T = unknown> {
@@ -1628,7 +1631,9 @@ function ListReaderInner<T>({
    */
   const itemMenu = useCallback((item: T, where: 'row' | 'reader', extra: readonly ReaderAction[] = [],
     listActions = true): ReactNode => {
-    const list = listActions ? rankActions(controller.available([item])) : [];
+    // A bar action brought forward from the list (same id, `ctx.run`) shows once: the phone's ⋯ holds both kinds.
+    const forward = new Set(extra.map((action) => action.id));
+    const list = listActions ? rankActions(controller.available([item])).filter((action) => !forward.has(action.id)) : [];
     const canOpen = where === 'row' && Boolean(latest.current.reader || latest.current.onOpen);
     if (!list.length && !extra.length && !canOpen) return null;
     const id = getId(item);
@@ -2041,6 +2046,7 @@ function ListReaderInner<T>({
         label={readerLabel?.(openItem)} actions={barActions.slice(0, READER_ACTIONS_MAX)} keysYield={selectionKeys}
         keysHidden={anySelected && !listCovered}
         more={itemMenu(openItem, 'reader', barActions.slice(READER_ACTIONS_MAX), !isBlocked(openId!))}
+        phoneMore={itemMenu(openItem, 'reader', barActions, !isBlocked(openId!))} backLabel={title?.text}
         center={centerOpen} full={fullOpen} fill={readerLayout === 'fill'}>
         {reader(openItem, ctx)}
       </ReaderPane>
@@ -2048,7 +2054,7 @@ function ListReaderInner<T>({
   } else if (missing) {
     readerNode = (
       <ReaderPane paneRef={readerRef} ctx={ctx} allowed={allowed} itemId={openId} sectionSeq={0} center={centerOpen}
-        full={fullOpen}>
+        full={fullOpen} backLabel={title?.text}>
         <EmptyState title={LIST_READER_WORDS.notFound} body={LIST_READER_WORDS.notFoundBody} />
       </ReaderPane>
     );
@@ -2290,6 +2296,10 @@ interface ReaderPaneProps {
   actions?: readonly ReaderAction[];
   /** The bar's More menu. */
   more?: ReactNode;
+  /** On a phone's record page, the only menu: every action of the bar and the list (Done, delete and the rest). */
+  phoneMore?: ReactNode;
+  /** On a phone's record page, Back names the list it goes back to (the list's `title`); default "Back". */
+  backLabel?: Words | string;
   /** True while rows are selected beside the reader: the selection bar's keys answer instead of the action keys. */
   keysYield?: () => boolean;
   /** Rows are selected beside the reader: the buttons hide their keys, which the selection bar answers instead. */
@@ -2303,11 +2313,51 @@ interface ReaderPaneProps {
 
 const NO_READER_ACTIONS: readonly ReaderAction[] = Object.freeze([]);
 
-function ReaderPane({ paneRef, ctx, allowed, itemId, sectionSeq, label, actions = NO_READER_ACTIONS, more, keysYield,
-  keysHidden = false, center, full, fill = false, children }: ReaderPaneProps) {
+function ReaderPane({ paneRef, ctx, allowed, itemId, sectionSeq, label, actions = NO_READER_ACTIONS, more, phoneMore,
+  backLabel, keysYield, keysHidden = false, center, full, fill = false, children }: ReaderPaneProps) {
   const t = useT();
   const panels = usePanels();
   const bodyRef = useRef<HTMLDivElement | null>(null);
+  // On a phone a record that covers the list is its own page with one bar: Back (naming the list), its title and ⋯;
+  // a sideways swipe goes to the next or previous record (Flo, 2026-12-08, suggestion 2894fa3c).
+  const phone = usePhoneWidth(!center);
+  const latestCtx = useLatest(ctx);
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!phone || !body) return undefined;
+    let start: { x: number; y: number } | null = null;
+    const onStart = (event: TouchEvent) => {
+      const touch = event.touches.length === 1 ? event.touches[0] : null;
+      start = touch && !swipeOwnedByContent(event.composedPath?.()[0] ?? event.target, body) ? { x: touch.clientX, y: touch.clientY } : null;
+      // The host's own swipe back (a right swipe anywhere on a phone page with Back; the Portal reads
+      // `data-no-swipe-back` on the touch's path as it bubbles past) stands aside while a right swipe here is Previous:
+      // away from the left edge and with a record before this one. The edge, and the first record, keep Back.
+      if (start && start.x > READER_EDGE_PX && latestCtx.current.hasPrev) body.setAttribute('data-no-swipe-back', '');
+      else body.removeAttribute('data-no-swipe-back');
+    };
+    const onEnd = (event: TouchEvent) => {
+      const touch = event.changedTouches[0];
+      const from = start;
+      start = null;
+      if (!from || !touch) return;
+      // Text being selected (in a Space's shadow root too) is never a swipe.
+      if (hasSelectionIn(body)) return;
+      const now = latestCtx.current;
+      const to = readerSwipe(from, { x: touch.clientX, y: touch.clientY });
+      if (to === 'next' && now.hasNext) now.next();
+      else if (to === 'prev' && now.hasPrev) now.prev();
+    };
+    const onCancel = () => { start = null; };
+    body.addEventListener('touchstart', onStart, { passive: true });
+    body.addEventListener('touchend', onEnd, { passive: true });
+    body.addEventListener('touchcancel', onCancel, { passive: true });
+    return () => {
+      body.removeEventListener('touchstart', onStart);
+      body.removeEventListener('touchend', onEnd);
+      body.removeEventListener('touchcancel', onCancel);
+      body.removeAttribute('data-no-swipe-back');
+    };
+  }, [phone, latestCtx]);
   // Busy while its run lasts (a picker it opened included): it stays enabled, so focus stays on it, and a second press
   // does nothing.
   const [running, setRunning] = useState<ReadonlySet<string>>(() => new Set());
@@ -2376,6 +2426,17 @@ function ReaderPane({ paneRef, ctx, allowed, itemId, sectionSeq, label, actions 
   return (
     <div ref={paneRef} className="nui-lr-reader" tabIndex={-1} data-notis-escape-owned=""
       {...(center ? { role: 'dialog', 'aria-modal': true, 'aria-label': t(SHELL_WORDS.centerPeek) } : {})}>
+      {phone ? (
+        <div className="nui-lr-bar" data-phone="">
+          <button type="button" className="nui-lr-back" data-part="back" data-phone=""
+            aria-label={backLabel ? `${t(SHELL_WORDS.back)}, ${t(backLabel)}` : t(SHELL_WORDS.back)} onClick={ctx.close}>
+            <Icon name="caret-left" />
+            <span className="nui-lr-back-label">{t(backLabel || SHELL_WORDS.back)}</span>
+          </button>
+          <span className="nui-lr-label" data-part="label">{label}</span>
+          {phoneMore}
+        </div>
+      ) : (
       <div className="nui-lr-bar">
         {back ? (
           // Icon only where the reader slides over the list (a narrow pane); the full page keeps the word until 560.
@@ -2441,6 +2502,7 @@ function ReaderPane({ paneRef, ctx, allowed, itemId, sectionSeq, label, actions 
         )}
         {slide && closeButton}
       </div>
+      )}
       <div ref={bodyRef} className="nui-lr-reader-body" data-fill={fill || undefined}>
         <div className="nui-lr-reader-inner" data-fill={fill || undefined}>{children}</div>
       </div>

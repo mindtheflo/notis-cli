@@ -73,6 +73,7 @@ import {
 import { elsewhere, NO_THREAD, outsideClaim } from './useCommentRouting';
 import { isCommentUiTarget, isOnElementScrollbar, isSurfaceOverlayChild, measureCommentSurface, useCommentPageRoot, useHasExplicitPagePins } from './pageRoot';
 import { touchScreen, type CommentController, type CommentFile } from './useComments';
+import { usePhoneWidth } from '../layout/phoneWidth';
 
 // ---------------------------------------------------------------------------
 // Small pieces
@@ -1843,27 +1844,6 @@ export function CommentToolBar(props: CommentToolBarProps) {
 
 /** The room the overlay bar's card keeps above itself at phone width: the bar's height and its 8 px gap. */
 const TOOL_BAR_ROOM = '--nui-comment-toolbar-room';
-
-/** The width at which the overlay bar leaves the card (toolkit.css uses the same query). */
-const PHONE_WIDTH = '(max-width: 480px)';
-
-function phoneWidthNow(): boolean {
-  return typeof window !== 'undefined' && window.matchMedia?.(PHONE_WIDTH).matches === true;
-}
-
-/** True at phone width while `active`, following the screen as it turns or a panel resizes. */
-function usePhoneWidth(active: boolean): boolean {
-  const [phone, setPhone] = useState(phoneWidthNow);
-  useEffect(() => {
-    if (!active || typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
-    const media = window.matchMedia(PHONE_WIDTH);
-    const sync = () => setPhone(media.matches);
-    sync();
-    media.addEventListener?.('change', sync);
-    return () => media.removeEventListener?.('change', sync);
-  }, [active]);
-  return active && phone;
-}
 
 /**
  * True when something outside the Space covers the card where the lifted bar stands (the host's Comments or Chat sheet

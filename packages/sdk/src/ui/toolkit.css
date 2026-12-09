@@ -332,6 +332,16 @@ tr.nui-row[data-cursor], tr.nui-row[data-open], tr.nui-row[data-selected] { box-
 .nui-lr-back[data-compact] { justify-content: center; width: 32px; padding: 0; }
 .nui-lr-back[data-compact] .nui-lr-back-label { display: none; }
 @container nui-lr-reader (max-width: 560px) { .nui-lr-back { justify-content: center; width: 32px; padding: 0; } .nui-lr-back-label { display: none; } }
+/* A phone's record page (2894fa3c): one 44px bar, Back naming the list in the accent colour, the title centred, then ⋯.
+   The title takes at most half the bar, so Back keeps a word as long as "‹ Retour" whole at 390px. */
+.nui-lr-bar[data-phone] { display: grid; grid-template-columns: minmax(44px, 1fr) fit-content(50%) minmax(44px, 1fr); gap: 4px; height: 44px; padding: 0 4px; }
+.nui-lr-back[data-phone] { justify-self: start; justify-content: flex-start; width: auto; max-width: 100%; min-width: 44px; height: 44px; gap: 0; padding: 0 6px 0 0; font-size: 16px; color: hsl(var(--primary)); }
+.nui-lr-back[data-phone]:hover { background: none; }
+.nui-lr-back[data-phone] .nui-icon { font-size: 24px; flex-shrink: 0; }
+.nui-lr-back[data-phone] .nui-lr-back-label { display: inline; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nui-lr-bar[data-phone] .nui-lr-label { visibility: visible; text-align: center; font-size: 16px; font-weight: 600; color: hsl(var(--foreground)); }
+.nui-lr-bar[data-phone] > :last-child:not(.nui-lr-label) { justify-self: end; }
+.nui-lr-bar[data-phone] [data-part="more"] { width: 44px; height: 44px; }
 .nui-lr-reader-body { flex: 1; min-height: 0; overflow-y: auto; }
 .nui-lr-reader-inner { max-width: 44rem; margin: 0 auto; padding: 32px 32px max(56px, calc(var(--nui-fab-safe-bottom) + 16px)); box-sizing: border-box; }
 @container nui-lr-reader (max-width: 360px) { .nui-lr-reader-inner { padding: 20px 16px max(40px, calc(var(--nui-fab-safe-bottom) + 16px)); } }

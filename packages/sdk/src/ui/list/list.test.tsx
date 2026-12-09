@@ -25,6 +25,8 @@ import { Row, RowMore, STAR_WORDS, StarMark, StatusIcon, formatReaderAgo, format
 import { IDLE_ROW_STATE } from './rowState';
 import { chooseFit } from './SelectionBar';
 import { EMPTY_SELECTION, rangeBetween, selectionReducer } from './useSelection';
+import { READER_EDGE_PX, READER_SWIPE_PX, readerSwipe, swipeOwnedByContent } from './readerSwipe';
+import { PHONE_WIDTH } from '../layout/phoneWidth';
 
 const dom = new JSDOM('<!doctype html><html lang="en"><body></body></html>', { url: 'http://localhost/space' });
 class FakeResizeObserver {
@@ -1025,6 +1027,92 @@ test('full page: the root says so and the reader has Back', async () => {
   assert.equal(q('.nui-om-btn[aria-haspopup="menu"]'), null, 'one mode: no Open as menu');
   await click(q('.nui-lr-back')!);
   assert.equal(q('#reader'), null);
+});
+
+test('phone record page (2894fa3c): one bar, Back naming the list, the title and ⋯ holding every action; a sideways swipe moves', async () => {
+  const win = dom.window as unknown as { matchMedia?: (query: string) => unknown };
+  const before = win.matchMedia;
+  win.matchMedia = (query: string) => ({ matches: query === PHONE_WIDTH, media: query, addEventListener: () => {}, removeEventListener: () => {} });
+  const done: string[] = [];
+  const deleted: string[][] = [];
+  try {
+    await mount(list({
+      title: { text: 'Today' }, readerLabel: (ticket) => ticket.title, wrap: false,
+      // Delete is also a list action, brought forward to the bar (as a scaffolded Space does): ⋯ lists it once.
+      readerActions: (ticket, ctx) => [{ id: 'done', label: 'Done', icon: 'check', run: () => { done.push(ticket.id); } },
+        { id: 'delete', label: 'Delete', icon: 'trash', run: () => { void ctx.run('delete'); } }],
+      actions: ['delete'], handlers: { delete: (items: Ticket[]) => { deleted.push(items.map((item) => item.id)); } },
+    }));
+    await click(q('[data-nui-item="a"]')!);
+    const bar = q('.nui-lr-bar')!;
+    assert.ok(bar.hasAttribute('data-phone'));
+    const back = q('.nui-lr-bar [data-part="back"]')!;
+    assert.equal(back.textContent, 'Today', 'Back names the list it goes back to');
+    assert.equal(back.getAttribute('aria-label'), 'Back, Today');
+    assert.equal(q('.nui-lr-bar [data-part="label"]')!.textContent, 'Ticket A');
+    for (const part of ['prev', 'next', 'close', 'expand']) assert.equal(q(`.nui-lr-bar [data-part="${part}"]`), null, `no ${part}`);
+    assert.equal(q('.nui-lr-bar [aria-haspopup="menu"]:not([data-part="more"])'), null, 'no Open as menu');
+    assert.equal(q('.nui-lr-bar [data-action]'), null, 'no action buttons on the bar');
+    assert.deepEqual([...bar.children].map((child) => child.getAttribute('data-part') ?? child.querySelector('[data-part]')?.getAttribute('data-part')),
+      ['back', 'label', 'more'], 'one bar: Back, the title, ⋯');
+    await click(q('.nui-lr-bar [data-part="more"]')!);
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    const labels = [...doc.querySelectorAll('[role="menu"] [data-nui-menu-item] .nui-menu-label')].map((item) => item.textContent);
+    assert.deepEqual(labels, ['Done', 'Delete'], '⋯ holds Done, delete and the rest, each once');
+    await click([...doc.querySelectorAll('[role="menu"] [data-nui-menu-item]')][0]!);
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    assert.deepEqual(done, ['a']);
+    // A sideways swipe on the record: right to left the next one, left to right the previous one.
+    const body = q('.nui-lr-reader-body')!;
+    const swipe = async (from: number, to: number, dy = 0) => {
+      const touch = (x: number, y: number) => ({ clientX: x, clientY: y });
+      const start = new dom.window.Event('touchstart', { bubbles: true });
+      Object.assign(start, { touches: [touch(from, 300)], changedTouches: [touch(from, 300)] });
+      const end = new dom.window.Event('touchend', { bubbles: true });
+      Object.assign(end, { touches: [], changedTouches: [touch(to, 300 + dy)] });
+      await act(async () => { q('#reader')!.dispatchEvent(start); q('#reader')!.dispatchEvent(end); });
+    };
+    assert.ok(body.contains(q('#reader')));
+    await swipe(300, 120);
+    assert.equal(q('#reader')!.textContent, 'Ticket B', 'right to left: next');
+    await swipe(120, 300);
+    assert.equal(q('#reader')!.textContent, 'Ticket A', 'left to right: previous');
+    await swipe(300, 120, 200);
+    assert.equal(q('#reader')!.textContent, 'Ticket A', 'mostly vertical: a scroll');
+    await swipe(10, 300);
+    assert.equal(q('#reader')!.textContent, 'Ticket A', 'from the left edge: the system\'s Back, never Previous');
+    // The host's swipe back stands aside (data-no-swipe-back on the touch's path) only while a right swipe is Previous.
+    const touchAt = async (x: number) => {
+      const start = new dom.window.Event('touchstart', { bubbles: true });
+      Object.assign(start, { touches: [{ clientX: x, clientY: 300 }], changedTouches: [{ clientX: x, clientY: 300 }] });
+      await act(async () => { q('#reader')!.dispatchEvent(start); q('#reader')!.dispatchEvent(new dom.window.Event('touchcancel', { bubbles: true })); });
+      return body.hasAttribute('data-no-swipe-back');
+    };
+    assert.equal(await touchAt(200), false, 'the first record has no Previous: a right swipe stays Back');
+    await swipe(300, 120);
+    assert.equal(await touchAt(200), true, 'a record with one before it takes the right swipe');
+    assert.equal(await touchAt(10), false, 'the left edge stays Back');
+    await swipe(120, 300);
+    await click(back);
+    assert.equal(q('#reader'), null, 'Back closes the record');
+  } finally {
+    win.matchMedia = before;
+  }
+});
+
+test('readerSwipe: far enough, mostly sideways and not from the left edge', () => {
+  assert.equal(readerSwipe({ x: 300, y: 0 }, { x: 300 - READER_SWIPE_PX, y: 0 }), 'next');
+  assert.equal(readerSwipe({ x: 100, y: 0 }, { x: 100 + READER_SWIPE_PX, y: 0 }), 'prev');
+  assert.equal(readerSwipe({ x: 300, y: 0 }, { x: 300 - READER_SWIPE_PX + 1, y: 0 }), null, 'too short');
+  assert.equal(readerSwipe({ x: 300, y: 0 }, { x: 200, y: 60 }), null, 'too steep');
+  assert.equal(readerSwipe({ x: READER_EDGE_PX, y: 0 }, { x: 300, y: 0 }), null, 'from the edge');
+  const root = doc.createElement('div');
+  root.innerHTML = '<p id="plain">x</p><input id="field"><div id="slider" role="slider"></div>';
+  doc.body.append(root);
+  assert.equal(swipeOwnedByContent(root.querySelector('#plain'), root), false);
+  assert.equal(swipeOwnedByContent(root.querySelector('#field'), root), true, 'a field keeps its own drags');
+  assert.equal(swipeOwnedByContent(root.querySelector('#slider'), root), true);
+  root.remove();
 });
 
 test('J/K step through items where the reader covers the list: full page and one pane', async () => {
