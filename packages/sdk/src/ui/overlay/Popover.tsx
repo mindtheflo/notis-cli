@@ -94,11 +94,12 @@ export function Popover({ trigger, content, side = 'bottom', align = 'start', mo
     const frame = requestAnimationFrame(() => {
       const panel = panelRef.current;
       if (!panel) return;
-      const first = autoFocus ? focusables(panel)[0] : undefined;
+      // A phone sheet opens without the keyboard, as iOS pickers do: the panel takes focus, a search field waits for a tap.
+      const first = autoFocus && presentation !== 'sheet' ? focusables(panel)[0] : undefined;
       (first ?? panel).focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
-  }, [open, layerRoot, autoFocus]);
+  }, [open, layerRoot, autoFocus, presentation]);
 
   useOutsidePress(open, () => [triggerRef.current, panelRef.current], () => setOpen(false));
   useEscapeLayer(`popover:${id}`, () => {

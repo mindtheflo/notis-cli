@@ -225,6 +225,39 @@ test('a popover on a phone is a sheet over a scrim; phone="anchored" keeps its p
   assert.equal(shadow.querySelector('[data-nui-phone-veil]'), null, 'no scrim');
 });
 
+test('a phone sheet with a search field opens without focusing it, and stops under the Space\'s top edge and the keyboard', async () => {
+  viewport('phone');
+  const view = dom.window as unknown as { innerWidth: number; innerHeight: number };
+  const size = { width: view.innerWidth, height: view.innerHeight };
+  Object.defineProperty(dom.window, 'innerWidth', { value: 390, configurable: true });
+  Object.defineProperty(dom.window, 'innerHeight', { value: 844, configurable: true });
+  const visual = Object.assign(new dom.window.EventTarget(), { width: 390, height: 500, offsetTop: 0, offsetLeft: 0 });
+  Object.defineProperty(dom.window, 'visualViewport', { value: visual, configurable: true });
+  try {
+    const { shadow } = await mountInShadow(
+      <Popover label="Labels" trigger={<button type="button" id="labels">Labels</button>}
+        content={<div><input id="search" aria-label="Search" /><button type="button">work</button></div>} />,
+    );
+    const host = doc.getElementById('host')!;
+    host.getBoundingClientRect = () => ({ left: 0, top: 216, right: 390, bottom: 844, width: 390, height: 628, x: 0, y: 216,
+      toJSON() {} }) as DOMRect;
+    await click(shadow.getElementById('labels')!);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 40)); });
+    const panel = shadow.querySelector<HTMLElement>('.nui-popover')!;
+    assert.equal(panel.getAttribute('data-nui-phone'), 'sheet');
+    assert.notEqual(shadow.activeElement, shadow.getElementById('search'), 'the search field waits for a tap: no keyboard');
+    assert.equal(shadow.activeElement, panel, 'the sheet itself takes focus');
+    // bottom 844 - 344 (keyboard) - 8 = 492; top 216 (the Space's top edge) + 8 = 224.
+    assert.equal(panel.style.getPropertyValue('--nui-phone-maxh'), '268px');
+    assert.match(toolkitCss, /\.nui-popover\[data-nui-phone="sheet"\] \{[^}]*min\(80dvh, var\(--nui-phone-maxh,/);
+    assert.match(toolkitCss, /\.nui-menu\[data-nui-phone="sheet"\] \{[^}]*min\(70dvh, var\(--nui-phone-maxh,/);
+  } finally {
+    Object.defineProperty(dom.window, 'innerWidth', { value: size.width, configurable: true });
+    Object.defineProperty(dom.window, 'innerHeight', { value: size.height, configurable: true });
+    Object.defineProperty(dom.window, 'visualViewport', { value: undefined, configurable: true });
+  }
+});
+
 test('a phone panel keeps its shape while open when the viewport turns wide', async () => {
   viewport('phone');
   const { shadow } = await mountInShadow(<RowMenu count={3} />);

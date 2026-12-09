@@ -2155,10 +2155,10 @@ button.nui-heat-cell { cursor: pointer; }
 .nui-menu[data-nui-phone="sheet"], .nui-popover[data-nui-phone="sheet"] { top: auto; left: calc(8px + var(--nui-phone-dl, 0px)); right: calc(8px + var(--nui-phone-dr, 0px));
   bottom: calc(max(8px, env(safe-area-inset-bottom)) + var(--nui-phone-db, 0px) + var(--nui-phone-kb, 0px)); width: auto; min-width: 0; max-width: none;
   border-radius: 20px; overflow-y: auto; background: hsl(var(--popover)); box-shadow: 0 0 0 .5px hsl(var(--foreground) / .08), 0 -4px 32px rgb(0 0 0 / .16); }
-/* With the keyboard up, a sheet stops under the Portal's floating top bar (--notis-phone-top-inset), so a search field at
- * its top stays in sight. */
-.nui-menu[data-nui-phone="sheet"] { max-height: 70vh; max-height: min(70dvh, calc(100dvh - var(--nui-phone-kb, 0px) - var(--notis-phone-top-inset, 0px) - 16px)); padding: 6px 0; }
-.nui-popover[data-nui-phone="sheet"] { max-height: 80vh; max-height: min(80dvh, calc(100dvh - var(--nui-phone-kb, 0px) - var(--notis-phone-top-inset, 0px) - 16px)); }
+/* A sheet stops under what the page draws above the Space (--nui-phone-maxh, set by usePhoneFrame from the Space's top
+ * edge and --notis-phone-top-inset), so a search field at its top stays in sight with the keyboard up. */
+.nui-menu[data-nui-phone="sheet"] { max-height: 70vh; max-height: min(70dvh, var(--nui-phone-maxh, calc(100dvh - var(--nui-phone-kb, 0px) - var(--notis-phone-top-inset, 0px) - 16px))); padding: 6px 0; }
+.nui-popover[data-nui-phone="sheet"] { max-height: 80vh; max-height: min(80dvh, var(--nui-phone-maxh, calc(100dvh - var(--nui-phone-kb, 0px) - var(--notis-phone-top-inset, 0px) - 16px))); }
 .nui-menu[data-nui-phone] .nui-menu-item, .nui-popover[data-nui-phone] .nui-menu-item { height: auto; min-height: 44px; padding: 0 16px; gap: 12px; border-radius: 0; font-size: 17px; line-height: 22px; letter-spacing: -.01em; }
 .nui-menu[data-nui-phone] .nui-menu-item > .nui-icon, .nui-popover[data-nui-phone] .nui-menu-item > .nui-icon { font-size: 20px; color: hsl(var(--foreground)); }
 .nui-menu[data-nui-phone] .nui-menu-item[data-tone="danger"], .nui-menu[data-nui-phone] .nui-menu-item[data-tone="danger"] > .nui-icon { color: hsl(var(--nui-tone-danger, var(--destructive))); }

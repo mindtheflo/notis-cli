@@ -119,6 +119,11 @@ export function usePhoneFrame(panel: RefObject<HTMLElement | null>, active: bool
           vars['--nui-phone-db'] = `${Math.round(box.y + box.height - height)}px`;
         }
         if (keyboard > 0) vars['--nui-phone-kb'] = `${keyboard}px`;
+        // Never under what the page draws above the Space (the Portal's floating top bar, a band over the Space): the
+        // sheet's top stays below the Space's own top edge and the top bar's inset, whichever is lower.
+        const top = Math.max(spaceTop(element), topInset(element.ownerDocument)) + 8;
+        const bottom = height - keyboard - 8;
+        if (bottom - top > 0) vars['--nui-phone-maxh'] = `${Math.round(bottom - top)}px`;
         next.panel = vars as CSSProperties;
       }
       setFrame((current) => sameFrame(current, next) ? current : next);
@@ -137,6 +142,26 @@ export function usePhoneFrame(panel: RefObject<HTMLElement | null>, active: bool
     };
   }, [active, sheet, panel]);
   return frame;
+}
+
+/** The top edge, on screen, of the Space that holds `element` (its shadow host), or 0 outside a Space. */
+function spaceTop(element: Element): number {
+  const root = element.getRootNode();
+  const host = (root as ShadowRoot).host as Element | undefined;
+  if (!host || typeof host.getBoundingClientRect !== 'function') return 0;
+  return Math.max(0, host.getBoundingClientRect().top);
+}
+
+/** The Portal's phone top bar inset (`--notis-phone-top-inset` on the page), in px; 0 when the page sets none. */
+function topInset(doc: Document): number {
+  const body = doc.body;
+  if (!body) return 0;
+  const probe = doc.createElement('div');
+  probe.style.cssText = 'position:fixed;top:0;left:0;width:0;visibility:hidden;pointer-events:none;height:var(--notis-phone-top-inset,0px)';
+  body.appendChild(probe);
+  const value = probe.getBoundingClientRect().height || 0;
+  probe.remove();
+  return value;
 }
 
 const SWALLOW_MS = 700;
