@@ -52,6 +52,13 @@ async function loginHandler(ctx) {
 
 export function loginAgentAuthorizationPresentation(authorization) {
   const browserHandOff = authorization?.hand_off === 'browser_callback';
+  if (authorization?.hand_off === 'approval') {
+    return {
+      humanSummary: 'Give the person the authorization URL; they only sign in and approve, there is no code to ask them for. Then run approval_command: it waits for the approval and finishes the sign-in.',
+      hints: [{ command: authorization.approval_command, reason: 'Wait for the approval and finish signing in' }],
+      renderHuman: () => `Authorize Notis CLI: ${authorization.authorize_url}`,
+    };
+  }
   const nextCommand = browserHandOff
     ? authorization?.confirm_command
     : authorization?.redeem_command;
@@ -112,11 +119,13 @@ export const authCommandSpecs = [
       options: [
         { flags: '--no-browser', description: 'Print the authorization URL without opening a browser.' },
         { flags: '--print-url', description: 'Print the authorization URL even when opening a browser.' },
-        { flags: '--mode <mode>', description: 'auto (default) hands the browser callback to a background listener when this command cannot wait; browser waits in-process; code shows a one-time code to copy.' },
+        { flags: '--mode <mode>', description: 'auto (default) hands the browser callback to a background listener when this command cannot wait; browser waits in-process; link (headless) hands the person only the link and `--approved` waits for their approval; code shows a one-time code to copy.' },
         { flags: '--paste-code', description: 'Alias for --mode code.' },
         { flags: '--timeout-seconds <n>', description: 'Authorization lifetime in seconds (default 300 while waiting in a terminal; 1800 for detached or code hand-offs).' },
         { flags: '--scope <scope>', description: 'OAuth permission to request (repeatable). Default: every permission Notis offers the CLI.', collect: true },
         { flags: '--code <code>', description: 'Redeem the code shown in the browser after a non-interactive login.' },
+        { flags: '--approved', description: 'Finish a link or code sign-in once the person approved it in their browser: waits for the approval, no code needed.' },
+        { flags: '--wait <seconds>', description: 'With --approved: how long to wait for the approval (0 to 1800, default 600).' },
       ],
     },
     examples: [
@@ -127,9 +136,11 @@ export const authCommandSpecs = [
       'notis login --mode browser',
       'notis login --mode code',
       'notis login --code 4f3c2b1a',
+      'notis login --api-base https://api-nightly.notis.ai --mode link --json',
+      'notis login --approved',
     ],
     output_schema:
-      'Returns credential_source, profile, api_base, user_id, scopes, and credential expiries; non-blocking agent, machine-output, or non-interactive modes return authorize_url, expires_in, and hand_off ("browser_callback" needs no code, "code" must be redeemed with redeem_command).',
+      'Returns credential_source, profile, api_base, user_id, scopes, and credential expiries; non-blocking agent, machine-output, or non-interactive modes return authorize_url, expires_in, and hand_off ("browser_callback" needs no code, "approval" needs only the link, then approval_command waits for the approval; "code" must be redeemed with redeem_command).',
     mutates: true,
     idempotent: true,
     require_auth: false,

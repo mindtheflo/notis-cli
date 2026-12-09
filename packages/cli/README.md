@@ -96,11 +96,13 @@ When to use: Run this once per account you want the CLI to reach. Pass --profile
 Options:
 - `--no-browser` — Print the authorization URL without opening a browser.
 - `--print-url` — Print the authorization URL even when opening a browser.
-- `--mode <mode>` — auto (default) hands the browser callback to a background listener when this command cannot wait; browser waits in-process; code shows a one-time code to copy.
+- `--mode <mode>` — auto (default) hands the browser callback to a background listener when this command cannot wait; browser waits in-process; link (headless) hands the person only the link and `--approved` waits for their approval; code shows a one-time code to copy.
 - `--paste-code` — Alias for --mode code.
 - `--timeout-seconds <n>` — Authorization lifetime in seconds (default 300 while waiting in a terminal; 1800 for detached or code hand-offs).
 - `--scope <scope>` — OAuth permission to request (repeatable). Default: every permission Notis offers the CLI.
 - `--code <code>` — Redeem the code shown in the browser after a non-interactive login.
+- `--approved` — Finish a link or code sign-in once the person approved it in their browser: waits for the approval, no code needed.
+- `--wait <seconds>` — With --approved: how long to wait for the approval (0 to 1800, default 600).
 
 Examples:
 - `npx --package @notis_ai/cli@latest -- notis login`
@@ -110,6 +112,8 @@ Examples:
 - `npx --package @notis_ai/cli@latest -- notis login --mode browser`
 - `npx --package @notis_ai/cli@latest -- notis login --mode code`
 - `npx --package @notis_ai/cli@latest -- notis login --code 4f3c2b1a`
+- `npx --package @notis_ai/cli@latest -- notis login --api-base https://api-nightly.notis.ai --mode link --json`
+- `npx --package @notis_ai/cli@latest -- notis login --approved`
 
 ### `npx --package @notis_ai/cli@latest -- notis logout`
 

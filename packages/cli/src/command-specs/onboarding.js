@@ -403,7 +403,7 @@ export const onboardingCommandSpecs = [
       options: [
         { flags: '--brief-only', description: 'Print the onboarding brief for an already-signed-in profile.' },
         { flags: '--space <listing-id>', description: 'The Store Space the person came for: adds its check, install and onboarding-Skill steps (the only steps for an account already set up).' },
-        { flags: '--mode <mode>', description: 'auto (default) hands the browser callback to a background listener when this command cannot wait; browser waits in-process; code shows a one-time code to copy.' },
+        { flags: '--mode <mode>', description: 'auto (default) hands the browser callback to a background listener when this command cannot wait; browser waits in-process; link (headless) hands the person only the link, then `notis login --approved` waits for their approval; code shows a one-time code to copy.' },
         { flags: '--wait <seconds>', description: 'While a browser sign-in is pending, wait up to this many seconds (0 to 600) for the person to finish before answering.' },
       ],
     },

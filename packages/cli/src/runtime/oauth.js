@@ -433,6 +433,14 @@ export async function discoverCliOAuth(apiBase, fetchImpl = fetch) {
       : [],
     clientId: protectedResource.notis_cli_client_id || 'notis_cli',
     copyPasteRedirectUri: protectedResource.notis_cli_copy_paste_redirect_uri,
+    // A deployment that can tell a waiting CLI the person approved: the agent
+    // then hands over only the link, and nobody reads a code back to it.
+    approvalGrantType: typeof protectedResource.notis_cli_approval_grant_type === 'string'
+      ? protectedResource.notis_cli_approval_grant_type
+      : null,
+    approvalIntervalSeconds: Number(protectedResource.notis_cli_approval_interval) > 0
+      ? Number(protectedResource.notis_cli_approval_interval)
+      : 5,
     // A deployment that predates channel advertising, or a local one with no
     // published build, leaves this null and the profile keeps resolving its
     // channel from the endpoint it authorized against. Deployments from before
@@ -1920,13 +1928,15 @@ export function loopbackReachesTheUsersBrowser(
   return false;
 }
 
-const LOGIN_MODES = new Set(['auto', 'browser', 'code']);
+// `link` is the copy-paste flow named for what the agent hands over: the
+// authorization link only, then it waits for the approval (no code to read back).
+const LOGIN_MODES = new Set(['auto', 'browser', 'code', 'link']);
 
 function requestedLoginMode(options) {
   const requested = options.mode ? String(options.mode).toLowerCase() : null;
   if (requested && !LOGIN_MODES.has(requested)) {
     throw usageError(
-      `Unknown login mode "${requested}". Use auto, browser, or code.`,
+      `Unknown login mode "${requested}". Use auto, browser, code, or link.`,
       { code: 'oauth_login_mode_invalid', mode: requested },
     );
   }
@@ -1973,7 +1983,8 @@ function resolveLoginMode(runtime, options) {
   const requested = requestedLoginMode(options);
   // --paste-code predates --mode and stays an alias so published commands and
   // documented recipes keep working unchanged.
-  const mode = requested || (options.pasteCode ? 'code' : 'auto');
+  const asked = requested || (options.pasteCode ? 'code' : 'auto');
+  const mode = asked === 'link' ? 'code' : asked;
   const wantsNonBlocking = Boolean(
     runtime.agentMode
     || ['json', 'yaml', 'ndjson'].includes(runtime.outputMode)
@@ -2010,6 +2021,30 @@ function resolveLoginMode(runtime, options) {
     // loopback the user's browser cannot reach, where binding succeeds and the
     // callback is unreachable anyway.
     usePasteCode: mode === 'code' || (mode === 'auto' && !loopbackReachable),
+  };
+}
+
+function approvalCommand(profileName, channel) {
+  return [
+    cliCommandForChannel(channel),
+    `--profile ${quoteShellArgument(profileName || 'default')}`,
+    'login --approved',
+  ].join(' ');
+}
+
+/**
+ * The hand-off for a parked copy-paste authorization. When the server can
+ * answer a waiting CLI, the person only opens the link and approves, and
+ * `approval_command` finishes the sign-in; the code the page shows still works
+ * through `redeem_command` for anyone who reads it back.
+ */
+function copyPasteHandOff(runtime, metadata, channel) {
+  const handOff = { redeem_command: redeemCommand(runtime.profileName, channel) };
+  if (!metadata?.approvalGrantType) return { hand_off: 'code', ...handOff };
+  return {
+    hand_off: 'approval',
+    approval_command: approvalCommand(runtime.profileName, channel),
+    ...handOff,
   };
 }
 
@@ -2130,10 +2165,106 @@ async function readPastedCode() {
   }
 }
 
+async function exchangeApproval(metadata, { redirectUri, verifier }, fetchImpl = fetch) {
+  const body = new URLSearchParams({
+    grant_type: metadata.approvalGrantType,
+    client_id: metadata.clientId,
+    redirect_uri: redirectUri,
+    resource: metadata.resource,
+    code_verifier: verifier,
+  });
+  return fetchJson(
+    metadata.tokenEndpoint,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body,
+    },
+    fetchImpl,
+  );
+}
+
+const sleep = (ms) => new Promise((resolveSleep) => { setTimeout(resolveSleep, ms); });
+
+/**
+ * Wait for the person to approve the parked copy-paste authorization, then
+ * finish the sign-in with the verifier this computer kept. Nothing travels
+ * back from the person: the server answers `authorization_pending` until the
+ * approval exists for this verifier's challenge.
+ */
+async function waitForApprovedAuthorization(runtime, options, fetchImpl) {
+  const waitSeconds = options.wait === undefined || options.wait === null ? 600 : Number(options.wait);
+  if (!Number.isInteger(waitSeconds) || waitSeconds < 0 || waitSeconds > 1800) {
+    throw usageError('--wait must be a whole number of seconds from 0 to 1800.', { wait: options.wait });
+  }
+  const pendingBefore = readPendingAuthorization(runtime);
+  if (!pendingBefore) {
+    throw oauthError(
+      'oauth_pending_login_missing',
+      'No pending authorization for this profile. Run notis login --mode link to start one.',
+    );
+  }
+  const metadata = await discoverCliOAuth(pendingBefore.api_base || runtime.apiBase, fetchImpl);
+  if (!metadata.approvalGrantType) {
+    throw oauthError(
+      'oauth_approval_unsupported',
+      'This Notis server cannot report an approval yet. Ask the person for the code the page shows and run notis login --code <code>.',
+    );
+  }
+  const deadline = Date.now() + waitSeconds * 1000;
+  const intervalMs = (options.approvalIntervalMs ?? metadata.approvalIntervalSeconds * 1000);
+  for (;;) {
+    try {
+      return await redeemParkedAuthorization(
+        runtime,
+        (pendingMetadata, pending) => exchangeApproval(
+          { ...pendingMetadata, approvalGrantType: metadata.approvalGrantType },
+          { redirectUri: pending.redirect_uri, verifier: pending.verifier },
+          fetchImpl,
+        ),
+        fetchImpl,
+      );
+    } catch (error) {
+      if (error?.code === 'expired_token') {
+        throw oauthError(
+          'oauth_approval_expired',
+          'The approval was already used or expired before this computer collected it. Start a new sign-in.',
+          [{ command: `${cliCommandForChannel(authorizationChannel(metadata, runtime))} --profile ${quoteShellArgument(runtime.profileName || 'default')} login --mode link`, reason: 'Get a fresh link to approve' }],
+        );
+      }
+      // A busy network (shared NAT, one Cloud Computer) hits the token rate
+      // limit before the person approves: back off instead of giving up.
+      const slowDown = error?.code === 'slow_down' || error?.code === 'temporarily_unavailable';
+      const pendingApproval = error?.code === 'authorization_pending' || slowDown;
+      if (!pendingApproval) throw error;
+      if (Date.now() + intervalMs > deadline) {
+        throw oauthError(
+          'oauth_approval_pending',
+          'The person has not approved the sign-in yet. Run this command again to keep waiting.',
+          [{ command: approvalCommand(runtime.profileName, authorizationChannel(metadata, runtime)), reason: 'Keep waiting for the approval' }],
+        );
+      }
+      await sleep(slowDown ? intervalMs * 3 : intervalMs);
+    }
+  }
+}
+
 async function redeemAuthorizationCode(runtime, code, fetchImpl) {
   if (!code) {
     throw oauthError('oauth_code_missing', 'No authorization code was provided.');
   }
+  return redeemParkedAuthorization(
+    runtime,
+    (metadata, pending) => exchangeCode(
+      metadata,
+      { code, redirectUri: pending.redirect_uri, verifier: pending.verifier },
+      fetchImpl,
+    ),
+    fetchImpl,
+  );
+}
+
+async function redeemParkedAuthorization(runtime, exchange, fetchImpl) {
   const globalLock = await acquireListenerGlobalLock();
   let lockDir = null;
   let metadata = null;
@@ -2177,11 +2308,7 @@ async function redeemAuthorizationCode(runtime, code, fetchImpl) {
     // Hold publication ownership through exchange and persistence. Otherwise a
     // new browser start can retire this verifier while its request is in flight
     // and the stale result can overwrite the newer authorization afterward.
-    tokenResponse = await exchangeCode(
-      metadata,
-      { code, redirectUri: pending.redirect_uri, verifier: pending.verifier },
-      fetchImpl,
-    );
+    tokenResponse = await exchange(metadata, pending);
     stopPendingListener(runtime);
     const profile = persistOAuthTokenResponse(runtime, metadata, tokenResponse);
     tokenPersisted = true;
@@ -2289,11 +2416,7 @@ function reusablePendingAuthorization(runtime, metadata, scopes, requestedTimeou
         scopes: pendingScopes,
       }),
       expires_in: Math.max(0, Number(pending.expires_at) - Math.floor(Date.now() / 1000)),
-      hand_off: 'code',
-      redeem_command: redeemCommand(
-        runtime.profileName,
-        authorizationChannel(metadata, runtime, pending),
-      ),
+      ...copyPasteHandOff(runtime, metadata, authorizationChannel(metadata, runtime, pending)),
     },
   };
 }
@@ -2331,6 +2454,9 @@ export async function loginWithOAuth(
   const requestedTimeoutMs = requestedAuthorizationTimeoutMs(options);
   if (options.code) {
     return redeemAuthorizationCode(runtime, String(options.code).trim(), fetchImpl);
+  }
+  if (options.approved) {
+    return waitForApprovedAuthorization(runtime, options, fetchImpl);
   }
 
   // Reject a malformed local invocation before making discovery requests.
@@ -2656,11 +2782,7 @@ export async function loginWithOAuth(
       agentAuthorization: {
         authorize_url: authorizeUrl,
         expires_in: Math.round(parkedAuthorizationTimeoutMs / 1000),
-        hand_off: 'code',
-        redeem_command: redeemCommand(
-          runtime.profileName,
-          authorizationChannel(metadata, runtime),
-        ),
+        ...copyPasteHandOff(runtime, metadata, authorizationChannel(metadata, runtime)),
       },
     };
   }

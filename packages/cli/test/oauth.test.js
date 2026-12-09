@@ -5070,3 +5070,111 @@ test('OAuth sign-in and refresh send this computer id and name', async () => {
     else process.env.NOTIS_CLI_CONFIG_FILE = previousConfig;
   }
 });
+
+test('a headless link sign-in hands over only the link and finishes once the person approves', async () => {
+  const configFile = join(mkdtempSync(join(tmpdir(), 'notis-oauth-')), 'config.json');
+  const tokenCalls = [];
+  let approved = false;
+  const fetchImpl = async (url, init) => {
+    if (String(url).endsWith('/.well-known/oauth-protected-resource/cli')) {
+      return new Response(JSON.stringify({
+        resource: 'https://api-nightly.notis.ai/cli',
+        authorization_servers: ['https://api-nightly.notis.ai'],
+        notis_cli_client_id: 'notis_cli',
+        notis_cli_copy_paste_redirect_uri: 'https://app-nightly.notis.ai/cli-setup/code/bootstrap',
+        notis_cli_approval_grant_type: 'urn:notis:params:oauth:grant-type:cli-approval',
+        notis_cli_approval_interval: 1,
+      }));
+    }
+    if (String(url).endsWith('/oauth/token')) {
+      const body = new URLSearchParams(init.body);
+      tokenCalls.push(body);
+      if (!approved) {
+        if (tokenCalls.length === 2) approved = true;
+        return new Response(JSON.stringify({ error: 'authorization_pending', error_description: 'not yet' }), { status: 400 });
+      }
+      return new Response(JSON.stringify({
+        access_token: makeJwt('headless-user'),
+        refresh_token: 'refresh-token',
+        expires_in: 900,
+        scope: 'notis:read notis:write',
+      }));
+    }
+    return new Response(JSON.stringify({
+      authorization_endpoint: 'https://api-nightly.notis.ai/oauth/authorize',
+      token_endpoint: 'https://api-nightly.notis.ai/oauth/token',
+      revocation_endpoint: 'https://api-nightly.notis.ai/oauth/revoke',
+    }));
+  };
+  const runtime = () => ({
+    agentMode: true,
+    apiBase: 'https://api-nightly.notis.ai',
+    profileName: 'default',
+    config: normalizeConfig({}),
+    config_file: configFile,
+  });
+
+  const started = await loginWithOAuth(runtime(), { mode: 'link' }, null, fetchImpl);
+  assert.equal(started.agentAuthorization.hand_off, 'approval');
+  assert.match(started.agentAuthorization.approval_command, /@notis_ai\/cli@nightly -- notis --profile 'default' login --approved$/);
+  // The code the page shows still works for anyone who reads it back.
+  assert.match(started.agentAuthorization.redeem_command, /login --code <code>$/);
+  const challenge = new URL(started.agentAuthorization.authorize_url).searchParams.get('code_challenge');
+
+  const signedIn = await loginWithOAuth(runtime(), { approved: true, approvalIntervalMs: 5 }, null, fetchImpl);
+  assert.equal(signedIn.profile.oauth_user_id, 'headless-user');
+  assert.equal(tokenCalls.length, 3);
+  for (const call of tokenCalls) {
+    assert.equal(call.get('grant_type'), 'urn:notis:params:oauth:grant-type:cli-approval');
+    assert.equal(call.get('code'), null);
+    assert.equal(call.get('redirect_uri'), 'https://app-nightly.notis.ai/cli-setup/code/bootstrap');
+    assert.equal(createHash('sha256').update(call.get('code_verifier')).digest('base64url'), challenge);
+  }
+  // The single-use verifier is gone once the sign-in landed.
+  await assert.rejects(
+    loginWithOAuth(runtime(), { approved: true, approvalIntervalMs: 5 }, null, fetchImpl),
+    /No pending authorization/,
+  );
+});
+
+test('waiting for an approval that never comes stops with a command to keep waiting', async () => {
+  const configFile = join(mkdtempSync(join(tmpdir(), 'notis-oauth-')), 'config.json');
+  let tokenError = 'authorization_pending';
+  const fetchImpl = async (url) => {
+    if (String(url).endsWith('/.well-known/oauth-protected-resource/cli')) {
+      return new Response(JSON.stringify({
+        resource: 'https://api-nightly.notis.ai/cli',
+        authorization_servers: ['https://api-nightly.notis.ai'],
+        notis_cli_client_id: 'notis_cli',
+        notis_cli_copy_paste_redirect_uri: 'https://app-nightly.notis.ai/cli-setup/code/bootstrap',
+        notis_cli_approval_grant_type: 'urn:notis:params:oauth:grant-type:cli-approval',
+      }));
+    }
+    if (String(url).endsWith('/oauth/token')) {
+      return new Response(JSON.stringify({ error: tokenError }), { status: 400 });
+    }
+    return new Response(JSON.stringify({
+      authorization_endpoint: 'https://api-nightly.notis.ai/oauth/authorize',
+      token_endpoint: 'https://api-nightly.notis.ai/oauth/token',
+      revocation_endpoint: 'https://api-nightly.notis.ai/oauth/revoke',
+    }));
+  };
+  const runtime = () => ({
+    agentMode: true,
+    apiBase: 'https://api-nightly.notis.ai',
+    profileName: 'default',
+    config: normalizeConfig({}),
+    config_file: configFile,
+  });
+  await loginWithOAuth(runtime(), { mode: 'link' }, null, fetchImpl);
+  await assert.rejects(
+    loginWithOAuth(runtime(), { approved: true, wait: 0, approvalIntervalMs: 5 }, null, fetchImpl),
+    (error) => error.code === 'oauth_approval_pending',
+  );
+  // An approval nobody collected in time can never land: say so, with a fresh start.
+  tokenError = 'expired_token';
+  await assert.rejects(
+    loginWithOAuth(runtime(), { approved: true, wait: 5, approvalIntervalMs: 5 }, null, fetchImpl),
+    (error) => error.code === 'oauth_approval_expired' && /login --mode link/.test(JSON.stringify(error.hints)),
+  );
+});
