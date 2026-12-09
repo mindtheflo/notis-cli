@@ -1,7 +1,8 @@
 /**
  * Popover (toolkit spec 2.8): a trigger and a floating panel in the layer root (inside the Space shadow root).
  * Closes on a press outside and on Escape (the engine's escape chain). `modal` traps Tab and isolates page keys
- * to the modal scope (aria-modal); a non-modal popover leaves page keys alone.
+ * to the modal scope (aria-modal); a non-modal popover leaves page keys alone. On a phone it opens as a sheet at the
+ * bottom of the screen over a scrim (`phone`, LAY-048).
  */
 
 import React, {
@@ -15,6 +16,7 @@ import { useEscapeLayer } from '../engine/hooks';
 import { cx, deepActiveElement, useLatest, useStableId, useT } from '../util';
 import { useFloatingStyle, useOutsidePress } from './floating';
 import { findLayerRoot, usePinnedLayerRoot } from './layerRoot';
+import { phonePanelStyle, popoverPresentation, usePhoneFrame, usePhoneLatch, useVeilPress } from './phone';
 import type { Align, Side } from './position';
 import { cloneTrigger } from './trigger';
 
@@ -38,6 +40,11 @@ export interface PopoverProps {
   className?: string;
   /** Focus the first focusable element on open (default true); else the panel itself. */
   autoFocus?: boolean;
+  /**
+   * At phone width (under 576px): 'sheet' (default) opens the panel as a sheet at the bottom of the screen over a
+   * scrim, a tap on the scrim closing it; 'anchored' keeps the desktop placement next to the trigger.
+   */
+  phone?: 'sheet' | 'anchored';
 }
 
 function focusables(panel: HTMLElement): HTMLElement[] {
@@ -45,12 +52,13 @@ function focusables(panel: HTMLElement): HTMLElement[] {
 }
 
 export function Popover({ trigger, content, side = 'bottom', align = 'start', modal = false, open: controlledOpen,
-  onOpenChange, label, className, autoFocus = true }: PopoverProps) {
+  onOpenChange, label, className, autoFocus = true, phone: phoneMode = 'sheet' }: PopoverProps) {
   const t = useT();
   const [uncontrolled, setUncontrolled] = useState(false);
   const open = controlledOpen ?? uncontrolled;
   const triggerRef = useRef<HTMLElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const veilRef = useRef<HTMLDivElement | null>(null);
   const pinned = usePinnedLayerRoot();
   const [layerRoot, setLayerRoot] = useState<HTMLElement | null>(null);
   const id = useStableId('nui-popover');
@@ -70,7 +78,12 @@ export function Popover({ trigger, content, side = 'bottom', align = 'start', mo
   }, [setOpen]);
 
   const controller = useMemo<PopoverController>(() => ({ close: () => close(true) }), [close]);
-  const { style, side: placedSide } = useFloatingStyle(open && !!layerRoot, triggerRef, panelRef, { side, align, offset: 6 });
+  const presentation = popoverPresentation(usePhoneLatch(open), phoneMode);
+  const { style: floatingStyle, side: placedSide } = useFloatingStyle(open && !!layerRoot && presentation !== 'sheet',
+    triggerRef, panelRef, { side, align, offset: 6 });
+  const frame = usePhoneFrame(panelRef, open && !!layerRoot && presentation !== null, presentation === 'sheet');
+  const style = { ...phonePanelStyle(presentation, floatingStyle, placedSide, align), ...frame.panel };
+  useVeilPress(veilRef, open && !!layerRoot && presentation !== null, () => close());
 
   useEffect(() => {
     if (open) setLayerRoot(pinned ?? findLayerRoot(triggerRef.current));
@@ -121,7 +134,9 @@ export function Popover({ trigger, content, side = 'bottom', align = 'start', mo
   return (
     <>
       {triggerNode}
-      {open && layerRoot ? createPortal(
+      {open && layerRoot ? createPortal(<>
+        {presentation ? <div ref={veilRef} className="nui-phone-veil" data-nui-phone-veil={presentation} aria-hidden="true"
+          style={frame.veil} /> : null}
         <div
           ref={panelRef}
           id={id}
@@ -133,12 +148,14 @@ export function Popover({ trigger, content, side = 'bottom', align = 'start', mo
           data-notis-floating=""
           data-notis-nonmodal={modal ? undefined : ''}
           data-side={placedSide}
+          data-nui-phone={presentation ?? undefined}
           className={cx('nui-popover', className)}
           style={style}
           onKeyDown={onKeyDown}
         >
           {typeof content === 'function' ? content(controller) : content}
-        </div>,
+        </div>
+      </>,
         layerRoot,
       ) : null}
     </>

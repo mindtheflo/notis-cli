@@ -1,0 +1,327 @@
+import { dom } from '../testDom';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { act, useState, type ReactNode } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+
+import { KeyboardEngine, KeyboardEngineCore } from '../engine';
+import { Menu } from './Menu';
+import { Popover } from './Popover';
+import { LAYER_ROOT_ATTRIBUTE } from './layerRoot';
+import {
+  PHONE_MEDIA_QUERY, PHONE_MENU_MAX_ITEMS, isPhoneViewport, menuPresentation, phonePanelStyle, popoverPresentation, zoomOrigin,
+} from './phone';
+
+const doc = dom.window.document;
+const win = dom.window as unknown as { matchMedia?: (query: string) => unknown };
+const toolkitCss = readFileSync(new URL('../toolkit.css', import.meta.url), 'utf8');
+
+/** A phone (390px) or a desktop viewport, as `matchMedia` answers the phone query. */
+function viewport(kind: 'phone' | 'desktop') {
+  win.matchMedia = (query: string) => ({
+    matches: kind === 'phone' && query === PHONE_MEDIA_QUERY, media: query, addEventListener() {}, removeEventListener() {},
+  });
+}
+
+let root: Root | null = null;
+
+async function mountInShadow(node: ReactNode) {
+  if (root) await act(async () => { root!.unmount(); });
+  doc.body.innerHTML = '<div id="host"></div>';
+  const shadow = doc.getElementById('host')!.attachShadow({ mode: 'open' });
+  const app = doc.createElement('div');
+  app.setAttribute('data-notis-app-root', '');
+  shadow.appendChild(app);
+  const mountPoint = doc.createElement('div');
+  app.appendChild(mountPoint);
+  root = createRoot(mountPoint);
+  const engine = new KeyboardEngineCore();
+  await act(async () => {
+    root!.render(<KeyboardEngine host="preview" locale="en" platform="mac" engine={engine} document={doc} strict>{node}</KeyboardEngine>);
+  });
+  return { shadow, app };
+}
+
+async function click(element: Element) {
+  await act(async () => {
+    element.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, composed: true, button: 0 }));
+  });
+}
+
+/**
+ * A tap on `element`: pointer down and mouse down, then the up events and the click on `release`, what is under the
+ * finger then (the page body once the element is gone).
+ */
+async function tap(element: Element, release?: Element) {
+  const init = { bubbles: true, cancelable: true, composed: true, button: 0 };
+  await act(async () => {
+    element.dispatchEvent(new dom.window.MouseEvent('pointerdown', init));
+    element.dispatchEvent(new dom.window.MouseEvent('mousedown', init));
+  });
+  const up = release ?? (element.isConnected ? element : doc.body);
+  await act(async () => {
+    up.dispatchEvent(new dom.window.MouseEvent('pointerup', init));
+    up.dispatchEvent(new dom.window.MouseEvent('mouseup', init));
+    up.dispatchEvent(new dom.window.MouseEvent('click', init));
+  });
+}
+
+function RowMenu({ count = 3, withField = false }: { count?: number; withField?: boolean }) {
+  return (
+    <Menu label="Row actions" trigger={<button type="button" id="trigger">More</button>}>
+      {withField ? <input id="menu-field" aria-label="Filter" /> : null}
+      {Array.from({ length: count }, (_, index) => (
+        <Menu.Item key={index} keys={index === 0 ? 'e' : undefined} tone={index === count - 1 ? 'danger' : 'default'}
+          onSelect={() => {}}>{`Item ${index + 1}`}</Menu.Item>
+      ))}
+    </Menu>
+  );
+}
+
+const menuOf = (shadow: ShadowRoot) => shadow.querySelector<HTMLElement>('[role="menu"]');
+
+test('phone presentation helper: phone width, card or sheet, popover mode, zoom origin', () => {
+  viewport('phone');
+  assert.equal(isPhoneViewport(win as Window), true);
+  viewport('desktop');
+  assert.equal(isPhoneViewport(win as Window), false);
+  assert.equal(isPhoneViewport(undefined), false, 'no window: never a phone');
+  assert.equal(isPhoneViewport({ matchMedia: () => { throw new Error('nope'); } } as unknown as Window), false);
+
+  assert.equal(menuPresentation(false, { items: 30, hasField: true }), null, 'desktop keeps the dropdown');
+  assert.equal(menuPresentation(true, { items: PHONE_MENU_MAX_ITEMS }), 'menu', 'seven items: a card');
+  assert.equal(menuPresentation(true, { items: PHONE_MENU_MAX_ITEMS + 1 }), 'sheet', 'eight items: a sheet');
+  assert.equal(menuPresentation(true, { items: 2, hasField: true }), 'sheet', 'a text field: a sheet');
+  assert.equal(menuPresentation(true, { items: 2, sub: true }), 'sheet', 'a submenu: a sheet');
+
+  assert.equal(popoverPresentation(true), 'sheet');
+  assert.equal(popoverPresentation(true, 'anchored'), null);
+  assert.equal(popoverPresentation(false), null);
+
+  assert.equal(zoomOrigin('bottom', 'start'), 'left top');
+  assert.equal(zoomOrigin('bottom', 'end'), 'right top');
+  assert.equal(zoomOrigin('top', 'center'), 'center bottom');
+  assert.equal(zoomOrigin('right', 'start'), 'left top');
+  const floating = { top: 40, left: 12 };
+  assert.deepEqual(phonePanelStyle('sheet', floating, 'bottom', 'start'), {}, 'a sheet takes no top/left');
+  assert.deepEqual(phonePanelStyle('menu', floating, 'bottom', 'end'), { top: 40, left: 12, transformOrigin: 'right top' });
+  assert.equal(phonePanelStyle(null, floating, 'bottom', 'start'), floating, 'desktop: the floating style as is');
+});
+
+test('a short menu on a phone is a card over a veil in the same layer root; keycaps are hidden by the phone rules', async () => {
+  viewport('phone');
+  const { shadow } = await mountInShadow(<RowMenu count={3} />);
+  await click(shadow.getElementById('trigger')!);
+  const menu = menuOf(shadow)!;
+  assert.equal(menu.getAttribute('data-nui-phone'), 'menu');
+  assert.ok(menu.style.top !== '' && menu.style.left !== '', 'the card stays at its trigger');
+  assert.equal(menu.style.transformOrigin, 'left top', 'it zooms out of the trigger');
+  const veil = shadow.querySelector<HTMLElement>('[data-nui-phone-veil]')!;
+  assert.ok(veil, 'a veil behind the card');
+  assert.equal(veil.getAttribute('data-nui-phone-veil'), 'menu');
+  assert.equal(veil.parentElement, menu.parentElement, 'in the Space layer root, not the page body');
+  assert.ok(veil.parentElement!.hasAttribute(LAYER_ROOT_ATTRIBUTE));
+  assert.equal(doc.body.querySelector('[data-nui-phone-veil]'), null);
+  assert.ok(menu.querySelector('.nui-menu-keys'), 'the keycap is still drawn (keys work on an attached keyboard)');
+  assert.match(toolkitCss, /\.nui-menu\[data-nui-phone\] :is\(\.nui-menu-keys, \.nui-menu-hint\) \{ display: none; \}/,
+    'and hidden on a phone');
+});
+
+test('a long menu, or one with a text field, is a sheet on a phone with no top/left', async () => {
+  viewport('phone');
+  const { shadow } = await mountInShadow(<RowMenu count={PHONE_MENU_MAX_ITEMS + 1} />);
+  await click(shadow.getElementById('trigger')!);
+  let menu = menuOf(shadow)!;
+  assert.equal(menu.getAttribute('data-nui-phone'), 'sheet');
+  assert.equal(menu.style.top, '');
+  assert.equal(menu.style.left, '');
+  assert.equal(shadow.querySelector('[data-nui-phone-veil]')!.getAttribute('data-nui-phone-veil'), 'sheet');
+
+  const field = await mountInShadow(<RowMenu count={2} withField />);
+  await click(field.shadow.getElementById('trigger')!);
+  menu = menuOf(field.shadow)!;
+  assert.equal(menu.getAttribute('data-nui-phone'), 'sheet', 'a text field makes it a sheet');
+});
+
+test('a tap on the menu veil closes only the menu, and nothing under it gets the tap', async () => {
+  viewport('phone');
+  let underneath = 0;
+  let outsidePresses = 0;
+  const { shadow } = await mountInShadow(
+    <>
+      <button type="button" id="under" onClick={() => { underneath += 1; }}>Under</button>
+      <Popover label="Filters" trigger={<button type="button" id="open">Filters</button>}
+        content={<RowMenu count={2} />} />
+    </>,
+  );
+  const onDocPress = () => { outsidePresses += 1; };
+  doc.addEventListener('pointerdown', onDocPress, true);
+  try {
+    await click(shadow.getElementById('open')!);
+    assert.equal(shadow.querySelector('.nui-popover')!.getAttribute('data-nui-phone'), 'sheet');
+    await click(shadow.getElementById('trigger')!);
+    assert.ok(menuOf(shadow), 'the menu opened over the popover sheet');
+    const veil = shadow.querySelector<HTMLElement>('[data-nui-phone-veil="menu"]')!;
+    await tap(veil, shadow.getElementById('under')!);
+    assert.equal(menuOf(shadow), null, 'the menu closed');
+    assert.ok(shadow.querySelector('.nui-popover'), 'the popover under it stays open');
+    assert.equal(underneath, 0, 'the click that followed was swallowed');
+    assert.equal(outsidePresses, 0, 'the press never reached the page');
+    assert.equal(shadow.getElementById('trigger')!.getAttribute('aria-expanded'), 'false');
+  } finally {
+    doc.removeEventListener('pointerdown', onDocPress, true);
+  }
+  await tap(shadow.getElementById('under')!);
+  assert.equal(underneath, 1, 'the next tap reaches the page again');
+});
+
+test('a submenu on a phone opens as a sheet; its scrim closes the submenu only', async () => {
+  viewport('phone');
+  const { shadow } = await mountInShadow(
+    <Menu label="Row actions" trigger={<button type="button" id="trigger">More</button>}>
+      <Menu.Item onSelect={() => {}}>Rename</Menu.Item>
+      <Menu.Sub label="Move to">
+        <Menu.Item onSelect={() => {}}>Inbox</Menu.Item>
+        <Menu.Item onSelect={() => {}}>Archive</Menu.Item>
+      </Menu.Sub>
+    </Menu>,
+  );
+  await click(shadow.getElementById('trigger')!);
+  const sub = [...shadow.querySelectorAll<HTMLElement>('[aria-haspopup="menu"]')].find((item) => item.textContent?.includes('Move to'))!;
+  await click(sub);
+  const panels = [...shadow.querySelectorAll<HTMLElement>('[role="menu"]')];
+  assert.equal(panels.length, 2);
+  assert.deepEqual(panels.map((panel) => panel.getAttribute('data-nui-phone')), ['menu', 'sheet']);
+  const scrim = [...shadow.querySelectorAll<HTMLElement>('[data-nui-phone-veil]')].at(-1)!;
+  assert.equal(scrim.getAttribute('data-nui-phone-veil'), 'sheet');
+  await tap(scrim);
+  assert.equal(shadow.querySelectorAll('[role="menu"]').length, 1, 'the submenu closed, the menu stays');
+});
+
+test('a popover on a phone is a sheet over a scrim; phone="anchored" keeps its placement', async () => {
+  viewport('phone');
+  const { shadow } = await mountInShadow(
+    <>
+      <Popover label="Sheet" trigger={<button type="button" id="sheet">Sheet</button>} content={<p>Body</p>} />
+      <Popover phone="anchored" label="Anchored" trigger={<button type="button" id="anchored">Anchored</button>}
+        content={<p>Body</p>} />
+    </>,
+  );
+  await click(shadow.getElementById('sheet')!);
+  let panel = shadow.querySelector<HTMLElement>('.nui-popover')!;
+  assert.equal(panel.getAttribute('data-nui-phone'), 'sheet');
+  assert.equal(panel.style.top, '');
+  assert.equal(panel.style.left, '');
+  const scrim = shadow.querySelector<HTMLElement>('[data-nui-phone-veil="sheet"]')!;
+  assert.equal(scrim.parentElement, panel.parentElement);
+  await tap(scrim);
+  assert.equal(shadow.querySelector('.nui-popover'), null, 'a tap on the scrim closes it');
+
+  await click(shadow.getElementById('anchored')!);
+  panel = shadow.querySelector<HTMLElement>('.nui-popover')!;
+  assert.equal(panel.hasAttribute('data-nui-phone'), false);
+  assert.ok(panel.style.top !== '' && panel.style.left !== '', 'placed at its trigger as on desktop');
+  assert.equal(shadow.querySelector('[data-nui-phone-veil]'), null, 'no scrim');
+});
+
+test('a phone panel keeps its shape while open when the viewport turns wide', async () => {
+  viewport('phone');
+  const { shadow } = await mountInShadow(<RowMenu count={3} />);
+  await click(shadow.getElementById('trigger')!);
+  viewport('desktop');
+  const item = shadow.querySelector<HTMLElement>('[role="menuitem"]')!;
+  await act(async () => { item.dispatchEvent(new dom.window.MouseEvent('pointermove', { bubbles: true, composed: true })); });
+  assert.equal(menuOf(shadow)!.getAttribute('data-nui-phone'), 'menu', 'latched while open');
+  await act(async () => { item.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true })); });
+  await click(shadow.getElementById('trigger')!);
+  assert.equal(menuOf(shadow)!.hasAttribute('data-nui-phone'), false, 'read again on the next open');
+});
+
+test('a phone menu counts its disabled rows and keeps its shape while open when rows turn on or arrive', async () => {
+  viewport('phone');
+  const disabled = await mountInShadow(
+    <Menu label="Options" trigger={<button type="button" id="trigger">More</button>}>
+      {Array.from({ length: PHONE_MENU_MAX_ITEMS + 1 }, (_, index) => (
+        <Menu.Item key={index} disabled={index > 2} onSelect={() => {}}>{`Option ${index + 1}`}</Menu.Item>
+      ))}
+    </Menu>,
+  );
+  await click(disabled.shadow.getElementById('trigger')!);
+  assert.equal(menuOf(disabled.shadow)!.getAttribute('data-nui-phone'), 'sheet', 'eight rows, five of them disabled: a sheet');
+
+  let grow: () => void = () => {};
+  function Growing() {
+    const [count, setCount] = useState(3);
+    grow = () => setCount(PHONE_MENU_MAX_ITEMS + 2);
+    return (
+      <Menu label="Options" trigger={<button type="button" id="trigger">More</button>}>
+        {Array.from({ length: count }, (_, index) => <Menu.Item key={index} onSelect={() => {}}>{`Option ${index + 1}`}</Menu.Item>)}
+      </Menu>
+    );
+  }
+  const growing = await mountInShadow(<Growing />);
+  await click(growing.shadow.getElementById('trigger')!);
+  assert.equal(menuOf(growing.shadow)!.getAttribute('data-nui-phone'), 'menu');
+  await act(async () => { grow(); });
+  assert.equal(menuOf(growing.shadow)!.querySelectorAll('[role="menuitem"]').length, PHONE_MENU_MAX_ITEMS + 2);
+  assert.equal(menuOf(growing.shadow)!.getAttribute('data-nui-phone'), 'menu', 'still the card it opened as');
+});
+
+test('a phone sheet and its veil cover the screen even inside a transformed ancestor, and rise above the keyboard', async () => {
+  viewport('phone');
+  const view = dom.window as unknown as { innerWidth: number; innerHeight: number; visualViewport?: unknown };
+  const size = { width: view.innerWidth, height: view.innerHeight };
+  Object.defineProperty(dom.window, 'innerWidth', { value: 390, configurable: true });
+  Object.defineProperty(dom.window, 'innerHeight', { value: 844, configurable: true });
+  const visual = Object.assign(new dom.window.EventTarget(), { width: 390, height: 500, offsetTop: 0, offsetLeft: 0 });
+  Object.defineProperty(dom.window, 'visualViewport', { value: visual, configurable: true });
+  try {
+    const { shadow } = await mountInShadow(<RowMenu count={PHONE_MENU_MAX_ITEMS + 1} />);
+    const host = doc.getElementById('host')!;
+    host.style.transform = 'translateX(0px)';
+    host.getBoundingClientRect = () => ({ left: 20, top: 100, right: 370, bottom: 600, width: 350, height: 500, x: 20, y: 100,
+      toJSON() {} }) as DOMRect;
+    Object.defineProperty(host, 'clientWidth', { value: 350, configurable: true });
+    Object.defineProperty(host, 'clientHeight', { value: 500, configurable: true });
+    await click(shadow.getElementById('trigger')!);
+    const menu = menuOf(shadow)!;
+    assert.equal(menu.getAttribute('data-nui-phone'), 'sheet');
+    assert.equal(menu.style.getPropertyValue('--nui-phone-dl'), '-20px', 'moved back to the screen\'s left edge');
+    assert.equal(menu.style.getPropertyValue('--nui-phone-dr'), '-20px', 'and to its right edge');
+    assert.equal(menu.style.getPropertyValue('--nui-phone-db'), '-244px', 'and to its bottom');
+    assert.equal(menu.style.getPropertyValue('--nui-phone-kb'), '344px', 'above the keyboard');
+    const veil = shadow.querySelector<HTMLElement>('[data-nui-phone-veil]')!;
+    assert.equal(veil.style.left, '-20px');
+    assert.equal(veil.style.top, '-100px');
+    assert.equal(veil.style.width, '390px');
+    assert.equal(veil.style.height, '844px');
+    assert.match(toolkitCss, /bottom: calc\(max\(8px, env\(safe-area-inset-bottom\)\) \+ var\(--nui-phone-db, 0px\) \+ var\(--nui-phone-kb, 0px\)\)/);
+  } finally {
+    Object.defineProperty(dom.window, 'innerWidth', { value: size.width, configurable: true });
+    Object.defineProperty(dom.window, 'innerHeight', { value: size.height, configurable: true });
+    Object.defineProperty(dom.window, 'visualViewport', { value: undefined, configurable: true });
+  }
+});
+
+test('desktop: menus and popovers carry no phone attribute and draw no veil', async () => {
+  for (const kind of ['desktop', 'none'] as const) {
+    if (kind === 'desktop') viewport('desktop');
+    else win.matchMedia = undefined;
+    const { shadow } = await mountInShadow(
+      <>
+        <RowMenu count={PHONE_MENU_MAX_ITEMS + 3} />
+        <Popover label="Filters" trigger={<button type="button" id="open">Filters</button>} content={<p>Body</p>} />
+      </>,
+    );
+    await click(shadow.getElementById('trigger')!);
+    const menu = menuOf(shadow)!;
+    assert.equal(menu.hasAttribute('data-nui-phone'), false, kind);
+    assert.equal(menu.style.transformOrigin, '', kind);
+    assert.ok(menu.style.top !== '', kind);
+    await act(async () => { menu.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true })); });
+    await click(shadow.getElementById('open')!);
+    assert.equal(shadow.querySelector('.nui-popover')!.hasAttribute('data-nui-phone'), false, kind);
+    assert.equal(shadow.querySelector('[data-nui-phone-veil]'), null, kind);
+  }
+});

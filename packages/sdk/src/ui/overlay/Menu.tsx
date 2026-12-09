@@ -28,19 +28,25 @@ import { ROOT_OWNER, safeWhen } from '../engine/registry';
 import type { OwnerKind, ShortcutDef } from '../engine/types';
 import { Keycap, KeycapSurface } from '../keycap';
 import { Icon, renderIcon } from '../icons';
-import { cx, deepActiveElement, flag, useLatest, useStableId, useT } from '../util';
+import { cx, deepActiveElement, flag, useIsoLayoutEffect, useLatest, useStableId, useT } from '../util';
 import { useFloatingStyle, useOutsidePress } from './floating';
 import { findLayerRoot, usePinnedLayerRoot } from './layerRoot';
+import { menuPresentation, phonePanelStyle, usePhoneFrame, usePhoneLatch, useVeilPress } from './phone';
 import type { Align, Side } from './position';
 import { cloneTrigger } from './trigger';
 
 const ITEM_SELECTOR = '[data-nui-menu-item]';
+/** A text field in a menu makes it a sheet on a phone (the keyboard would cover a card). */
+const FIELD_SELECTOR = 'input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), textarea, select, '
+  + '[contenteditable]:not([contenteditable="false"]), [role="combobox"], [role="searchbox"]';
 
 interface MenuTree {
   /** Closes the whole menu (every submenu included). */
   close(options?: { focusTrigger?: boolean }): void;
   isOpen: boolean;
   panels: Set<HTMLElement>;
+  /** Opened at phone width (latched while open): panels show as a card or a sheet (phone.ts). */
+  phone: boolean;
 }
 
 interface PanelContextValue {
@@ -116,16 +122,39 @@ function focusItem(panel: HTMLElement | null, which: 'first' | 'last' | 'next' |
   next?.focus({ preventScroll: false });
 }
 
-function MenuPanel({ open, anchor, side, align, label, className, tree, onKeyDownExtra, children, layerRoot, id }: {
+function MenuPanel({ open, anchor, side, align, label, className, tree, onKeyDownExtra, children, layerRoot, id, sub = false,
+  onVeilPress }: {
   open: boolean; anchor: React.RefObject<HTMLElement | null>; side: Side; align: Align; label?: Words | string;
   className?: string; tree: MenuTree; onKeyDownExtra?: (event: ReactKeyboardEvent<HTMLDivElement>) => boolean;
-  children: ReactNode; layerRoot: HTMLElement | null; id: string;
+  children: ReactNode; layerRoot: HTMLElement | null; id: string; sub?: boolean;
+  /** On a phone, a press on the veil or scrim behind the panel: closes this panel only. */
+  onVeilPress: () => void;
 }) {
   const t = useT();
   const platform = useToolkitPlatform();
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const veilRef = useRef<HTMLDivElement | null>(null);
   const [openSub, setOpenSub] = useState<string | null>(null);
-  const { style, side: placedSide } = useFloatingStyle(open && !!layerRoot, anchor, panelRef, { side, align, offset: side === 'right' || side === 'left' ? 2 : 4 });
+  // On a phone, what the panel holds decides card or sheet: read once it is in the page (before it paints) and kept
+  // while it is open, so an option turning on or a list loading never swaps a card for a sheet under the finger.
+  const [content, setContent] = useState<{ items: number; hasField: boolean } | null>(null);
+  const presentation = menuPresentation(tree.phone, { ...(content ?? { items: 0, hasField: false }), sub });
+  const { style: floatingStyle, side: placedSide } = useFloatingStyle(open && !!layerRoot && presentation !== 'sheet', anchor,
+    panelRef, { side, align, offset: side === 'right' || side === 'left' ? 2 : 4 });
+  const frame = usePhoneFrame(panelRef, open && !!layerRoot && presentation !== null, presentation === 'sheet');
+  const style = { ...phonePanelStyle(presentation, floatingStyle, placedSide, align), ...frame.panel };
+  useIsoLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (!open) {
+      if (content) setContent(null);
+      return;
+    }
+    if (!tree.phone || !panel || content) return;
+    // Every row counts, disabled ones too: each takes 44px of the screen.
+    const rows = Array.from(panel.querySelectorAll(ITEM_SELECTOR)).filter((item) => item.closest('.nui-menu') === panel).length;
+    setContent({ items: rows, hasField: !!panel.querySelector(FIELD_SELECTOR) });
+  });
+  useVeilPress(veilRef, open && !!layerRoot && presentation !== null, onVeilPress);
   const typeahead = useRef<{ text: string; at: number }>({ text: '', at: 0 });
 
   // Registered once the panel is in the page. On a first open the layer root arrives a render after `open`, and a
@@ -195,28 +224,33 @@ function MenuPanel({ open, anchor, side, align, label, className, tree, onKeyDow
   };
 
   return createPortal(
-    <PanelContext.Provider value={panelContext}>
-      <KeycapSurface on="discreet">
-        <div
-          ref={panelRef}
-          id={id}
-          role="menu"
-          aria-label={label ? t(label) : undefined}
-          aria-orientation="vertical"
-          tabIndex={-1}
-          data-notis-escape-owned=""
-          data-notis-floating=""
-          data-state="open"
-          data-side={placedSide}
-          className={cx('nui-menu', className)}
-          style={style}
-          onKeyDown={onKeyDown}
-          onContextMenu={(event) => event.preventDefault()}
-        >
-          {children}
-        </div>
-      </KeycapSurface>
-    </PanelContext.Provider>,
+    <>
+      {presentation ? <div ref={veilRef} className="nui-phone-veil" data-nui-phone-veil={presentation} aria-hidden="true"
+        style={frame.veil} /> : null}
+      <PanelContext.Provider value={panelContext}>
+        <KeycapSurface on="discreet">
+          <div
+            ref={panelRef}
+            id={id}
+            role="menu"
+            aria-label={label ? t(label) : undefined}
+            aria-orientation="vertical"
+            tabIndex={-1}
+            data-notis-escape-owned=""
+            data-notis-floating=""
+            data-state="open"
+            data-side={placedSide}
+            data-nui-phone={presentation ?? undefined}
+            className={cx('nui-menu', className)}
+            style={style}
+            onKeyDown={onKeyDown}
+            onContextMenu={(event) => event.preventDefault()}
+          >
+            {children}
+          </div>
+        </KeycapSurface>
+      </PanelContext.Provider>
+    </>,
     layerRoot,
   );
 }
@@ -397,6 +431,7 @@ function MenuRoot({ trigger, anchor, children, align = 'start', side = 'bottom',
   const id = useStableId('nui-menu');
   const latest = useLatest({ onOpenChange, controlled: controlledOpen !== undefined });
   const panels = useRef(new Set<HTMLElement>()).current;
+  const phone = usePhoneLatch(open);
   if (!trigger) triggerRef.current = resolveAnchor(anchor);
   useMenuAccelerators({
     id, enabled: accelerators, children, open,
@@ -411,6 +446,7 @@ function MenuRoot({ trigger, anchor, children, align = 'start', side = 'bottom',
   const tree = useMemo<MenuTree>(() => ({
     isOpen: open,
     panels,
+    phone,
     close: ({ focusTrigger = false } = {}) => {
       const panelList = Array.from(panels);
       const active = deepActiveElement(triggerRef.current?.getRootNode() as Document | ShadowRoot | undefined);
@@ -418,7 +454,7 @@ function MenuRoot({ trigger, anchor, children, align = 'start', side = 'bottom',
       setOpen(false);
       if ((focusTrigger || focusInside) && triggerRef.current) triggerRef.current.focus({ preventScroll: true });
     },
-  }), [open, panels, setOpen]);
+  }), [open, panels, phone, setOpen]);
 
   useEffect(() => {
     if (!open) return;
@@ -468,7 +504,7 @@ function MenuRoot({ trigger, anchor, children, align = 'start', side = 'bottom',
     <TreeContext.Provider value={tree}>
       {triggerNode}
       <MenuPanel open={open} anchor={triggerRef} side={side} align={align} label={label} className={className}
-        tree={tree} layerRoot={layerRoot} id={id}>
+        tree={tree} layerRoot={layerRoot} id={id} onVeilPress={() => tree.close()}>
         {children}
       </MenuPanel>
     </TreeContext.Provider>
@@ -583,6 +619,8 @@ function MenuSub({ label, icon, disabled, children, menuLabel }: MenuSubProps) {
         className="nui-menu-item"
         onPointerMove={(event) => {
           if (disabled) return;
+          // A finger moving on a phone menu scrolls it; the submenu opens on a tap only.
+          if (tree?.phone && event.pointerType === 'touch') return;
           event.currentTarget.focus({ preventScroll: true });
           if (hoverTimer.current) clearTimeout(hoverTimer.current);
           hoverTimer.current = setTimeout(() => parent.setOpenSub(id), 120);
@@ -603,6 +641,11 @@ function MenuSub({ label, icon, disabled, children, menuLabel }: MenuSubProps) {
         tree={tree}
         layerRoot={layerRoot}
         id={panelId}
+        sub
+        onVeilPress={() => {
+          parent.setOpenSub(null);
+          itemRef.current?.focus({ preventScroll: true });
+        }}
         onKeyDownExtra={(event) => {
           if (event.key !== 'ArrowLeft') return false;
           if ((event.target as Element).closest?.('.nui-menu')?.id !== panelId) return false;

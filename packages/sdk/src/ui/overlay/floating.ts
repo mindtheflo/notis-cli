@@ -31,26 +31,37 @@ function holdsFixed(style: CSSStyleDeclaration): boolean {
 }
 
 /**
- * Where (0, 0) of `position: fixed` is for `panel`, in viewport coordinates: the screen's corner, or the padding box of
- * an ancestor (shadow hosts included) whose transform (or translate, rotate, scale), filter or containment holds fixed
- * descendants, as a host panel sliding in does. A menu placed from its button's screen position is moved back by it.
+ * The box `position: fixed` resolves against for `panel`, in viewport coordinates: the screen (`held` false), or the
+ * padding box of an ancestor (shadow hosts included) whose transform (or translate, rotate, scale), filter or
+ * containment holds fixed descendants, as a host panel sliding in does.
  */
-export function fixedOrigin(panel: Element): { x: number; y: number } {
+export function fixedFrame(panel: Element): { x: number; y: number; width: number; height: number; held: boolean } {
   const view = panel.ownerDocument.defaultView;
-  if (!view) return { x: 0, y: 0 };
+  const screen = { x: 0, y: 0, width: view?.innerWidth || 0, height: view?.innerHeight || 0, held: false };
+  if (!view) return screen;
   let node: Node | null = panel.parentNode;
   while (node) {
     if (node instanceof view.Element) {
       if (holdsFixed(view.getComputedStyle(node))) {
         const rect = node.getBoundingClientRect();
         const box = node as HTMLElement;
-        return { x: rect.left + (box.clientLeft || 0) - (box.scrollLeft || 0), y: rect.top + (box.clientTop || 0) - (box.scrollTop || 0) };
+        return { x: rect.left + (box.clientLeft || 0) - (box.scrollLeft || 0), y: rect.top + (box.clientTop || 0) - (box.scrollTop || 0),
+          width: box.clientWidth || rect.width, height: box.clientHeight || rect.height, held: true };
       }
       node = node.parentNode;
     } else if (typeof view.ShadowRoot !== 'undefined' && node instanceof view.ShadowRoot) node = node.host;
     else break;
   }
-  return { x: 0, y: 0 };
+  return screen;
+}
+
+/**
+ * Where (0, 0) of `position: fixed` is for `panel`, in viewport coordinates (`fixedFrame`). A menu placed from its
+ * button's screen position is moved back by it.
+ */
+export function fixedOrigin(panel: Element): { x: number; y: number } {
+  const { x, y } = fixedFrame(panel);
+  return { x, y };
 }
 
 /** Fixed-position style for `panel` next to `anchor` while open; follows scroll and resize. */

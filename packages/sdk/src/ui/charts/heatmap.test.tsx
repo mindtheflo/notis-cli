@@ -296,7 +296,8 @@ const css = readFileSync(new URL('../toolkit.css', import.meta.url), 'utf8');
 test('CalendarHeatmap CSS: its own section, a focused day grows and an empty one fills in (no ring), it scrolls inside itself', () => {
   const at = css.indexOf('/* == section: calendar heatmap (charts) == */');
   assert.ok(at > 0);
-  const section = css.slice(at);
+  const next = css.indexOf('/* == section:', at + 1);
+  const section = css.slice(at, next < 0 ? undefined : next);
   assert.match(section, /\.nui-heat-cell:focus-visible \{[^}]*transform: scale\(1\.25\)/);
   assert.match(section, /\.nui-heat-cell:not\(\[data-level\]\):not\(\[data-neutral\]\):not\(\[data-out\]\):focus-visible \{ background: /);
   assert.doesNotMatch(section, /:focus[^{}]*\{[^}]*(box-shadow|outline:(?!\s*none))/, 'focus draws no ring or outline');

@@ -2062,3 +2062,59 @@ button.nui-heat-cell { cursor: pointer; }
 .nui-heat-swatch { --nui-heat-cell: 10px; flex: none; }
 @container (max-width: 480px) { .nui-heat-body { --nui-heat-gap: 2px; } }
 @media (prefers-reduced-motion: reduce) { .nui-heat-cell { transition: none; } }
+
+/* == section: phone overlays (LAY-048) == */
+/* Under 576px Menu and Popover mark their panel `data-nui-phone` (overlay/phone.ts): a short menu is an iOS context-menu
+ * card over a light veil, a long menu, a menu with a text field and a popover a sheet at the bottom over a scrim. Every
+ * rule here is scoped to those attributes, so the desktop panels never change. Kept last: it wins the equal-specificity
+ * rules of panels that style their popover (.nui-pp-pop, .nui-field-search-panel). */
+.nui-phone-veil { position: fixed; inset: 0; z-index: 66; background: rgb(0 0 0 / .12); touch-action: none; -webkit-tap-highlight-color: transparent; }
+.nui-phone-veil[data-nui-phone-veil="sheet"] { background: rgb(0 0 0 / .32); }
+.nui-menu[data-nui-phone], .nui-popover[data-nui-phone] { -webkit-tap-highlight-color: transparent; overscroll-behavior: contain; }
+/* The card: frosted, 14px corners, 44px rows of 17px text. */
+.nui-menu[data-nui-phone="menu"] { min-width: 250px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); padding: 0; border-radius: 14px;
+  background: hsl(var(--popover) / .8); -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: 0 0 0 .5px hsl(var(--foreground) / .08), 0 12px 40px rgb(0 0 0 / .18); }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .nui-menu[data-nui-phone="menu"] { background: hsl(var(--popover)); } }
+/* The sheets: 8px from the sides, above the home indicator, 20px corners, scrolling past 70% (menu) or 80% (popover) of the screen. */
+/* --nui-phone-dl/dr/db move it back when an ancestor holds fixed children; --nui-phone-kb lifts it above the iOS keyboard
+ * (overlay/phone.ts usePhoneFrame). */
+.nui-menu[data-nui-phone="sheet"], .nui-popover[data-nui-phone="sheet"] { top: auto; left: calc(8px + var(--nui-phone-dl, 0px)); right: calc(8px + var(--nui-phone-dr, 0px));
+  bottom: calc(max(8px, env(safe-area-inset-bottom)) + var(--nui-phone-db, 0px) + var(--nui-phone-kb, 0px)); width: auto; min-width: 0; max-width: none;
+  border-radius: 20px; overflow-y: auto; background: hsl(var(--popover)); box-shadow: 0 0 0 .5px hsl(var(--foreground) / .08), 0 -4px 32px rgb(0 0 0 / .16); }
+.nui-menu[data-nui-phone="sheet"] { max-height: 70vh; max-height: min(70dvh, calc(100dvh - var(--nui-phone-kb, 0px) - 16px)); padding: 6px 0; }
+.nui-popover[data-nui-phone="sheet"] { max-height: 80vh; max-height: min(80dvh, calc(100dvh - var(--nui-phone-kb, 0px) - 16px)); }
+.nui-menu[data-nui-phone] .nui-menu-item, .nui-popover[data-nui-phone] .nui-menu-item { height: auto; min-height: 44px; padding: 0 16px; gap: 12px; border-radius: 0; font-size: 17px; line-height: 22px; letter-spacing: -.01em; }
+.nui-menu[data-nui-phone] .nui-menu-item > .nui-icon, .nui-popover[data-nui-phone] .nui-menu-item > .nui-icon { font-size: 20px; color: hsl(var(--foreground)); }
+.nui-menu[data-nui-phone] .nui-menu-item[data-tone="danger"], .nui-menu[data-nui-phone] .nui-menu-item[data-tone="danger"] > .nui-icon { color: hsl(var(--nui-tone-danger, var(--destructive))); }
+.nui-menu[data-nui-phone] .nui-menu-item:hover:not([aria-disabled="true"]):not([data-active]):not([aria-expanded="true"]):not(:focus-visible) { background: transparent; }
+.nui-menu[data-nui-phone] .nui-menu-item:active:not([aria-disabled="true"]), .nui-menu[data-nui-phone] .nui-menu-item:focus-visible,
+.nui-menu[data-nui-phone] .nui-menu-item[data-active], .nui-menu[data-nui-phone] .nui-menu-item[aria-expanded="true"] { background: hsl(var(--foreground) / .08); }
+.nui-menu[data-nui-phone] .nui-menu-check, .nui-popover[data-nui-phone] .nui-menu-check { font-size: 20px; }
+.nui-menu[data-nui-phone] .nui-menu-caret { font-size: 15px; }
+.nui-menu[data-nui-phone] .nui-menu-sep { height: 1px; margin: 0; background: hsl(var(--foreground) / .12); }
+/* Dark: the card and sheets lift off the page as the Portal's phone sheets do (phone-sheet.css), over darker veils. */
+:is(.dark, [data-notis-theme="dark"]) .nui-phone-veil, :host([data-notis-theme="dark"]) .nui-phone-veil { background: rgb(0 0 0 / .3); }
+:is(.dark, [data-notis-theme="dark"]) .nui-phone-veil[data-nui-phone-veil="sheet"], :host([data-notis-theme="dark"]) .nui-phone-veil[data-nui-phone-veil="sheet"] { background: rgb(0 0 0 / .5); }
+:is(.dark, [data-notis-theme="dark"]) .nui-menu[data-nui-phone="menu"], :host([data-notis-theme="dark"]) .nui-menu[data-nui-phone="menu"] { background: hsl(0 0% 17% / .84);
+  box-shadow: 0 0 0 .5px hsl(0 0% 100% / .12), 0 12px 40px rgb(0 0 0 / .5); }
+:is(.dark, [data-notis-theme="dark"]) :is(.nui-menu, .nui-popover)[data-nui-phone="sheet"], :host([data-notis-theme="dark"]) :is(.nui-menu, .nui-popover)[data-nui-phone="sheet"] {
+  background: hsl(0 0% 13%); box-shadow: 0 0 0 .5px hsl(0 0% 100% / .08), 0 -4px 32px rgb(0 0 0 / .5); }
+/* No keyboard on a phone: keycaps and key hints go; the keys still work on an attached keyboard. */
+.nui-menu[data-nui-phone] :is(.nui-menu-keys, .nui-menu-hint) { display: none; }
+/* Inside a popover sheet: 17px text in fields so iOS never zooms, option lists as tall as the sheet allows. */
+.nui-popover[data-nui-phone="sheet"] .nui-field-search { height: 40px; font-size: 17px; }
+.nui-popover.nui-field-search-panel[data-nui-phone="sheet"] { overflow: hidden; }
+.nui-popover[data-nui-phone="sheet"] .nui-field-options { flex: 1 1 auto; min-height: 0; max-height: none; }
+.nui-popover[data-nui-phone="sheet"] .nui-pp-presets { width: auto; }
+.nui-popover[data-nui-phone="sheet"] .nui-pp-panel:not([data-one]) { flex-direction: column; }
+.nui-popover[data-nui-phone="sheet"] .nui-pp-panel:not([data-one]) > .nui-pp-presets { border-right: 0; }
+.nui-popover[data-nui-phone="sheet"] .nui-pp-opt { min-height: 44px; font-size: 17px; line-height: 22px; }
+@media (prefers-reduced-motion: no-preference) {
+  .nui-phone-veil { animation: nui-phone-fade 200ms ease-out both; }
+  .nui-menu[data-nui-phone="menu"] { animation: nui-phone-zoom 240ms cubic-bezier(.2, .9, .25, 1.15) both; }
+  :is(.nui-menu, .nui-popover)[data-nui-phone="sheet"] { animation: nui-phone-rise 300ms cubic-bezier(.2, .9, .25, 1) both; }
+}
+@keyframes nui-phone-fade { from { opacity: 0; } }
+@keyframes nui-phone-zoom { from { opacity: 0; transform: scale(.85); } }
+@keyframes nui-phone-rise { from { opacity: 0; transform: translateY(24px); } }
