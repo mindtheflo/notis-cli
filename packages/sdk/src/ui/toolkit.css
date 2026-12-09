@@ -117,6 +117,60 @@
 .nui-row:is([data-open], [data-cursor]) { background: var(--nui-row-open); }
 .nui-row:is([data-open], [data-cursor])[data-selected] { background: var(--nui-row-selopen); }
 
+/* == ListReader on a touch phone (Flo, 2026-12-08: "a modern purely native app"): 44px targets in the list's tab row and
+   toolbar, a large title that scrolls away with the list, and one navigation bar over an open item (the keyboard's
+   Previous and Next arrows and a second close button are desktop tools; Back and the edge swipe close it). == */
+.nui-lr-large-title { display: none; }
+@media (max-width: 1023px) and (pointer: coarse) {
+  /* A phone has no keyboard to press them with: menus and bars drop their keycaps. */
+  .nui-kbd-group.nui-kbd-group { display: none; }
+  .nui-lr :is(.nui-tabrow, .nui-lr-toolbar) { min-height: 52px; height: auto; padding-inline: 8px; gap: 2px; }
+  .nui-lr :is(.nui-tabrow, .nui-lr-toolbar) :is(.nui-pill, .nui-tab) { height: 36px; padding: 0 12px; border-radius: 18px; font-size: 15px; }
+  .nui-lr :is(.nui-tabrow, .nui-lr-toolbar) :is(.nui-icon-btn, .nui-om-btn) { width: 44px; min-width: 44px; height: 44px; font-size: 20px; border-radius: 22px; }
+  /* A page's own toolbar buttons (help, filters) are plain buttons: they reach 44px too, keeping their width when labelled. */
+  .nui-lr :is(.nui-tabrow, .nui-lr-toolbar) .nui-btn { min-width: 44px; height: 44px; justify-content: center; border-radius: 22px; }
+  /* Held for its menu: the row stays lit while the menu is open, as an iOS context menu lifts it, and nothing after. */
+  .nui-row[data-held] { background: var(--nui-row-open); }
+  .nui-lr-large-title { display: block; flex-shrink: 0; margin: 0; padding: 4px 16px 2px; max-height: 52px; overflow: hidden; font-size: 32px; line-height: 44px; font-weight: 700; letter-spacing: -.02em; color: hsl(var(--foreground)); white-space: nowrap; text-overflow: ellipsis; transition: max-height .22s ease, opacity .18s ease, padding .22s ease; }
+  .nui-lr-list[data-scrolled] > .nui-lr-large-title { max-height: 0; padding-block: 0; opacity: 0; }
+  /* Doubled classes: these sit before the base reader rules, which would otherwise win. */
+  .nui-lr-bar.nui-lr-bar { height: 52px; padding: 0 4px; }
+  .nui-lr-bar :is([data-part="prev"], [data-part="next"]) { display: none; }
+  .nui-lr-bar[data-slide] [data-part="close"] { display: none; }
+  .nui-lr-bar :is(.nui-om-btn, .nui-lr-act, .nui-lr-back) { min-width: 44px; height: 44px; justify-content: center; font-size: 20px; border-radius: 22px; }
+  .nui-lr-bar .nui-lr-act > .nui-icon, .nui-lr-bar .nui-lr-back .nui-icon { font-size: 20px; }
+  .nui-lr-label.nui-lr-label { font-size: 15px; }
+  @container nui-lr-reader (max-width: 480px) { .nui-lr-reader-inner.nui-lr-reader-inner:not([data-fill]) { padding: 16px 16px max(40px, calc(var(--nui-fab-safe-bottom) + 16px)); } }
+}
+@media (prefers-reduced-motion: reduce) { .nui-lr-large-title { transition: none; } }
+/* A touch phone has no keyboard cursor to show: the row a finger last touched (a tap's focus, a held menu that closed)
+   is not lit and shows no "…" unless it is open, held or selected (same phone query as PHONE_TOUCH_QUERY). */
+@media (pointer: coarse) and (max-width: 699px), (pointer: coarse) and (max-height: 499px) {
+  .nui-lr-list div.nui-row[data-cursor]:not([data-open]):not([data-held]):not([data-selected]) { background: transparent; }
+  .nui-lr-list div.nui-row[data-cursor]:not([data-open]):not([data-held]) .nui-row-more:not([aria-expanded="true"]) { opacity: 0; }
+}
+
+/* Swipe actions (touch, rowSwipe.ts): the row slides left over its trailing buttons, which hang off its right edge and
+   grow with the pull; past a full swipe the last one takes the whole width. The row follows the finger, then settles. */
+.nui-lr-scroll:has(> * > .nui-row[data-swiped]), .nui-lr-scroll:has(> .nui-row[data-swiped]) { overflow-x: hidden; }
+.nui-row[data-swiped] { transition: transform .32s cubic-bezier(.2, .9, .25, 1); z-index: 1; }
+.nui-row[data-swiped="drag"] { transition: none; }
+.nui-row-swipe { position: absolute; top: 0; bottom: 0; left: 100%; display: flex; overflow: hidden; }
+.nui-row-swipe-btn { display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  padding: 0 3px; border: 0; margin: 0; font-size: 12px; line-height: 14px; font-weight: 500; letter-spacing: -.01em; color: #fff;
+  background: #8e8e93; transition: flex-grow .2s ease; }
+/* iOS's system grey for a neutral action, darker in dark mode so white text keeps its contrast. */
+:is(.dark, [data-notis-theme="dark"]) .nui-row-swipe-btn:not([data-tone="danger"]) { background: #636366; }
+.nui-row-swipe-btn[data-tone="danger"] { background: hsl(var(--destructive)); }
+.nui-row-swipe-btn:disabled { opacity: .6; }
+.nui-row-swipe-icon { display: inline-flex; align-items: center; justify-content: center; font-size: 20px; width: 20px; height: 20px; }
+.nui-row-swipe-icon > svg { width: 20px; height: 20px; }
+/* French runs longer: a label takes two centred lines before it is cut. */
+.nui-row-swipe-label { display: -webkit-box; max-width: 100%; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; text-align: center; overflow-wrap: anywhere; hyphens: auto; }
+.nui-row-swipe[data-full] > .nui-row-swipe-btn:not([data-last]) { flex-grow: 0; padding: 0; }
+.nui-row-swipe[data-full] > .nui-row-swipe-btn[data-last] { flex-grow: 1; align-items: flex-start; padding-left: 24px; }
+@media (prefers-reduced-motion: reduce) { .nui-row[data-swiped], .nui-row-swipe-btn { transition: none; } }
+
 /* Row anatomy. */
 div.nui-row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 8px 6px 16px; box-sizing: border-box; }
 [data-density="compact"] div.nui-row { min-height: 40px; padding-top: 4px; padding-bottom: 4px; }
@@ -1297,6 +1351,22 @@ div.nui-row:not(.nui-lr-list div.nui-row) { container: nui-row / inline-size; }
 .nui-field-input[readonly]:hover, .nui-field-input[readonly]:focus, .nui-field-textarea[readonly]:hover,
 .nui-field-textarea[readonly]:focus { background: transparent; }
 .nui-field-input::placeholder, .nui-field-textarea::placeholder, .nui-field-placeholder { color: hsl(var(--muted-foreground)); }
+/* Grouped (class `nui-fields-grouped` on EditableFields or FieldList): on a touch phone the rows become an iOS inset
+   group, as Settings draws them: one rounded card, 48px rows, the name at the left in body text and the value at the
+   right, hairlines inset from the left edge. A stacked row (an open editor) takes the card's whole width. */
+@media (max-width: 1023px) and (pointer: coarse) {
+  .nui-fields-grouped .nui-fields-list { gap: 0; border-radius: 12px; background: hsl(var(--foreground) / .045); overflow: hidden; }
+  .nui-fields-grouped .nui-field-row { padding: 4px 16px; min-height: 48px; align-content: center; }
+  .nui-fields-grouped .nui-field-row:not([data-stacked]) { grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; align-items: center; }
+  .nui-fields-grouped .nui-field-row + .nui-field-row { background: linear-gradient(hsl(var(--border)), hsl(var(--border))) no-repeat 16px 0 / calc(100% - 16px) 1px; }
+  .nui-fields-grouped .nui-field-row[data-stacked] { padding-block: 10px 14px; }
+  .nui-fields-grouped .nui-field-label { min-height: 40px; font-size: 16px; line-height: 22px; color: hsl(var(--foreground)); white-space: nowrap; }
+  .nui-fields-grouped .nui-field-row:not([data-stacked]) > .nui-field-value { justify-content: flex-end; min-height: 40px; text-align: right; font-size: 16px; line-height: 22px; color: hsl(var(--muted-foreground)); }
+  .nui-fields-grouped .nui-field-row:not([data-stacked]) > .nui-field-value > .nui-field-hint { flex-basis: 100%; margin-top: -6px; padding-bottom: 6px; text-align: right; font-size: 13px; line-height: 18px; }
+  .nui-fields-grouped .nui-field-trigger { min-height: 40px; margin: 0 -8px 0 0; font-size: 16px; color: inherit; }
+  .nui-fields-grouped .nui-field-trigger > .nui-icon { color: hsl(var(--muted-foreground) / .7); }
+}
+
 /* A filled list (a visitor's form): labels above, every field shows its box at rest, and the list keeps a
  * reading width on a wide page. */
 .nui-fields[data-filled] { max-width: 36rem; }

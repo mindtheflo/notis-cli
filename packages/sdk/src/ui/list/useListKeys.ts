@@ -74,6 +74,8 @@ export interface UseListKeysOptions {
   board?: readonly (readonly string[])[];
   /** A key moved the cursor: J, Down and Right go 'next'; K, Up and Left go 'previous'. Called before `setCursor`. */
   onTravel?: (direction: TravelDirection, to: string) => void;
+  /** Press and hold on touch does this instead of selecting (ListReader `holdAction: 'menu'`). */
+  onHold?: (id: string, row: HTMLElement) => void;
 }
 
 export interface RowDomProps {
@@ -359,8 +361,10 @@ export function useListKeys(options: UseListKeysOptions): { getRowProps(id: stri
       },
       onClickCapture: (event) => {
         if (!longPressed.current) return;
-        // The click that ends a press and hold must not open the row (onClick then resets suppressClick).
+        // The click that ends a press and hold must not open the row. It stops here, so onClick never sees it: the
+        // flag it would have cleared is cleared now, or the next tap would be lost too.
         longPressed.current = false;
+        suppressClick.current = false;
         event.preventDefault();
         event.stopPropagation();
       },
@@ -393,14 +397,23 @@ export function useListKeys(options: UseListKeysOptions): { getRowProps(id: stri
         if (latest.current.cursor !== id) latest.current.setCursor(id);
       },
       onPointerDown: (event) => {
-        if (!latest.current.selection || event.pointerType !== 'touch' || event.button !== 0
+        // A press and hold that ended without a click (a browser that sends none after it) must not eat this one.
+        if (event.pointerType === 'touch') longPressed.current = false;
+        if ((!latest.current.selection && !latest.current.onHold) || event.pointerType !== 'touch' || event.button !== 0
           || isInteractiveTarget(event)) return;
         cancelPress();
+        const row = event.currentTarget;
         press.current = {
           id, x: event.clientX, y: event.clientY,
           timer: setTimeout(() => {
             press.current = null;
-            const { selection: sel, setCursor } = latest.current;
+            const { selection: sel, setCursor, onHold } = latest.current;
+            if (onHold) {
+              // No cursor: on a phone it would stay lit (and show its "…") after the menu closes.
+              longPressed.current = true;
+              onHold(id, row);
+              return;
+            }
             if (!sel) return;
             suppressClick.current = true;
             longPressed.current = true;

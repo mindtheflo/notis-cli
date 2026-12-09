@@ -30,6 +30,7 @@
 
 import {
   startTransition, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type DragEvent as ReactDragEvent,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode, type Ref, type TouchEvent as ReactTouchEvent,
 } from 'react';
 import { elementsAtPoint, startTouchDrag, useFinePointerDrag } from './touchDrag';
@@ -51,7 +52,7 @@ import { useEscapeLayer, useShortcutOwner, useShortcuts } from '../engine/hooks'
 import { ShortcutScope } from '../engine/KeyboardEngine';
 import { continuationOf, stepCursor, travelBetween, type TravelDirection } from '../engine/step';
 import type { ShortcutDef } from '../engine/types';
-import { Icon } from '../icons';
+import { Icon, renderIcon } from '../icons';
 import { Panels, usePanels } from '../layout/Panels';
 import { usePhoneWidth } from '../layout/phoneWidth';
 import { Menu } from '../overlay/Menu';
@@ -77,6 +78,7 @@ import { ROW_ID_ATTRIBUTE, ROW_INTERACTIVE_SELECTOR, findRow, useListKeys } from
 import { REORDER_WORDS, chainReorderProps, useReorder, type ReorderChange } from './useReorder';
 import { useAnimatedOrder } from './useAnimatedOrder';
 import { useSelection, type Selection } from './useSelection';
+import { usePhoneTouch, useRowSwipe } from './rowSwipe';
 import { READER_EDGE_PX, readerSwipe, swipeOwnedByContent } from './readerSwipe';
 import { hasSelectionIn } from '../../components/selectionRange';
 
@@ -257,6 +259,11 @@ export interface ListReaderProps<T> {
   empty?: ReactNode;
   /** At the toolbar start: what the list shows now (a status, "Inbox"), never the page or view name. */
   title?: { text: Words | string; count?: number };
+  /**
+   * Touch phones only: the page's name as an iOS large title above the toolbar, for a page whose top bar does not name
+   * it. It folds away once the list scrolls and comes back at the top. Hidden on every other screen.
+   */
+  largeTitle?: Words | string;
   /** Pills in the toolbar line (TabRow); the title leads them unless `tabs.lead` is set. */
   tabs?: Omit<TabRowProps<string>, 'end'>;
   /** Icon buttons at the toolbar end, before "+" (a refresh). Keep them few; the rest go in `actions`. */
@@ -342,6 +349,17 @@ export interface ListReaderProps<T> {
    * Off while a local search filters the list or `groupBy` groups it. Pending and disabled rows do not move.
    */
   reorder?: ListReorder<T>;
+  /**
+   * Touch screens, list layout: the action ids (from `actions`) a swipe left on a row shows from its right edge, as
+   * iOS lists do; the last one also runs on a long swipe, so put the destructive one last. Actions that do not apply to
+   * the row and actions that open a picker are left out. A swipe right stays the page's swipe back (`rowSwipe.ts`).
+   */
+  swipeActions?: readonly string[];
+  /**
+   * Touch screens: what a press and hold on a row does. 'select' (default) starts a selection; 'menu' opens the row's
+   * actions menu at the row, as an iOS context menu, with Select in it when the list selects.
+   */
+  holdAction?: 'select' | 'menu';
   /** The first page is loading: skeleton rows while `items` is empty, a thin bar above the list otherwise. */
   loading?: boolean;
   /** More items can be loaded: a Load more button at the end, loaded as it scrolls into view and by J on the last row. */
@@ -421,6 +439,7 @@ export const LIST_READER_WORDS = Object.freeze({
   pickOne: w('Pick something from the list to read it.', 'Choisis un élément de la liste pour le lire.'),
   pickKeys: w('{a} to move, {b} to open.', '{a} pour te déplacer, {b} pour ouvrir.'),
   rowActions: w('Actions', 'Actions'),
+  select: w('Select', 'Sélectionner'),
   loadMore: w('Load more', 'Charger plus'),
   loading: w('Loading…', 'Chargement…'),
   expandGroup: w('Show group', 'Afficher le groupe'),
@@ -770,13 +789,16 @@ function ListReaderInner<T>({
   selected: controlledSelected, onSelectedChange, afterAction = 'clear', draggable, onDragStart, touchDraggable, onTouchDragStart, loading = false,
   hasMore = false, onLoadMore, loadingMore = false, isPending, isDisabled, collapsible = false,
   collapsed: controlledCollapsed, onCollapsedChange, groupCounts = true, apiRef, items: naturalItems, reorder, board,
-  prefetchKey = defaultPrefetchKey,
+  prefetchKey = defaultPrefetchKey, swipeActions, holdAction = 'select', largeTitle,
 }: ListReaderProps<T>) {
   const t = useT();
   const labelled = useLabelValue();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  // The same box as state, for listeners that must follow it when it mounts late (after loading) or remounts.
+  const [scrollBox, setScrollBox] = useState<HTMLDivElement | null>(null);
+  const attachScroll = useCallback((node: HTMLDivElement | null) => { scrollRef.current = node; setScrollBox(node); }, []);
   const readerRef = useRef<HTMLDivElement | null>(null);
 
   // ---- search: the top bar query; a local one (no `search.onChange`) filters the items here ----
@@ -1302,12 +1324,31 @@ function ListReaderInner<T>({
     if (!more || !load || busy) return;
     void Promise.resolve(load()).catch(() => {});
   }, [latest]);
+  // ---- press and hold: the row's actions menu at the row (`holdAction: 'menu'`) ----
+  // Swipe actions and the hold menu are a touch phone's; a tablet or a mouse keeps selection and drag (touchDrag.ts).
+  const phoneTouch = usePhoneTouch();
+  const holdMenu = holdAction === 'menu' && phoneTouch;
+  const [held, setHeld] = useState<{ id: string; row: HTMLElement } | null>(null);
+  // A tap that comes down while the menu is open only closes it (an iOS context menu): its click opens nothing, however
+  // long the finger stays. A tap after the menu closed (an item picked) is an ordinary tap.
+  const heldGuard = useRef({ open: false, swallow: false, closedAt: 0 });
+  heldGuard.current.open = held !== null;
+  const closeHeld = useCallback(() => { heldGuard.current.closedAt = Date.now(); setHeld(null); }, []);
+  const swipeCancelRef = useRef<() => void>(() => {});
+  const holdMenuShowsRef = useRef<(id: string) => boolean>(() => true);
+  const holdRow = useCallback((id: string, row: HTMLElement) => {
+    if (!holdMenuShowsRef.current(id)) return;
+    // The finger stays down after the menu opens: moving it now must not also swipe the row.
+    swipeCancelRef.current();
+    setHeld({ id, row });
+  }, []);
   const wraps = wrap && !hasMore;
   const { getRowProps } = useListKeys({
     ids: navIds, cursor, setCursor, onOpen: open, wrap: wraps, containerRef: scrollRef, selection: listSelection,
     openId: readerOpen ? openId : null, enabled: !centerOpen && !fullOpen,
     onReachEnd: hasMore && onLoadMore ? loadMore : undefined, grid: layout === 'tiles',
     board: boardOn ? laneIds : undefined, onTravel: (direction, to) => sayTravel(direction, to),
+    onHold: holdMenu ? holdRow : undefined,
   });
 
   // ---- read ahead: the record of the cursor row at once, its J/K neighbours soon after, a hovered row after a pause ----
@@ -1630,7 +1671,7 @@ function ListReaderInner<T>({
    * dialog); a row's menu leaves its keys to the list. `extra` adds reader buttons that did not fit the bar.
    */
   const itemMenu = useCallback((item: T, where: 'row' | 'reader', extra: readonly ReaderAction[] = [],
-    listActions = true): ReactNode => {
+    listActions = true, hold?: { anchor: HTMLElement; onClose: () => void; select: boolean }): ReactNode => {
     // A bar action brought forward from the list shows once: the phone's ⋯ holds both kinds. A Space often gives the
     // bar button its own id (`done` running `ctx.run('complete')`), so the same key or the same words also mark it.
     const forward = new Set(extra.map((action) => action.id));
@@ -1640,20 +1681,34 @@ function ListReaderInner<T>({
     const list = listActions ? rankActions(controller.available([item])).filter((action) => !forward.has(action.id)
       && !forwardKeys.has(keyOf(action.key)) && !(action.label && forwardLabels.has(t(action.label)))) : [];
     const canOpen = where === 'row' && Boolean(latest.current.reader || latest.current.onOpen);
-    if (!list.length && !extra.length && !canOpen) return null;
+    if (!list.length && !extra.length && !canOpen && !hold?.select) return null;
     const id = getId(item);
     const firstDanger = list.findIndex((action) => action.tone === 'danger');
-    return (
-      <Menu align="end" label={LIST_READER_WORDS.rowActions} accelerators={where === 'reader'}
-        trigger={(
+    // Held on a touch screen: the same menu at the row, with no button of its own (an iOS context menu).
+    const placement = hold
+      ? { anchor: hold.anchor, open: true, onOpenChange: (next: boolean) => { if (!next) hold.onClose(); } }
+      : {
+        trigger: (
           <button type="button" className={where === 'row' ? 'nui-row-more' : 'nui-om-btn'} aria-label={t(SHELL_WORDS.more)}
             data-part={where === 'reader' ? 'more' : undefined}>
             <Icon name="dots-three" />
           </button>
-        )}>
+        ),
+      };
+    return (
+      <Menu align={hold ? 'start' : 'end'} label={LIST_READER_WORDS.rowActions} accelerators={where === 'reader'}
+        {...placement}>
         {canOpen && (
-          <Menu.Item icon="arrow-square-out" keys="enter" onSelect={() => { open(id); }}>
+          <Menu.Item icon="arrow-square-out" keys={hold ? undefined : 'enter'} onSelect={() => { open(id); }}>
             {t(LIST_READER_WORDS.open)}
+          </Menu.Item>
+        )}
+        {hold?.select && (
+          <Menu.Item icon="check-circle" onSelect={() => {
+            if (!selectionRef.current.isSelected(id)) selectionRef.current.toggle(id);
+            setCursor(id);
+          }}>
+            {t(LIST_READER_WORDS.select)}
           </Menu.Item>
         )}
         {extra.map((action) => (
@@ -1701,7 +1756,7 @@ function ListReaderInner<T>({
         })}
       </Menu>
     );
-  }, [choose, controller, getId, latest, onRan, open, t]);
+  }, [choose, controller, getId, latest, onRan, open, selectionRef, setCursor, t]);
   // A pending or disabled row, or one with nothing to offer, keeps an empty More slot, so its trail lines up.
   const rowMore = useCallback((id: string) => {
     const item = getItem(id);
@@ -1724,12 +1779,93 @@ function ListReaderInner<T>({
     more: controller.actions.length ? rowMore : null,
   }), [canSelect, controller.actions.length, rowMore, selection.toggle, stateOf]);
 
+  // ---- large title: folds once the list scrolls (touch phones) ----
+  const LARGE_TITLE_FOLD_PX = 64;
+  const [listScrolled, setListScrolled] = useState(false);
+  const hasLargeTitle = largeTitle !== undefined;
+  useEffect(() => {
+    const box = scrollBox;
+    if (!hasLargeTitle || !box) { setListScrolled(false); return undefined; }
+    // It folds once the list has scrolled and has room to (more than the title's own height to scroll), and comes back
+    // only at the top: folding grows the box, so a list barely taller than the screen would otherwise flicker.
+    const read = () => setListScrolled((folded) => (folded
+      ? box.scrollTop > 0
+      : box.scrollTop > 8 && box.scrollHeight - box.clientHeight > LARGE_TITLE_FOLD_PX));
+    read();
+    box.addEventListener('scroll', read, { passive: true });
+    return () => box.removeEventListener('scroll', read);
+  }, [hasLargeTitle, scrollBox]);
+
+  // ---- swipe actions: a swipe left on a row shows its trailing buttons (touch, list layout; rowSwipe.ts) ----
+  const swipeOn = phoneTouch && !!swipeActions?.length && layout === 'list' && !boardOn;
+  const swipeButtons = (id: string): ResolvedAction<T>[] => {
+    if (!swipeOn || !swipeActions || blockedIds.has(id)) return [];
+    const item = getItem(id);
+    if (item === undefined) return [];
+    const available = controller.available([item]).filter((action) => !action.picker);
+    return swipeActions.map((actionId) => available.find((action) => action.id === actionId))
+      .filter((action): action is ResolvedAction<T> => action !== undefined);
+  };
+  const swipeButtonsRef = useLatest(swipeButtons);
+  // A pressed button slides the row back at once (while the action saves the row is blocked and draws no buttons). A
+  // long swipe keeps the row aside under its full button until the action is done or its confirmation is cancelled.
+  const runSwiped = useCallback((action: ResolvedAction<T>, id: string, settle: () => void, holdUntilDone = false) => {
+    if (!holdUntilDone) settle();
+    const item = getItem(id);
+    if (item === undefined) { settle(); return; }
+    void controller.run(action, [item]).then((outcome) => {
+      if (outcome.status !== 'busy') onRan(action, [item], outcome);
+    }).finally(() => { if (holdUntilDone) settle(); });
+  }, [controller, getItem, onRan]);
+  const swipe = useRowSwipe({
+    box: scrollBox,
+    enabled: swipeOn,
+    buttonsFor: (id) => swipeButtonsRef.current(id).length,
+    onFullSwipe: (id) => {
+      const buttons = swipeButtonsRef.current(id);
+      const last = buttons[buttons.length - 1];
+      if (last) runSwiped(last, id, () => swipeCloseRef.current(), true);
+      else swipeCloseRef.current();
+    },
+  });
+  const swipeCloseRef = useLatest(swipe.close);
+  swipeCancelRef.current = swipe.cancel;
+  holdMenuShowsRef.current = (id: string) => {
+    const item = getItem(id);
+    return item !== undefined && (canSelect || Boolean(latest.current.reader || latest.current.onOpen)
+      || controller.available([item]).length > 0);
+  };
+  const swipeWell = (id: string): ReactNode => {
+    const state = swipe.state;
+    if (state.id !== id) return null;
+    const buttons = swipeButtons(id);
+    if (!buttons.length) return null;
+    return (
+      <span className="nui-row-swipe" data-full={flag(state.full)} style={{ width: state.width }}>
+        {buttons.map((action, index) => (
+          <button key={action.id} type="button" className="nui-row-swipe-btn" data-swipe-button=""
+            data-tone={action.tone} data-last={flag(index === buttons.length - 1)} tabIndex={-1}
+            disabled={controller.busy.has(action.id)}
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              runSwiped(action, id, swipe.close);
+            }}>
+            {action.icon ? <span className="nui-row-swipe-icon">{renderIcon(action.icon as ReactNode)}</span> : null}
+            <span className="nui-row-swipe-label">{t(action.label)}</span>
+          </button>
+        ))}
+      </span>
+    );
+  };
+
   // A board that moves tiles drags them unless `draggable` says otherwise.
   const finePointerDrag = useFinePointerDrag();
   const dragOn = draggable ?? boardMove;
   const canDrag = (item: T, id: string) => !!dragOn && !blockedIds.has(id)
     && (typeof dragOn === 'function' ? dragOn(item) : true);
-  const touchDragOn = touchDraggable ?? (boardMove ? dragOn : Boolean(onTouchDragStart));
+  // A row that swipes or holds for its menu does not also lift to be dragged: both would start from one touch.
+  const touchDragOn = (swipeOn || holdMenu) ? false : touchDraggable ?? (boardMove ? dragOn : Boolean(onTouchDragStart));
   const canTouchDrag = (item: T, id: string) => !!touchDragOn && !blockedIds.has(id)
     && (typeof touchDragOn === 'function' ? touchDragOn(item) : true);
   const carriedItemsFor = (id: string) => {
@@ -1815,9 +1951,28 @@ function ListReaderInner<T>({
         onTouchStart: (event: ReactTouchEvent<HTMLElement>) => tileTouchStart(id, event),
       } : {}),
       ...(boardOn && drop?.before === id ? { 'data-drop-before': '' } : {}),
+      ...(held?.id === id ? { 'data-held': '' } : {}),
+      ...(holdMenu ? {
+        // The menu's own outside press may already have closed it during this same pointerdown.
+        onPointerDownCapture: () => {
+          const guard = heldGuard.current;
+          guard.swallow = guard.open || Date.now() - guard.closedAt < 80;
+        },
+        onClickCapture: (event: ReactMouseEvent<HTMLElement>) => {
+          props.onClickCapture?.(event);
+          const guard = heldGuard.current;
+          const swallow = guard.swallow;
+          guard.swallow = false;
+          if (event.isPropagationStopped() || !swallow) return;
+          event.preventDefault();
+          event.stopPropagation();
+          closeHeld();
+        },
+      } : {}),
     };
-    // A blocked row is still a place to drop; it does not move itself.
-    const movable = !blockedIds.has(id) && (!reorder?.canReorder || reorder.canReorder(item));
+    // A blocked row is still a place to drop; it does not move itself. A row that swipes or holds for its menu does
+    // not lift by touch to be reordered either (both would start from the same touch).
+    const movable = !blockedIds.has(id) && (!reorder?.canReorder || reorder.canReorder(item)) && !swipeOn && !holdMenu;
     const rowProps = reorder ? chainReorderProps(own, reorderer.getItemProps(id, { movable })) : own;
     const drawn = (layout === 'tiles' || boardOn) && renderTile ? <TileContent parts={renderTile(item)} />
       : row(item, stateOf(id));
@@ -1831,7 +1986,15 @@ function ListReaderInner<T>({
         </div>
       );
     }
-    return <div key={id} className="nui-row" {...rowProps}>{content}</div>;
+    const swiped = swipeOn && swipe.state.id === id ? swipe.state : null;
+    return (
+      <div key={id} className="nui-row" {...rowProps}
+        data-swiped={swiped ? (swiped.dragging ? 'drag' : '') : undefined}
+        style={swiped && swiped.offset ? { transform: `translate3d(${-swiped.offset}px, 0, 0)` } : undefined}>
+        {content}
+        {swipeOn ? swipeWell(id) : null}
+      </div>
+    );
   };
 
   const groupHead = (group: ListGroup, count: number) => {
@@ -1964,7 +2127,9 @@ function ListReaderInner<T>({
   }
 
   const listNode = (
-    <div ref={listRef} className="nui-lr-list" data-footer={footer ? '' : undefined}>
+    <div ref={listRef} className="nui-lr-list" data-footer={footer ? '' : undefined}
+      data-scrolled={largeTitle !== undefined && listScrolled ? '' : undefined}>
+      {largeTitle !== undefined && <h1 className="nui-lr-large-title" aria-hidden={listScrolled || undefined}>{t(largeTitle)}</h1>}
       {toolbarNode}
       {(Boolean(filters?.length) || (infoLine !== undefined && infoLine !== null)) && (
         <div ref={infoRef} className="nui-lr-info">
@@ -1977,7 +2142,7 @@ function ListReaderInner<T>({
       ) : items.length === 0 && !boardOn ? (
         <div className="nui-lr-empty">{empty ?? <EmptyState />}</div>
       ) : (
-        <div ref={scrollRef} className={cx('nui-lr-scroll', boardOn && 'nui-board')} role="listbox" aria-label={t(label ?? LIST_READER_WORDS.list)}
+        <div ref={attachScroll} className={cx('nui-lr-scroll', boardOn && 'nui-board')} role="listbox" aria-label={t(label ?? LIST_READER_WORDS.list)}
           aria-multiselectable={canSelect || undefined} aria-busy={loading || loadingMore || undefined}
           data-notis-engine-list="" data-marquee={flag(marquee.rect !== null)}
           onMouseDown={marquee.onMouseDown} onClickCapture={marquee.onClickCapture}>
@@ -1996,6 +2161,11 @@ function ListReaderInner<T>({
       {marquee.rect && <MultiSelectDragOverlay rect={marquee.rect} className="nui-marquee" />}
       {footer ? <div className="nui-lr-footer">{footer}</div> : null}
       {barShown && <SelectionBar {...bar.barProps} moreNotLoaded={hasMore && allState === 'all'} />}
+      {held && (() => {
+        const item = getItem(held.id);
+        return item === undefined ? null
+          : itemMenu(item, 'row', [], true, { anchor: held.row, onClose: closeHeld, select: canSelect });
+      })()}
       {mode === 'side' && <PaneProbe onChange={setPaneLayout} />}
       {!listCovered && toastNode}
     </div>
@@ -2442,7 +2612,7 @@ function ReaderPane({ paneRef, ctx, allowed, itemId, sectionSeq, label, actions 
           {phoneMore}
         </div>
       ) : (
-      <div className="nui-lr-bar">
+      <div className="nui-lr-bar" data-slide={slide ? '' : undefined}>
         {back ? (
           // Icon only where the reader slides over the list (a narrow pane); the full page keeps the word until 560.
           <Tooltip label={SHELL_WORDS.back} keys={['escape']}>
