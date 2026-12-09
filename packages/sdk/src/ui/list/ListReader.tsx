@@ -74,6 +74,7 @@ import { BOARD_WORDS } from '../board/boardWords';
 import { Check, Dash, RowMore } from './Row';
 import { RowIdContext, RowStateContext, type RowState, type RowStateSource } from './rowState';
 import { SelectionBar, useSelectionBar } from './SelectionBar';
+import { ReaderMenuContext, useReaderMenuRegistry } from './readerMenu';
 import { ROW_ID_ATTRIBUTE, ROW_INTERACTIVE_SELECTOR, findRow, useListKeys } from './useListKeys';
 import { REORDER_WORDS, chainReorderProps, useReorder, type ReorderChange } from './useReorder';
 import { useAnimatedOrder } from './useAnimatedOrder';
@@ -1693,16 +1694,21 @@ function ListReaderInner<T>({
     if (id !== null) findRow(scrollRef.current, id)?.focus({ preventScroll: true });
   }, [readerOpen]);
 
+  // What the open item's page adds to the reader bar's More menu (the document's Version history).
+  const [hostMenu, registerHostMenu] = useReaderMenuRegistry();
+
   // ---- rows ----
   /**
    * An item's actions in a More menu: on its row (`more`), and in the reader bar (`ReaderCtx.actionsMenu`). A row's
    * menu starts with Open (Enter). Then the E action, the status actions, the others in list order, and the danger
    * ones after a line (deck menu rank). In the reader bar the action keys work while the menu is closed (menu
    * accelerators), so they act on the open item where the list's own keys rest (full page, one pane, the center
-   * dialog); a row's menu leaves its keys to the list. `extra` adds reader buttons that did not fit the bar.
+   * dialog); a row's menu leaves its keys to the list. `extra` adds reader buttons that did not fit the bar; `host`
+   * adds what the reader's page offers (`useReaderMenuItems`: the document's Version history), before the danger ones.
    */
   const itemMenu = useCallback((item: T, where: 'row' | 'reader', extra: readonly ReaderAction[] = [],
-    listActions = true, hold?: { anchor: HTMLElement; onClose: () => void; select: boolean }): ReactNode => {
+    listActions = true, hold?: { anchor: HTMLElement; onClose: () => void; select: boolean },
+    host: readonly ReaderAction[] = []): ReactNode => {
     // A bar action brought forward from the list shows once: the phone's ⋯ holds both kinds. A Space often gives the
     // bar button its own id (`done` running `ctx.run('complete')`), so the same key or the same words also mark it.
     const forward = new Set(extra.map((action) => action.id));
@@ -1712,9 +1718,53 @@ function ListReaderInner<T>({
     const list = listActions ? rankActions(controller.available([item])).filter((action) => !forward.has(action.id)
       && !forwardKeys.has(keyOf(action.key)) && !(action.label && forwardLabels.has(t(action.label)))) : [];
     const canOpen = where === 'row' && Boolean(latest.current.reader || latest.current.onOpen);
-    if (!list.length && !extra.length && !canOpen && !hold?.select) return null;
+    if (!list.length && !extra.length && !host.length && !canOpen && !hold?.select) return null;
     const id = getId(item);
     const firstDanger = list.findIndex((action) => action.tone === 'danger');
+    const hostAt = firstDanger < 0 ? list.length : firstDanger;
+    const hostItems = host.map((action, index) => [
+      index === 0 && hostAt > 0 ? <Menu.Separator key={`sep:host:${action.id}`} /> : null,
+      <Menu.Item key={`host:${action.id}`} icon={action.icon} keys={action.key} disabled={action.disabled}
+        onSelect={() => { if (!action.disabled) void Promise.resolve(action.run()).catch(() => {}); }}>
+        {t(action.label)}
+      </Menu.Item>,
+    ]);
+    const menuEntry = (action: (typeof list)[number], line: ReactNode): ReactNode => {
+      const options = action.options?.([item]);
+      if (options) {
+        const value = action.value?.([item]);
+        return [line, (
+          <Menu.Sub key={action.id} icon={action.icon as ReactNode} disabled={controller.busy.has(action.id)}
+            menuLabel={action.label}
+            label={action.key ? (
+              <span className="nui-lr-sub-label">
+                <span>{t(action.label)}</span>
+                <span className="nui-menu-keys"><Keycap keys={keyList(action.key)} /></span>
+              </span>
+            ) : t(action.label)}>
+            {options.map((option) => (
+              <Menu.Item key={option.value} icon={option.icon as ReactNode}
+                checked={action.value ? value === option.value : undefined}
+                onSelect={() => { void choose(action, [item], option); }}>
+                {t(option.label)}
+              </Menu.Item>
+            ))}
+          </Menu.Sub>
+        )];
+      }
+      return [line, (
+        <Menu.Item key={action.id} icon={action.icon as ReactNode} tone={action.tone}
+          disabled={controller.busy.has(action.id)}
+          keys={action.key ? keyList(action.key) : undefined}
+          onSelect={() => {
+            void controller.run(action, [item]).then((outcome) => {
+              if (outcome.status !== 'busy') onRan(action, [item], outcome);
+            });
+          }}>
+          {t(action.label)}
+        </Menu.Item>
+      )];
+    };
     // Held on a touch screen: the same menu at the row, with no button of its own (an iOS context menu).
     const placement = hold
       ? { anchor: hold.anchor, open: true, onOpenChange: (next: boolean) => { if (!next) hold.onClose(); } }
@@ -1748,43 +1798,10 @@ function ListReaderInner<T>({
             {t(action.label)}
           </Menu.Item>
         ))}
-        {list.map((action, index) => {
-          const line = index === firstDanger && index > 0 ? <Menu.Separator key={`sep:${action.id}`} /> : null;
-          const options = action.options?.([item]);
-          if (options) {
-            const value = action.value?.([item]);
-            return [line, (
-              <Menu.Sub key={action.id} icon={action.icon as ReactNode} disabled={controller.busy.has(action.id)}
-                menuLabel={action.label}
-                label={action.key ? (
-                  <span className="nui-lr-sub-label">
-                    <span>{t(action.label)}</span>
-                    <span className="nui-menu-keys"><Keycap keys={keyList(action.key)} /></span>
-                  </span>
-                ) : t(action.label)}>
-                {options.map((option) => (
-                  <Menu.Item key={option.value} icon={option.icon as ReactNode}
-                    checked={action.value ? value === option.value : undefined}
-                    onSelect={() => { void choose(action, [item], option); }}>
-                    {t(option.label)}
-                  </Menu.Item>
-                ))}
-              </Menu.Sub>
-            )];
-          }
-          return [line, (
-            <Menu.Item key={action.id} icon={action.icon as ReactNode} tone={action.tone}
-              disabled={controller.busy.has(action.id)}
-              keys={action.key ? keyList(action.key) : undefined}
-              onSelect={() => {
-                void controller.run(action, [item]).then((outcome) => {
-                  if (outcome.status !== 'busy') onRan(action, [item], outcome);
-                });
-              }}>
-              {t(action.label)}
-            </Menu.Item>
-          )];
-        })}
+        {list.slice(0, hostAt).map((action) => menuEntry(action, null))}
+        {hostItems}
+        {list.slice(hostAt).map((action, index) => menuEntry(action, index === 0 && (hostAt > 0 || host.length > 0)
+          ? <Menu.Separator key={`sep:${action.id}`} /> : null))}
       </Menu>
     );
   }, [choose, controller, getId, latest, onRan, open, selectionRef, setCursor, t]);
@@ -2237,7 +2254,7 @@ function ListReaderInner<T>({
     actions: openItem !== null ? controller.available([openItem]) : [],
     busy: controller.busy,
     run: openItem !== null ? runOn(openItem) : () => Promise.resolve(cancelledOutcome<T>()),
-    actionsMenu: openItem !== null && !isBlocked(openId!) ? itemMenu(openItem, 'reader') : null,
+    actionsMenu: openItem !== null && !isBlocked(openId!) ? itemMenu(openItem, 'reader', [], true, undefined, hostMenu) : null,
   };
 
   let readerNode: ReactNode = null;
@@ -2251,10 +2268,10 @@ function ListReaderInner<T>({
       <ReaderPane paneRef={readerRef} ctx={ctx} allowed={allowed} itemId={openId} sectionSeq={activeSection?.seq ?? 0}
         label={readerLabel?.(openItem)} actions={barActions.slice(0, READER_ACTIONS_MAX)} keysYield={selectionKeys}
         keysHidden={anySelected && !listCovered}
-        more={itemMenu(openItem, 'reader', barActions.slice(READER_ACTIONS_MAX), !isBlocked(openId!))}
-        phoneMore={itemMenu(openItem, 'reader', barActions, !isBlocked(openId!))} backLabel={title?.text}
+        more={itemMenu(openItem, 'reader', barActions.slice(READER_ACTIONS_MAX), !isBlocked(openId!), undefined, hostMenu)}
+        phoneMore={itemMenu(openItem, 'reader', barActions, !isBlocked(openId!), undefined, hostMenu)} backLabel={title?.text}
         center={centerOpen} full={fullOpen} fill={readerLayout === 'fill'}>
-        {reader(openItem, ctx)}
+        <ReaderMenuContext.Provider value={registerHostMenu}>{reader(openItem, ctx)}</ReaderMenuContext.Provider>
       </ReaderPane>
     );
   } else if (missing) {

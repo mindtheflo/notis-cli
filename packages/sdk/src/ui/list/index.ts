@@ -1,4 +1,5 @@
 export { LIST_DRAG_TYPE, LIST_READER_WORDS, ListReader, ListSkeleton, rankActions, successorOf } from './ListReader';
+export { ReaderMenuContext, useReaderMenuItems } from './readerMenu';
 export type {
   ListGroup, ListReaderApi, ListReaderProps, ListReorder, ListSearchProps, ListSkeletonProps, OpenChangeReason, OpenChangeVerdict, ReaderAction, ReaderCtx, TileParts,
   ViewMenuItem, ViewMenuProps,

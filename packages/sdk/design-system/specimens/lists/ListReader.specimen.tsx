@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { defineSpecimen, type SpecimenCopy, type SpecimenRenderContext } from '../../specimen';
 import { NotisProvider, type NotisRuntime } from '../../../src';
 import {
-  EmptyState, ListReader, Notice, RowMore, STATUS_WORDS,
+  EmptyState, ListReader, Notice, RowMore, STATUS_WORDS, useReaderMenuItems,
   type ListReaderApi, type ListReaderProps, type ReaderAction, type ReaderCtx, type TabRowProps, type ViewMenuProps,
 } from '../../../src/ui';
-import { STANDARD_ACTIONS } from '../../../src/words';
+import { STANDARD_ACTIONS, w } from '../../../src/words';
 import { bookRuntime } from '../../fixtures/documents/runtimes';
 import { LIST_COPY, LONG_TICKET, TICKETS, TICKETS_BY_STATUS, ticketById, type Ticket } from '../../fixtures/lists/tickets';
 import {
@@ -88,6 +88,17 @@ function TicketsDemo({
       />
     </div>
   );
+}
+
+/** What a host document page adds to the reader bar's More menu (useReaderMenuItems): its Version history. */
+const PAGE_MENU_ITEMS: readonly ReaderAction[] = [{
+  id: 'version-history', label: w('Version history', 'Historique des versions'), icon: 'clock',
+  key: 'mod+shift+h', run: () => undefined,
+}];
+
+function ReaderWithHistory({ ticket, t }: { ticket: Ticket; t: Ctx['t'] }) {
+  useReaderMenuItems(PAGE_MENU_ITEMS);
+  return <TicketReader ticket={ticket} t={t} />;
 }
 
 /** Keeps the open ticket: the reader is saving, so Close and the other rows say why. */
@@ -440,6 +451,18 @@ export const specimen = defineSpecimen({
       label: 'Reader bar More menu open',
       height: TALL,
       render: (ctx) => <TicketsDemo ctx={ctx} id="reader-menu" initialOpen="NB-417" />,
+      interact: async (root) => {
+        await clickIn(root, '.nui-lr-bar [data-part="more"]');
+        await waitForMenu(root);
+        await settle(4);
+      },
+    },
+    {
+      id: 'reader-menu-page-items',
+      label: 'Reader bar More menu with the page\'s own Version history (useReaderMenuItems)',
+      height: TALL,
+      render: (ctx) => <TicketsDemo ctx={ctx} id="reader-menu-page-items" initialOpen="NB-417"
+        reader={(ticket) => <ReaderWithHistory ticket={ticket} t={ctx.t} />} />,
       interact: async (root) => {
         await clickIn(root, '.nui-lr-bar [data-part="more"]');
         await waitForMenu(root);

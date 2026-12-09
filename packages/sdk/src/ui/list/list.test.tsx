@@ -23,6 +23,7 @@ import {
 } from './ListReader';
 import { Row, RowMore, STAR_WORDS, StarMark, StatusIcon, formatReaderAgo, formatRowAgo, formatRowTime, statusGroup } from './Row';
 import { IDLE_ROW_STATE } from './rowState';
+import { useReaderMenuItems } from './readerMenu';
 import { chooseFit } from './SelectionBar';
 import { EMPTY_SELECTION, rangeBetween, selectionReducer } from './useSelection';
 import { READER_EDGE_PX, READER_SWIPE_PX, readerSwipe, swipeOwnedByContent } from './readerSwipe';
@@ -1535,6 +1536,37 @@ test('reader bar: More holds the open item actions (the half of a pair that fits
   assert.ok(q('#no-actions'));
   assert.equal(q('.nui-lr-bar [data-part="more"]'), null);
   assert.deepEqual(resumed, []);
+});
+
+test('reader bar: a page adds its own items to More (useReaderMenuItems), before the danger actions, and they leave with it', async () => {
+  interface Note { id: string; title: string; history: boolean }
+  const notes: Note[] = [{ id: 'a', title: 'A', history: true }, { id: 'b', title: 'B', history: false }];
+  const opened: string[] = [];
+  const historyA = [{ id: 'version-history', label: 'Version history', icon: 'clock', key: 'mod+shift+h',
+    run: () => { opened.push('a'); } }];
+  function Page({ note }: { note: Note }) {
+    useReaderMenuItems(note.history ? historyA : null);
+    return <article id="reader">{note.title}</article>;
+  }
+  await mount(
+    <ListReader<Note> items={notes} row={(note) => <Row title={note.title} />} reader={(note) => <Page note={note} />}
+      actions={['star', 'delete']} handlers={{ star: () => {}, delete: () => {} }} />,
+  );
+  const labels = () => [...doc.querySelectorAll('[role="menu"] [data-nui-menu-item] .nui-menu-label')].map((i) => i.textContent);
+  await click(q('[data-nui-item="a"]')!);
+  await click(q('.nui-lr-bar [data-part="more"]')!);
+  await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+  assert.deepEqual(labels(), ['Star', 'Version history', 'Delete']);
+  assert.ok(q('[role="menu"] [data-nui-keys="mod+shift+h"]'), 'the item shows its shortcut');
+  await click([...doc.querySelectorAll('[role="menu"] [data-nui-menu-item]')][1]!);
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  assert.deepEqual(opened, ['a']);
+  assert.equal(q('[role="menu"]'), null);
+  // A page that offers nothing (an HTML page, a read-only record): the Space's actions only.
+  await click(q('[data-nui-item="b"]')!);
+  await click(q('.nui-lr-bar [data-part="more"]')!);
+  await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+  assert.deepEqual(labels(), ['Star', 'Delete']);
 });
 
 test('reader bar: in the center dialog an action key acts on the open item through the bar More menu; row menus leave their keys to the list', async () => {
