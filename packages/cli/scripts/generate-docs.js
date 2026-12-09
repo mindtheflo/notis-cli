@@ -209,6 +209,13 @@ Open SSH from this device to your Cloud Computer. The first \`notis computer ssh
 
 ${computerSpecs.map(renderCommandBlock).join('\n')}
 
+## AI proxy credentials
+
+Set the client's base URL to your signed-in profile's API origin followed by \`/ai_proxy\` (Anthropic Messages) or \`/ai_proxy/v1\` (OpenAI Responses). Use \`notis --profile <name> ai-proxy token\` as the client's credential command. The command writes one token to its output pipe. Tokens expire after ten minutes. Configure the client to refresh within five minutes.
+
+${specsFor('ai-proxy').map(renderCommandBlock).join('\n')}
+
+
 ## Repository secrets
 
 Keep a repository's secrets encrypted for your team (or for you alone without a team): single variables, such as \`STRIPE_SECRET_KEY\`, or whole env files named by their path in the repository, such as \`server/.env\`. Notis never shows a value again, to you or anyone: \`list\` answers names, kinds, who set each one and when. \`set\` reads the value here (\`--file\` or \`--stdin\`, never an argument) and any team member can replace one. \`exec\` runs a command with the repository's secrets as environment variables, never as a file: everything after \`--\` is the command, and it never prints a value (names of secrets it left out go to stderr). Branch dev servers get them this way. Agents use \`LOCAL_NOTIS_LIST_REPOSITORY_SECRETS\` and \`LOCAL_NOTIS_MANAGE_REPOSITORY_SECRETS\`, which never return a value; people use Settings, Cloud Computer, Repository secrets.

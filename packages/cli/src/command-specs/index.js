@@ -1,3 +1,4 @@
+import { proxyTokenCommand } from './ai-proxy.js';
 import { toolsCommandSpecs } from './tools.js';
 import { metaCommandSpecs } from './meta.js';
 import { onboardingCommandSpecs } from './onboarding.js';
@@ -20,6 +21,7 @@ import { vaultCommandSpecs } from './vault.js';
 import { mcpCallCommandSpecs } from './mcp-call.js';
 
 export const GROUP_SUMMARIES = {
+  'ai-proxy': 'Use your connected coding subscriptions from local clients.',
   cc: 'Run commands and background jobs on your Cloud Computer.',
   job: 'Check, read and stop background jobs.',
   computer: 'Check, restart or open SSH to your Cloud Computer.',
@@ -40,6 +42,7 @@ export const GROUP_SUMMARIES = {
 };
 
 export const COMMAND_SPECS = [
+  proxyTokenCommand,
   ...authCommandSpecs,
   ...profileCommandSpecs,
   ...onboardingCommandSpecs,
