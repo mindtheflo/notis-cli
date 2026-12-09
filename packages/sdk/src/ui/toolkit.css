@@ -1379,7 +1379,7 @@ tr.nui-row[data-drop="after"] > td { box-shadow: inset 0 -2px 0 hsl(var(--nui-bl
   min-width: 32px; gap: 6px; padding: 0 10px 0 8px; color: hsl(var(--muted-foreground)); font: inherit; font-size: 13px;
   font-weight: 500; white-space: nowrap; }
 .nui-comment-bar-btn[data-part="scope-toggle"] { padding: 0 10px; }
-/* The row's last resort: where every control and a long wording ("Toutes les diapositives") with a run's "‹ 12/56 ›"
+/* The row's last resort: where every control and a long wording ("Toutes les diapositives") with a run's "‹ 56 ›"
    would pass the row's width (a 360 px panel), All items gives up its words' end ("Toutes les dia…") rather than push
    the row off its edge; its whole name stays its accessible name. */
 .nui-comment-bar-btn[data-part="scope-toggle"] { flex: 0 1 auto; min-width: 48px; overflow: hidden; }
@@ -1416,7 +1416,7 @@ tr.nui-row[data-drop="after"] > td { box-shadow: inset 0 -2px 0 hsl(var(--nui-bl
 }
 @media (min-width: 576px) {
   /* Desktop (420px default, 360px minimum) and tablet (400px slide-over): keep Chat | Comments, the five-position
-     switch, +, All items, "‹ 12/56 ›", ? and close strictly on one line with no wrapping or horizontal overflow. */
+     switch, +, All items, "‹ 56 ›", ? and close strictly on one line with no wrapping or horizontal overflow. */
   @container comments-head (max-width: 43.999rem) {
     .nui-comment-bar-views { margin-left: 2px; }
     .nui-comment-bar-gap { min-width: 0; }
