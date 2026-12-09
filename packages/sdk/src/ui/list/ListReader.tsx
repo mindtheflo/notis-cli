@@ -54,7 +54,7 @@ import { continuationOf, stepCursor, travelBetween, type TravelDirection } from 
 import type { ShortcutDef } from '../engine/types';
 import { Icon, renderIcon } from '../icons';
 import { Panels, usePanels } from '../layout/Panels';
-import { usePhoneWidth } from '../layout/phoneWidth';
+import { usePhoneRecordPage, usePhoneWidth } from '../layout/phoneWidth';
 import { Menu } from '../overlay/Menu';
 import { Tooltip } from '../overlay/Tooltip';
 import { cx, deepActiveElement, flag, useIsoLayoutEffect, useLabelValue, useLatest, useStableId, useT } from '../util';
@@ -2527,6 +2527,8 @@ function ReaderPane({ paneRef, ctx, allowed, itemId, sectionSeq, label, actions 
   // On a phone a record that covers the list is its own page with one bar: Back (naming the list), its title and ⋯;
   // a sideways swipe goes to the next or previous record (Flo, 2026-12-08, suggestion 2894fa3c).
   const phone = usePhoneWidth(!center);
+  // While it shows, the host's floating Back, Search and Share over the Space step aside: one way back (2894fa3c).
+  usePhoneRecordPage(phone);
   const latestCtx = useLatest(ctx);
   useEffect(() => {
     const body = bodyRef.current;

@@ -1122,6 +1122,26 @@ test('phone record ⋯: a bar action with its own id that forwards a list action
   }
 });
 
+test('phone record page marks <html> while it shows, so the host puts its own floating buttons away (2894fa3c)', async () => {
+  const win = dom.window as unknown as { matchMedia?: (query: string) => unknown };
+  const before = win.matchMedia;
+  win.matchMedia = (query: string) => ({ matches: query === PHONE_WIDTH, media: query, addEventListener: () => {}, removeEventListener: () => {} });
+  const html = doc.documentElement;
+  try {
+    await mount(list({ title: { text: 'Today' }, readerLabel: (ticket) => ticket.title, wrap: false }));
+    assert.equal(html.hasAttribute('data-notis-record-page'), false, 'the list alone leaves the host alone');
+    await click(q('[data-nui-item="a"]')!);
+    assert.ok(q('.nui-lr-bar[data-phone]'));
+    assert.equal(html.hasAttribute('data-notis-record-page'), true, 'a record page marks <html>');
+    await click(q('.nui-lr-bar [data-part="back"]')!);
+    assert.equal(q('#reader'), null);
+    assert.equal(html.hasAttribute('data-notis-record-page'), false, 'Back takes the mark away');
+  } finally {
+    win.matchMedia = before;
+    html.removeAttribute('data-notis-record-page');
+  }
+});
+
 test('readerSwipe: far enough, mostly sideways and not from the left edge', () => {
   assert.equal(readerSwipe({ x: 300, y: 0 }, { x: 300 - READER_SWIPE_PX, y: 0 }), 'next');
   assert.equal(readerSwipe({ x: 100, y: 0 }, { x: 100 + READER_SWIPE_PX, y: 0 }), 'prev');
