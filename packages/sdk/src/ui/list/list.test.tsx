@@ -1100,6 +1100,28 @@ test('phone record page (2894fa3c): one bar, Back naming the list, the title and
   }
 });
 
+test('phone record ⋯: a bar action with its own id that forwards a list action (same key) is listed once', async () => {
+  const win = dom.window as unknown as { matchMedia?: (query: string) => unknown };
+  const before = win.matchMedia;
+  win.matchMedia = (query: string) => ({ matches: query === PHONE_WIDTH, media: query, addEventListener: () => {}, removeEventListener: () => {} });
+  try {
+    // As the Tickets Space does: the bar's Mark shipped is `done` (E) and runs the list's `complete` (E).
+    await mount(list({
+      readerLabel: (ticket) => ticket.title, wrap: false,
+      readerActions: (_ticket, ctx) => [{ id: 'done', label: 'Mark shipped', icon: 'check', key: 'e', run: () => { void ctx.run('complete'); } },
+        { id: 'delete', label: 'Delete', icon: 'trash', run: () => { void ctx.run('delete'); } }],
+      actions: ['complete', 'delete'], handlers: { complete: () => {}, delete: () => {} },
+    }));
+    await click(q('[data-nui-item="a"]')!);
+    await click(q('.nui-lr-bar [data-part="more"]')!);
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    const labels = [...doc.querySelectorAll('[role="menu"] [data-nui-menu-item] .nui-menu-label')].map((item) => item.textContent);
+    assert.deepEqual(labels, ['Mark shipped', 'Delete'], 'the list\'s Complete (E) is the bar\'s Mark shipped (E): listed once');
+  } finally {
+    win.matchMedia = before;
+  }
+});
+
 test('readerSwipe: far enough, mostly sideways and not from the left edge', () => {
   assert.equal(readerSwipe({ x: 300, y: 0 }, { x: 300 - READER_SWIPE_PX, y: 0 }), 'next');
   assert.equal(readerSwipe({ x: 100, y: 0 }, { x: 100 + READER_SWIPE_PX, y: 0 }), 'prev');

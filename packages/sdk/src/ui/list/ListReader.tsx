@@ -1631,9 +1631,14 @@ function ListReaderInner<T>({
    */
   const itemMenu = useCallback((item: T, where: 'row' | 'reader', extra: readonly ReaderAction[] = [],
     listActions = true): ReactNode => {
-    // A bar action brought forward from the list (same id, `ctx.run`) shows once: the phone's ⋯ holds both kinds.
+    // A bar action brought forward from the list shows once: the phone's ⋯ holds both kinds. A Space often gives the
+    // bar button its own id (`done` running `ctx.run('complete')`), so the same key or the same words also mark it.
     const forward = new Set(extra.map((action) => action.id));
-    const list = listActions ? rankActions(controller.available([item])).filter((action) => !forward.has(action.id)) : [];
+    const keyOf = (key: ReaderAction['key']) => keyList(key).map((part) => part.toLowerCase()).join(' ');
+    const forwardKeys = new Set(extra.map((action) => keyOf(action.key)).filter(Boolean));
+    const forwardLabels = new Set(extra.map((action) => t(action.label)));
+    const list = listActions ? rankActions(controller.available([item])).filter((action) => !forward.has(action.id)
+      && !forwardKeys.has(keyOf(action.key)) && !(action.label && forwardLabels.has(t(action.label)))) : [];
     const canOpen = where === 'row' && Boolean(latest.current.reader || latest.current.onOpen);
     if (!list.length && !extra.length && !canOpen) return null;
     const id = getId(item);
