@@ -4797,9 +4797,12 @@ test('A phone\'s comments sheet: the host says its height, and at half the pane 
   assert.doesNotMatch(css, /\[data-sheet="half"\][^{]*\.nui-comment-card \{[^}]*(background|box-shadow|padding|border-radius)/,
     'the card at half keeps the look it has in the list');
   assert.doesNotMatch(css, /\[data-sheet="half"\][^{]*\.nui-comment-option\[data-other\]/, 'a question keeps its Other row at half');
-  // While a reply is written: that card alone, its quoted words and the box (SPC-2415), never every card cut to a stub.
-  assert.match(css, /:host\(\[data-writing\]\) \.nui-comment-pane\[data-sheet\] :is\(\.nui-comment-card:not\(:focus-within\), slot\[name="after-list"\]\),\n:host\(\[data-writing\]\) \.nui-comment-pane\[data-sheet\] \.nui-comment-card:focus-within :is\(\.nui-comment-entries, \.nui-comment-actions\) \{ display: none; \}/);
-  assert.doesNotMatch(css, /:host\(\[data-writing\]\) \.nui-comment-pane\[data-sheet\] :is\(\.nui-comment-entries/, 'no rule cuts every card at once');
+  // While a reply is written nothing steps aside: the comment being answered and the list stay, and the box rides the
+  // bottom of what shows, above the keyboard (Flo, 2026-12-08; SPC-2830).
+  assert.doesNotMatch(css, /:host\(\[data-writing\]\)[^{]*\{[^}]*display: none/, 'writing hides no card and no comment');
+  assert.match(css, /:host\(\[data-writing\]\) \.nui-comment-pane\[data-sheet\] \.nui-comment-card\[data-reply-writing\] > \.nui-comment-reply-box \{\n[^}]*position: sticky; bottom: 0;/);
+  // The box reaches the card's edges inside its 1px ring: a phone's card pads 16px (the margin undoes 15 of them).
+  assert.match(css, /\.nui-comment-card\[data-reply-writing\] > \.nui-comment-reply-box \{[^}]*margin: 0 -15px -15px; padding: 8px 15px 15px;/);
 });
 
 test('Review run: a page that holds the focus keeps its keys, and a closed or inert panel takes none', async () => {

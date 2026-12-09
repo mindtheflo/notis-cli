@@ -1490,11 +1490,17 @@ slot[name="run-bar"]::slotted(:empty) { display: none !important; }
 .nui-comment-pane[data-sheet="half"] > .nui-comment-pane-scroll { gap: 0;
   padding: 4px 16px calc(12px + var(--nui-sheet-safe-bottom, env(safe-area-inset-bottom, 0px))); }
 .nui-comment-pane[data-sheet="half"] .nui-comment-list { gap: 0; }
-/* While a reply is written (the host marks itself `data-writing`) the half sheet is that card alone, its quoted words
-   and the box: the other cards and the way on to the next page step aside, so the keyboard leaves the page's words in
-   view above it (SPC-2415). They come back with the keyboard's going. */
-:host([data-writing]) .nui-comment-pane[data-sheet] :is(.nui-comment-card:not(:focus-within), slot[name="after-list"]),
-:host([data-writing]) .nui-comment-pane[data-sheet] .nui-comment-card:focus-within :is(.nui-comment-entries, .nui-comment-actions) { display: none; }
+/* While a reply is written (the host marks itself `data-writing`) on a phone's sheet nothing steps aside: the comment
+   being answered and the list stay, and the box rides the bottom of what shows, just above the keyboard, the thread
+   scrolling under it (Flo, 2026-12-08; SPC-2830). The host marks the card answered `data-reply-writing` (its reply
+   field may be the host's own, slotted, which `:focus-within` does not see everywhere). It reaches the card's edges (a phone's card pads 16px) inside its
+   1px ring, and covers what passes under it with the card's own tint laid over the panel's colour. */
+:host([data-writing]) .nui-comment-pane[data-sheet] .nui-comment-card[data-reply-writing] > .nui-comment-reply-box {
+  --nui-reply-tint: hsl(var(--foreground) / .04);
+  position: sticky; bottom: 0; z-index: 2; margin: 0 -15px -15px; padding: 8px 15px 15px;
+  border-radius: 0 0 15px 15px; background: linear-gradient(var(--nui-reply-tint), var(--nui-reply-tint)), hsl(var(--background)); }
+:host([data-writing]) .nui-comment-pane[data-sheet] .nui-comment-card[data-selected][data-reply-writing] > .nui-comment-reply-box {
+  --nui-reply-tint: hsl(var(--foreground) / .08); }
 .nui-comment-pane[data-sheet="full"] > .nui-comment-bar { padding-top: 16px; }
 .nui-comment-anchor { flex: 1 1 auto; min-width: 0; padding-top: 3px; }
 /* Away from its page (a conversation's Comments, the Spaces root) where it sits is a press that opens the page there. */
