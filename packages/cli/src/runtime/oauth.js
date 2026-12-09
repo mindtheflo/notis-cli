@@ -2403,7 +2403,10 @@ function reusablePendingAuthorization(runtime, metadata, scopes, requestedTimeou
       requestedTimeoutMs === null
       || Number(pending.authorization_timeout_ms) === requestedTimeoutMs
     )
-    && JSON.stringify(pendingScopes) === JSON.stringify(scopes),
+    && JSON.stringify(pendingScopes) === JSON.stringify(scopes)
+    // A link sign-in's page shows no code: only a server that still answers
+    // the approval grant can finish it, so never hand it out as a code hand-off.
+    && (!String(pending.state).startsWith(LINK_SIGN_IN_STATE_PREFIX) || Boolean(metadata.approvalGrantType)),
   );
   if (!sameAuthorization) return null;
   const challenge = createHash('sha256')

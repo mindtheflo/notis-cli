@@ -416,7 +416,7 @@ export const onboardingCommandSpecs = [
       'notis start --json',
     ],
     output_schema:
-      'Returns {authenticated, profile, api_base, onboarding_complete, known_settings, missing_settings, agent_setup, brief, brief_source, space} once signed in — brief is null when onboarding_complete is true, except with --space, where it holds only the Space steps (brief_source "space") — or {authorize_url, expires_in, hand_off, ...} while waiting for browser authorization. hand_off is "browser_callback" when signing in finishes the login by itself (re-run confirm_command to see it land) or "code" when the user must be asked for the code the page shows and it redeemed with redeem_command.',
+      'Returns {authenticated, profile, api_base, onboarding_complete, known_settings, missing_settings, agent_setup, brief, brief_source, space} once signed in — brief is null when onboarding_complete is true, except with --space, where it holds only the Space steps (brief_source "space") — or {authorize_url, expires_in, hand_off, ...} while waiting for browser authorization. hand_off is "browser_callback" when signing in finishes the login by itself (re-run confirm_command to see it land), "approval" when the person only opens the link and approves (the page shows no code; run approval_command to finish), or "code" when the user must be asked for the code the page shows and it redeemed with redeem_command.',
     mutates: true,
     idempotent: true,
     require_auth: false,
