@@ -271,16 +271,40 @@ function processIsAlive(pid) {
 // counts as live when the lease's own API serves its schema, the readiness
 // probe dev.sh itself waits on. Nothing answering (or an error status) keeps
 // the refusal. The CLI resolves runtimes synchronously, so the probe runs in a
-// short child process.
+// short child process. One answer is not enough evidence of a dead stack: right
+// after a Space create the backend can be busy for a moment, so the probe tries
+// up to RUNTIME_API_PROBE_ATTEMPTS times within RUNTIME_API_PROBE_BUDGET_MS
+// with a short backoff. Only a 2xx answer counts; redirects are never followed.
 const RUNTIME_API_PROBE_TIMEOUT_MS = 1500;
+const RUNTIME_API_PROBE_ATTEMPTS = 3;
+const RUNTIME_API_PROBE_BUDGET_MS = 5000;
+const RUNTIME_API_PROBE_BACKOFF_MS = [250, 750];
 const RUNTIME_API_PROBE_SOURCE = `
 const target = process.argv[1].replace(/\\/+$/, '') + '/openapi.json';
-fetch(target, { redirect: 'manual', signal: AbortSignal.timeout(${RUNTIME_API_PROBE_TIMEOUT_MS}) })
-  .then((response) => {
+const deadline = Date.now() + ${RUNTIME_API_PROBE_BUDGET_MS};
+const backoff = ${JSON.stringify(RUNTIME_API_PROBE_BACKOFF_MS)};
+async function attempt(timeoutMs) {
+  try {
+    const response = await fetch(target, { redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
     response.body?.cancel().catch(() => {});
-    process.exit(response.ok ? 0 : 1);
-  })
-  .catch(() => process.exit(1));
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+(async () => {
+  for (let index = 0; index < ${RUNTIME_API_PROBE_ATTEMPTS}; index += 1) {
+    if (index > 0) {
+      const pause = backoff[Math.min(index - 1, backoff.length - 1)];
+      if (Date.now() + pause >= deadline) break;
+      await new Promise((done) => setTimeout(done, pause));
+    }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    if (await attempt(Math.min(${RUNTIME_API_PROBE_TIMEOUT_MS}, remaining))) process.exit(0);
+  }
+  process.exit(1);
+})();
 `;
 const runtimeApiProbeResults = new Map();
 
@@ -293,7 +317,7 @@ function localRuntimeApiAnswers(apiBase) {
     const probe = spawnSync(process.execPath, ['-e', RUNTIME_API_PROBE_SOURCE, apiBase], {
       env: { PATH: process.env.PATH || '' },
       stdio: 'ignore',
-      timeout: RUNTIME_API_PROBE_TIMEOUT_MS + 2500,
+      timeout: RUNTIME_API_PROBE_BUDGET_MS + 2500,
     });
     answered = probe.status === 0;
   } catch {

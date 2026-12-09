@@ -295,6 +295,44 @@ async function startLocalBackend(status) {
   return { port, stop: () => child.kill('SIGKILL') };
 }
 
+async function startFlakyBackend(failingAnswers, failingStatus = 503) {
+  // Answers /openapi.json with failingStatus for its first failingAnswers
+  // requests, then 200; /__hits reports how many schema requests arrived.
+  const source = `
+    import { createServer } from 'node:http';
+    let hits = 0;
+    const server = createServer((request, response) => {
+      if (request.url === '/__hits') {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(String(hits));
+        return;
+      }
+      if (request.url !== '/openapi.json') {
+        response.writeHead(404);
+        response.end();
+        return;
+      }
+      hits += 1;
+      response.writeHead(hits <= ${Number(failingAnswers)} ? ${Number(failingStatus)} : 200, { 'content-type': 'application/json' });
+      response.end('{}');
+    });
+    server.listen(0, '127.0.0.1', () => console.log(server.address().port));
+  `;
+  const { spawn } = await import('node:child_process');
+  const child = spawn(process.execPath, ['--input-type=module', '-e', source], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  const port = await new Promise((resolvePort, reject) => {
+    child.once('error', reject);
+    child.stdout.once('data', (chunk) => resolvePort(Number(String(chunk).trim())));
+  });
+  return {
+    port,
+    hits: async () => Number(await (await fetch(`http://127.0.0.1:${port}/__hits`)).text()),
+    stop: () => child.kill('SIGKILL'),
+  };
+}
+
 async function closedLoopbackPort() {
   const { createServer } = await import('node:net');
   const server = createServer();
@@ -353,6 +391,82 @@ test('CLI still rejects an invisible worktree supervisor when its local API does
     }
   } finally {
     failing.stop();
+  }
+});
+
+test('CLI accepts an invisible worktree supervisor whose local API fails one probe and then answers', async () => {
+  // VIEW-091: right after a Space create the preview backend can be busy for a
+  // moment; one failed schema probe must not refuse `notis spaces deploy`.
+  const expectedUserId = 'approved-test-user';
+  const hiddenPid = 424_246;
+  const backend = await startFlakyBackend(1);
+  try {
+    const apiBase = `http://127.0.0.1:${backend.port}`;
+    const { root } = makeWorktree('notis-worktree-other-namespace-flaky-', {
+      expectedUserId,
+      devJwt: makeJwt(expectedUserId),
+      devPid: hiddenPid,
+      apiBase,
+    });
+
+    const result = runRuntimeProbeWithKillError(root, hiddenPid, 'ESRCH');
+
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), {
+      apiBase,
+      profileName: DEV_PROFILE,
+      profileSource: 'worktree',
+    });
+    assert.equal(await backend.hits(), 2);
+  } finally {
+    backend.stop();
+  }
+});
+
+test('CLI rejects an invisible worktree supervisor whose local API fails every probe attempt', async () => {
+  const expectedUserId = 'approved-test-user';
+  const hiddenPid = 424_247;
+  const backend = await startFlakyBackend(Number.MAX_SAFE_INTEGER);
+  try {
+    const apiBase = `http://127.0.0.1:${backend.port}`;
+    const { root } = makeWorktree('notis-worktree-other-namespace-always-failing-', {
+      expectedUserId,
+      devJwt: makeJwt(expectedUserId),
+      devPid: hiddenPid,
+      apiBase,
+    });
+
+    const started = Date.now();
+    const result = runRuntimeProbeWithKillError(root, hiddenPid, 'ESRCH');
+
+    assert.equal(result.status, 4, result.stdout + result.stderr);
+    assert.equal(JSON.parse(result.stdout).code, 'dev_runtime_unavailable');
+    assert.equal(await backend.hits(), 3);
+    assert.ok(Date.now() - started < 8000, 'the probe stays within its ~5 s budget');
+  } finally {
+    backend.stop();
+  }
+});
+
+test('CLI does not count a redirect from an invisible worktree supervisor\'s local API as an answer', async () => {
+  const expectedUserId = 'approved-test-user';
+  const hiddenPid = 424_248;
+  const backend = await startFlakyBackend(Number.MAX_SAFE_INTEGER, 302);
+  try {
+    const apiBase = `http://127.0.0.1:${backend.port}`;
+    const { root } = makeWorktree('notis-worktree-other-namespace-redirect-', {
+      expectedUserId,
+      devJwt: makeJwt(expectedUserId),
+      devPid: hiddenPid,
+      apiBase,
+    });
+
+    const result = runRuntimeProbeWithKillError(root, hiddenPid, 'ESRCH');
+
+    assert.equal(result.status, 4, result.stdout + result.stderr);
+    assert.equal(JSON.parse(result.stdout).code, 'dev_runtime_unavailable');
+  } finally {
+    backend.stop();
   }
 });
 
