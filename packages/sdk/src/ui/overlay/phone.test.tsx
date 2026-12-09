@@ -304,6 +304,15 @@ test('a phone sheet and its veil cover the screen even inside a transformed ance
   }
 });
 
+test('on a touch screen a row\'s More button shows at rest, so iOS opens its menu on the first tap; sheets stop under the top bar', () => {
+  assert.match(toolkitCss, /@media \(hover: none\) \{ \.nui-row-more \{ opacity: 1; \} \}/);
+  const hoverReveal = toolkitCss.indexOf('.nui-row:hover .nui-row-more');
+  const touchRule = toolkitCss.indexOf('@media (hover: none) { .nui-row-more');
+  assert.ok(hoverReveal > 0 && touchRule > hoverReveal, 'the touch rule follows the hover reveal');
+  assert.match(toolkitCss, /\.nui-popover\[data-nui-phone="sheet"\] \{[^}]*var\(--nui-phone-kb, 0px\) - var\(--notis-phone-top-inset, 0px\)/);
+  assert.match(toolkitCss, /\.nui-menu\[data-nui-phone="sheet"\] \{[^}]*var\(--nui-phone-kb, 0px\) - var\(--notis-phone-top-inset, 0px\)/);
+});
+
 test('desktop: menus and popovers carry no phone attribute and draw no veil', async () => {
   for (const kind of ['desktop', 'none'] as const) {
     if (kind === 'desktop') viewport('desktop');
