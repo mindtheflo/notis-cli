@@ -25,7 +25,7 @@ export const GROUP_SUMMARIES = {
   computer: 'Check, restart or open SSH to your Cloud Computer.',
   vault: 'Store personal, Space and repository keys encrypted in Notis Vault and run commands with them safely.',
   'repository-secrets': 'Keep variables and env files encrypted for your team and run commands with them as environment variables.',
-  files: 'Upload local files for native records with verified byte receipts.',
+  files: 'Upload local files for native records with verified byte receipts, and put files of any size in your Notis drive.',
   views: 'Discover and render the views you can open.',
   spaces: 'Build independent Spaces and their declared capabilities.',
   comments: 'List, read, answer, reply to and manage Space comment threads with Portal parity.',
