@@ -5120,6 +5120,8 @@ test('a headless link sign-in hands over only the link and finishes once the per
   // The code the page shows still works for anyone who reads it back.
   assert.match(started.agentAuthorization.redeem_command, /login --code <code>$/);
   const challenge = new URL(started.agentAuthorization.authorize_url).searchParams.get('code_challenge');
+  // The Portal shows "approved, go back to your agent" and no code for this state.
+  assert.match(new URL(started.agentAuthorization.authorize_url).searchParams.get('state'), /^notis-link\./);
 
   const signedIn = await loginWithOAuth(runtime(), { approved: true, approvalIntervalMs: 5 }, null, fetchImpl);
   assert.equal(signedIn.profile.oauth_user_id, 'headless-user');

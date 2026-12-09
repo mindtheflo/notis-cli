@@ -1931,6 +1931,8 @@ export function loopbackReachesTheUsersBrowser(
 // `link` is the copy-paste flow named for what the agent hands over: the
 // authorization link only, then it waits for the approval (no code to read back).
 const LOGIN_MODES = new Set(['auto', 'browser', 'code', 'link']);
+// Mirrored by the Portal (portal/src/lib/cliOAuthCodeCookie.ts).
+const LINK_SIGN_IN_STATE_PREFIX = 'notis-link.';
 
 function requestedLoginMode(options) {
   const requested = options.mode ? String(options.mode).toLowerCase() : null;
@@ -2589,7 +2591,11 @@ export async function loginWithOAuth(
   }
 
   const { verifier, challenge } = createPkce();
-  const state = base64url(randomBytes(32));
+  // A sign-in this command hands off as a link collects its own approval
+  // (`login --approved`): the prefix tells the Portal to show "done, go back to
+  // your agent" instead of a code nobody should copy into a chat. A terminal
+  // waiting for a pasted code keeps a plain state, so its page shows the code.
+  const state = `${nonBlockingAgent && metadata.approvalGrantType ? LINK_SIGN_IN_STATE_PREFIX : ''}${base64url(randomBytes(32))}`;
 
   // May flip to true below: the browser hand-off is a preference, not a
   // guarantee, and the redirect URI is signed into the authorize URL before the
