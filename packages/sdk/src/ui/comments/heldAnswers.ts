@@ -20,6 +20,7 @@ export function answerHeld(key: string): boolean {
 /** Holds `choice` for TOUCH_ANSWER_HOLD_MS, then runs `send`; a question already holding one keeps it. */
 export function holdAnswer(key: string, choice: string, send: () => void): void {
   if (held.has(key)) return;
+  sendHeldAnswersWhenLeft();
   const timer = setTimeout(() => sendHeldAnswer(key), TOUCH_ANSWER_HOLD_MS);
   held.set(key, { choice, timer, send });
   changed();
@@ -49,7 +50,13 @@ export function sendHeldAnswers(): void {
   for (const key of [...held.keys()]) sendHeldAnswer(key);
 }
 
-if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+// A page that is hidden or left sends what it holds. Listened for from the first held answer, never at import: importing
+// the SDK on the server or under a page without these events (a test's stand-in document) must do nothing.
+let listeningForLeave = false;
+function sendHeldAnswersWhenLeft(): void {
+  if (listeningForLeave || typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (typeof window.addEventListener !== 'function' || typeof document.addEventListener !== 'function') return;
+  listeningForLeave = true;
   window.addEventListener('pagehide', sendHeldAnswers);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sendHeldAnswers(); });
 }
