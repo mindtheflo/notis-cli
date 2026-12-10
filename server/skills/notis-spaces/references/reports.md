@@ -1,18 +1,21 @@
 # Notis Reports
 
-A report is either a saved page or an interactive view, not a separate UI system:
+Every new page or report is a view in a Space: its HTML canvas, with its own
+source, data declarations and memory policy. Standalone HTML pages (an HTML file
+saved on a note) are retired: no tool saves or updates one, and the native file
+upload refuses an agent's HTML file (`html_page_retired`).
 
-- **Saved page or report** (self-contained HTML, or a finished report the user
-  wants to keep): a page in **Notis Notes**, filed by its Save HTML Skill. See
-  [Save an HTML page or report](#save-an-html-page-or-report).
-- **Interactive report** (typed params such as a period, live data reads): an
-  independently authored Space view with its own source, data declarations and
-  memory policy. Editing one report must not replace an unrelated view.
+- **One-off page or finished report** (a self-contained layout, a review, a run
+  summary): a view in the Space the user names or the work belongs to, else a
+  Space of its own. See [Create a page or report](#create-a-page-or-report).
+- **Interactive report** (typed params such as a period, live data reads): the
+  same, with typed params and live reads. Editing one report must not replace an
+  unrelated view.
 
-Pages and reports saved before Spaces are kept in Notis Notes too, with their
-stored format: HTML pages open full screen and preserved report records render
-as reports. If sibling references are unavailable in your harness, load
-`notis-spaces` by name.
+Pages and reports saved before stay readable where they are, mostly in Notis
+Notes: HTML pages open full screen and preserved report records render as
+reports. Read and share them; never rewrite them. If sibling references are
+unavailable in your harness, load `notis-spaces` by name.
 
 ## Read an existing report
 
@@ -25,33 +28,16 @@ Resolve the exact report period and current view link with `LOCAL_NOTIS_FIND_VIE
 then render it with `LOCAL_NOTIS_RENDER_VIEW`. Inspect Markdown and image output.
 Reading does not regenerate historical figures or authorize source/data changes.
 
-## Save an HTML page or report
+## Saved pages from before
 
-Save the page in the Space the user names, or the Space the work belongs to, when
-that Space keeps pages of its own; otherwise save it in **Notis Notes**. The Notes Save HTML Skill alone chooses the folder
-(it files work by its Space and Skill) and creates it when missing; pass it only
-a folder the user or your workflow names. "All notes" hides these notes; each
-folder shows everything in it.
+A page saved as an HTML file (Notes types "HTML page" and "Report") is read only
+for agents. A correction or a new version is a new Space view: build it as below,
+keep the original, and link the two when the user wants. Only when asked, use
+Share on an existing page to create a public link for it; a report preserved from
+before Spaces cannot be shared. Never save a page outside a Space: no website,
+public paste or file host, or sandbox download link.
 
-1. Save it with the Skill that Space ships for its pages. In Notes that is the
-   **Save HTML** Skill: it creates the note (title, type "Report" or "HTML page",
-   folder), uploads the original bytes with the generic native file tool,
-   attaches the returned file with a separate revision-checked update, reads the
-   note back and returns its link. This guide does not duplicate that workflow.
-2. A correction updates the same page through the same Skill, never a
-   near-duplicate. A report record preserved from before Spaces cannot be
-   rewritten by any tool: save the corrected version as a new page in the same
-   folder and keep the original.
-3. Upload success alone is not a saved page, and a file URL is not the page link.
-   Return the page's link in its Space, which opens it full screen.
-4. Keep the page private. Only when asked, use Share to create a public link for
-   that one page. A report preserved from before Spaces cannot be shared.
-5. When the page goes to Notes and Notis Notes is not installed, suggest
-   installing it. Never save the page outside a Space: no website, public paste
-   or file host, or sandbox download link. There is no separate HTML or report
-   save tool.
-
-## Create or revise an interactive report
+## Create a page or report
 
 1. Reconcile identity first. Find the existing report Space for a requested
    correction. Preserve the selected identity and revision; a similarly named

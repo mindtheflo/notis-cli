@@ -18,7 +18,7 @@ or no-deploy requests stop at local artifacts without remote mutation. Store pub
 
 ## Reports and HTML
 
-Interactive reports are independent Space views. Save self-contained HTML pages and reports in Notis Notes with its Save HTML Skill; pages and reports saved before Spaces open there too. See the canonical product guidance for build, revision, native file and view-link rules.
+Every new page or report, self-contained or interactive, is an independent Space view. Standalone HTML pages are retired: `notis files upload` refuses an HTML file, and pages and reports saved before stay readable in Notis Notes. See the canonical product guidance for build, revision, native file and view-link rules.
 
 ## Commands
 

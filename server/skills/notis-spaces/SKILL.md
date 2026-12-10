@@ -1,6 +1,6 @@
 ---
 name: notis-spaces
-description: Explain Notis Spaces, sharing, resource links and lifecycle; build or update their views and linked Skills, inspect a saved view with its current data, choose whether text, a view, a Notes page or a Space answers a request, or install or update a Space from the Store or a pasted Space share link (check it, ask, then install).
+description: Explain Notis Spaces, sharing, resource links and lifecycle; build or update their views and linked Skills, inspect a saved view with its current data, choose whether text, a view, a Notes note or a Space answers a request, or install or update a Space from the Store or a pasted Space share link (check it, ask, then install).
 mcp_resource: true
 mcp_tool_patterns: ["LOCAL_NOTIS_MANAGE_SPACE", "LOCAL_NOTIS_SPACE_VERSIONS", "LOCAL_NOTIS_DOCUMENT_VERSIONS", "LOCAL_NOTIS_FIND_VIEWS", "LOCAL_NOTIS_RENDER_VIEW", "LOCAL_NOTIS_SPACE_FUNCTIONS"]
 mcp_references: ["references/release.md", "references/architecture.md", "references/design.md", "references/sdk.md", "references/comments.md", "references/fixtures.md", "references/views.md", "references/memory.md", "references/troubleshooting.md", "references/reading.md", "references/context.md", "references/reports.md", "references/store.md"]
@@ -17,13 +17,14 @@ Discover tools and inspect their live schemas before using them.
 ## Choose the answer surface
 
 Use the smallest surface that answers: text for a simple fact, then an existing
-view, an addition to the Space that owns the work, a page in Notes, one new Space,
-or several Spaces.
+view, a Markdown note in Notes, an addition to the Space that owns the work, one
+new Space, or several Spaces. A page or report with its own layout is always a
+view in a Space; standalone HTML pages are retired.
 
 - Prefer an existing view. Read its declared questions and settings and put the
   exact state in its link. A dated answer pins exact dates in the user's timezone;
   a moving dashboard may keep relative ones.
-- Using an existing view, adding to an unshared Space or saving a one-off page in
+- Using an existing view, adding to an unshared Space or saving a Markdown note in
   Notes needs one line saying so. Changing a shared Space, removing anything,
   changing behavior or creating a Space needs the user's approval unless they
   already asked for it.
@@ -91,7 +92,7 @@ user asked, and quote their words in `user_words`. The CLI equivalents are
 | Verification fixtures, one view in several states (`contexts`) | [Fixtures](references/fixtures.md): one verify draws every state in English and French |
 | Read a saved view, chart, report or HTML page | [Read and render](references/reading.md) |
 | Check a view in a browser with `agent-browser` (open it, click, compare 390 and 1440 px) | The notis-browser-control skill (hosted guide: `notis://docs/notis-browser-control`): which runtime, the profile, the saved state |
-| Save or revise a Notes report or interactive report | [Reports](references/reports.md) |
+| Create a page or report (a Space view), or read one saved before | [Reports](references/reports.md) |
 | Choose a memory policy | [Memory](references/memory.md) |
 | Data hooks, record pages and the toolkit pieces | [SDK](references/sdk.md); rows and counts (`useNativeDocuments`, `useNativeCount`): [Records and declared reads](references/sdk.md#records-and-declared-reads); comments on a page and the agents that answer them: [Comments](references/comments.md) |
 | Explain resources, sharing and lifecycle | [Platform boundaries](references/architecture.md) |
@@ -285,7 +286,7 @@ Notis CLI.
 ## Reports, HTML and context
 
 Existing report rows render through `<ReportFrame>` in their database's view.
-Follow [Reports](references/reports.md) for saved pages and interactive reports.
+Follow [Reports](references/reports.md) for new pages and reports (Space views) and pages saved before.
 To show another Space page live inside a view (a slide whose Page property holds
 a Notis link), use `<SpacePageFrame href>` from [SDK](references/sdk.md): only a
 Space view of the same Notis origin is framed, view only, with the viewer's own

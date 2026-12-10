@@ -189,7 +189,7 @@ ${viewSpecs.map(renderCommandBlock).join('\n')}
 
 Create independently authored interactive reports as Space views with the product \`notis-spaces\` guidance and its reports reference. Build and verify the selected source, deploy within the user's authorization, then render its current view link.
 
-Save self-contained HTML pages and reports in Notis Notes with the Save HTML Skill that comes with it; pages and reports saved before Spaces open there too. Its generic file upload is attached to an existing note with a separate revision-checked write; a raw download URL is not a saved page link.
+Self-contained pages and reports are Space views too. Standalone HTML pages are retired: \`notis files upload\` refuses an HTML file (\`html_page_retired\`), and pages and reports saved before stay readable in Notis Notes. A raw download URL is never a page link.
 
 ## Hand-over
 
@@ -273,7 +273,7 @@ or no-deploy requests stop at local artifacts without remote mutation. Store pub
 
 ## Reports and HTML
 
-Interactive reports are independent Space views. Save self-contained HTML pages and reports in Notis Notes with its Save HTML Skill; pages and reports saved before Spaces open there too. See the canonical product guidance for build, revision, native file and view-link rules.
+Every new page or report, self-contained or interactive, is an independent Space view. Standalone HTML pages are retired: \`notis files upload\` refuses an HTML file, and pages and reports saved before stay readable in Notis Notes. See the canonical product guidance for build, revision, native file and view-link rules.
 
 ## Commands
 

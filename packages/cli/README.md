@@ -1128,7 +1128,7 @@ Examples:
 
 Create independently authored interactive reports as Space views with the product `notis-spaces` guidance and its reports reference. Build and verify the selected source, deploy within the user's authorization, then render its current view link.
 
-Save self-contained HTML pages and reports in Notis Notes with the Save HTML Skill that comes with it; pages and reports saved before Spaces open there too. Its generic file upload is attached to an existing note with a separate revision-checked write; a raw download URL is not a saved page link.
+Self-contained pages and reports are Space views too. Standalone HTML pages are retired: `notis files upload` refuses an HTML file (`html_page_retired`), and pages and reports saved before stay readable in Notis Notes. A raw download URL is never a page link.
 
 ## Hand-over
 

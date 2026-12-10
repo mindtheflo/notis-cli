@@ -64,11 +64,10 @@ is signed for one hour on every read. Download one within the hour (`curl -o
 row, keep its files as you read them; the signed address is saved back as the
 lasting reference.
 
-For HTML pages and reports, use the Save HTML Skill that comes with Notis Notes,
-which owns their complete save/update/sharing workflow (see the reports guidance
-in `notis-spaces`).
-Suggest installing Notis Notes when absent. Deliver the note's Notes link, not the
-raw file storage location.
+HTML pages and reports saved as a file on a note (Notis Notes types "HTML page"
+and "Report") are retired: read them, never create or rewrite one, and deliver
+the note's Notes link, not the raw file storage location. A new page or report is
+a view in a Space (see the reports guidance in `notis-spaces`).
 
 ## Fresh memory evidence
 

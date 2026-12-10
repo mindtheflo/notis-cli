@@ -15,7 +15,7 @@ export const filesCommandSpecs = [{
     { flags: '--name <name>', description: 'Attachment name; defaults to the local basename.' },
     { flags: '--content-type <mime>', description: 'File MIME type; inferred from known extensions.' },
   ] },
-  examples: ['notis files upload ./report.html --target \'{"database_id":"<database-id>"}\' --record-key <record-key> --schema-revision 1 --request-id <uuid>'],
+  examples: ['notis files upload ./report.pdf --target \'{"database_id":"<database-id>"}\' --record-key <record-key> --schema-revision 1 --request-id <uuid>'],
   mutates: true, idempotent: true, require_auth: true,
   backend_call: { type: 'http', path: '/portal_native_files/upload' },
   async handler(ctx) {
