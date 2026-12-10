@@ -141,8 +141,16 @@ export async function followAccountReleaseChannel(runtime, result, {
   }
   output?.notice?.(`Your account uses the ${label} channel, signing you in there.`);
   runtime.apiBase = answer.apiOrigin;
-  // A code or a stored credential belongs to the login that just finished.
-  const { code: _code, reusePersistedCredential: _reuse, ...nextOptions } = options;
+  // A code, approval wait or stored credential belongs to the login that just finished.
+  const {
+    code: _code,
+    approved: wasApproved,
+    wait: _wait,
+    approvalIntervalMs: _interval,
+    reusePersistedCredential: _reuse,
+    ...nextOptions
+  } = options;
+  if (wasApproved && !nextOptions.mode) nextOptions.mode = 'link';
   const next = await login(runtime, nextOptions, output);
   if (!next?.profile) return next;
   return followAccountReleaseChannel(runtime, next, {

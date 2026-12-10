@@ -1988,7 +1988,8 @@ function resolveLoginMode(runtime, options) {
   const asked = requested || (options.pasteCode ? 'code' : 'auto');
   const mode = asked === 'link' ? 'code' : asked;
   const wantsNonBlocking = Boolean(
-    runtime.agentMode
+    asked === 'link'
+    || runtime.agentMode
     || ['json', 'yaml', 'ndjson'].includes(runtime.outputMode)
     || runtime.nonInteractive,
   );
@@ -2036,17 +2037,20 @@ function approvalCommand(profileName, channel) {
 
 /**
  * The hand-off for a parked copy-paste authorization. When the server can
- * answer a waiting CLI, the person only opens the link and approves, and
- * `approval_command` finishes the sign-in; the code the page shows still works
- * through `redeem_command` for anyone who reads it back.
+ * answer a waiting CLI, the person only opens the link and approves (the
+ * Portal shows no code), and `approval_command` finishes the sign-in. Older
+ * servers without the approval grant keep the copy-code flow (`redeem_command`).
  */
 function copyPasteHandOff(runtime, metadata, channel) {
-  const handOff = { redeem_command: redeemCommand(runtime.profileName, channel) };
-  if (!metadata?.approvalGrantType) return { hand_off: 'code', ...handOff };
+  if (metadata?.approvalGrantType) {
+    return {
+      hand_off: 'approval',
+      approval_command: approvalCommand(runtime.profileName, channel),
+    };
+  }
   return {
-    hand_off: 'approval',
-    approval_command: approvalCommand(runtime.profileName, channel),
-    ...handOff,
+    hand_off: 'code',
+    redeem_command: redeemCommand(runtime.profileName, channel),
   };
 }
 
@@ -2404,9 +2408,9 @@ function reusablePendingAuthorization(runtime, metadata, scopes, requestedTimeou
       || Number(pending.authorization_timeout_ms) === requestedTimeoutMs
     )
     && JSON.stringify(pendingScopes) === JSON.stringify(scopes)
-    // A link sign-in's page shows no code: only a server that still answers
-    // the approval grant can finish it, so never hand it out as a code hand-off.
-    && (!String(pending.state).startsWith(LINK_SIGN_IN_STATE_PREFIX) || Boolean(metadata.approvalGrantType)),
+    // A link sign-in's page shows no code and vice versa: only reuse a parked
+    // authorization whose state prefix matches the server's current hand-off.
+    && String(pending.state).startsWith(LINK_SIGN_IN_STATE_PREFIX) === Boolean(metadata.approvalGrantType),
   );
   if (!sameAuthorization) return null;
   const challenge = createHash('sha256')
@@ -2527,8 +2531,10 @@ export async function loginWithOAuth(
     // Auto mode may have degraded to the copy-code hand-off on an earlier run.
     // That parked verifier owns the URL the user already received, so keep the
     // hand-off sticky instead of publishing a competing loopback authorization.
-    const parked = reusablePendingAuthorization(runtime, metadata, scopes, requestedTimeoutMs);
-    if (parked) return parked;
+    if (nonBlockingAgent) {
+      const parked = reusablePendingAuthorization(runtime, metadata, scopes, requestedTimeoutMs);
+      if (parked) return parked;
+    }
     // A non-reusable sidecar belongs to a different/expired authorization. It
     // must not survive beside the listener this run is about to publish.
     clearPendingAuthorizations(runtime);
@@ -2584,8 +2590,10 @@ export async function loginWithOAuth(
   }
 
   if (usePasteCode) {
-    const reused = reusablePendingAuthorization(runtime, metadata, scopes, requestedTimeoutMs);
-    if (reused) return reused;
+    if (nonBlockingAgent) {
+      const reused = reusablePendingAuthorization(runtime, metadata, scopes, requestedTimeoutMs);
+      if (reused) return reused;
+    }
     // Code and loopback hand-offs are mutually exclusive for one profile. This
     // runs under the same publication lock as detached starts so a code request
     // cannot leave a second valid authorization beside a listener that is
@@ -2594,11 +2602,7 @@ export async function loginWithOAuth(
   }
 
   const { verifier, challenge } = createPkce();
-  // A sign-in this command hands off as a link collects its own approval
-  // (`login --approved`): the prefix tells the Portal to show "done, go back to
-  // your agent" instead of a code nobody should copy into a chat. A terminal
-  // waiting for a pasted code keeps a plain state, so its page shows the code.
-  const state = `${nonBlockingAgent && metadata.approvalGrantType ? LINK_SIGN_IN_STATE_PREFIX : ''}${base64url(randomBytes(32))}`;
+  let state = base64url(randomBytes(32));
 
   // May flip to true below: the browser hand-off is a preference, not a
   // guarantee, and the redirect URI is signed into the authorize URL before the
@@ -2619,7 +2623,9 @@ export async function loginWithOAuth(
     // a stdin prompt it has already said it cannot answer.
     nonBlockingAgent = wantsNonBlocking || Boolean(runtime.nonInteractive);
     output?.note?.(
-      'The local callback listener could not start, so this login switched to the copy-paste code flow.',
+      nonBlockingAgent && metadata.approvalGrantType
+        ? 'The local callback listener could not start, so this login switched to the approval link flow.'
+        : 'The local callback listener could not start, so this login switched to the copy-paste code flow.',
     );
   };
 
@@ -2676,7 +2682,7 @@ export async function loginWithOAuth(
       const live = readLiveListener(runtime, { sameApiBase: false });
       if (live) stopPendingListener(runtime);
     }
-    if (!usePasteCode) {
+    if (!usePasteCode && nonBlockingAgent) {
       // This run degraded into the code flow rather than starting there, so it
       // has not yet checked for a parked authorization. Overwriting one would
       // make the URL an earlier run already handed the user unredeemable.
@@ -2686,6 +2692,14 @@ export async function loginWithOAuth(
     redirectUri = metadata.copyPasteRedirectUri;
     if (!redirectUri) {
       throw oauthError('oauth_metadata_invalid', 'Notis did not advertise a copy-paste callback.');
+    }
+    // A sign-in this command hands off as a link collects its own approval
+    // (`login --approved`): the prefix tells the Portal to show "done, go back
+    // to your agent" instead of a code nobody should copy into a chat. A
+    // terminal waiting for a pasted code keeps a plain state, so its page shows
+    // the code. Computing this here covers loopback flows that degraded above.
+    if (nonBlockingAgent && metadata.approvalGrantType && !state.startsWith(LINK_SIGN_IN_STATE_PREFIX)) {
+      state = `${LINK_SIGN_IN_STATE_PREFIX}${state}`;
     }
   }
 

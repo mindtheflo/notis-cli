@@ -35,7 +35,7 @@ function normalizeAgentOption(raw) {
   if (EXTRA_AGENT_IDS.includes(mapped)) return mapped;
   const harness = localHarnessByCliId(mapped);
   if (!harness) {
-    throw usageError(`Unknown coding agent "${raw}". Choose one of: ${[...AGENT_IDS, ...EXTRA_AGENT_IDS].join(', ')}.`);
+    throw usageError(`Unknown agent "${raw}". Choose one of: ${[...AGENT_IDS, ...EXTRA_AGENT_IDS].join(', ')}.`);
   }
   return harness.cliId;
 }
@@ -153,8 +153,8 @@ async function agentsInstallHandler(ctx) {
     command: 'agents install',
     data: { profile: ctx.runtime.profileName, agents: results },
     humanSummary: configuredCount
-      ? `Installed Notis context for ${configuredCount} coding agent${configuredCount === 1 ? '' : 's'}.`
-      : 'Skipped local coding-agent context setup.',
+      ? `Installed Notis context for ${configuredCount} agent${configuredCount === 1 ? '' : 's'}.`
+      : 'Skipped local agent context setup.',
     warnings: setupWarnings,
     hints: results.some((result) => (
       result.agent === 'codex'
@@ -491,9 +491,9 @@ async function agentCaptureHandler(ctx) {
 export const agentsCommandSpecs = [
   {
     command_path: ['agents', 'install'],
-    summary: 'Install Notis instructions for local coding agents and recall/capture hooks where supported.',
+    summary: 'Install Notis instructions for local agents and recall/capture hooks where supported.',
     when_to_use:
-      'Run after login to give local coding agents (Claude Code, Codex, Cursor, OpenCode, Grok Build, Pi, fx, Muse Code, Antigravity / Google CLI, Kiro, and Grok Bot as a `notis` skill in ~/agent-data/workflows) durable Notis CLI guidance, plus session-start profile context, deduplicated relevant recall, and automatic completed-turn capture for Codex and Claude Code. Hosted Notis sandboxes are skipped unless --recall-only is given: that mode installs only recall hooks into the hosted agent\'s own config folder, signed in with the session\'s injected credential.',
+      'Run after login to give local agents (Claude Code, Codex, Cursor, OpenCode, Grok Build, Pi, fx, Muse Code, Antigravity / Google CLI, Kiro, and Grok Bot as a `notis` skill in ~/agent-data/workflows) durable Notis CLI guidance, plus session-start profile context, deduplicated relevant recall, and automatic completed-turn capture for Codex and Claude Code. Hosted Notis sandboxes are skipped unless --recall-only is given: that mode installs only recall hooks into the hosted agent\'s own config folder, signed in with the session\'s injected credential.',
     args_schema: {
       arguments: [],
       options: [

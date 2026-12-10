@@ -5117,8 +5117,8 @@ test('a headless link sign-in hands over only the link and finishes once the per
   const started = await loginWithOAuth(runtime(), { mode: 'link' }, null, fetchImpl);
   assert.equal(started.agentAuthorization.hand_off, 'approval');
   assert.match(started.agentAuthorization.approval_command, /@notis_ai\/cli@nightly -- notis --profile 'default' login --approved$/);
-  // The code the page shows still works for anyone who reads it back.
-  assert.match(started.agentAuthorization.redeem_command, /login --code <code>$/);
+  // The Portal shows no code in link mode, so no redeem_command is returned.
+  assert.equal(started.agentAuthorization.redeem_command, undefined);
   const challenge = new URL(started.agentAuthorization.authorize_url).searchParams.get('code_challenge');
   // The Portal shows "approved, go back to your agent" and no code for this state.
   assert.match(new URL(started.agentAuthorization.authorize_url).searchParams.get('state'), /^notis-link\./);
@@ -5137,6 +5137,112 @@ test('a headless link sign-in hands over only the link and finishes once the per
     loginWithOAuth(runtime(), { approved: true, approvalIntervalMs: 5 }, null, fetchImpl),
     /No pending authorization/,
   );
+});
+
+test('a parked code-flow URL is not reused as a link sign-in, and degraded loopback keeps the link prefix', async () => {
+  const configFile = join(mkdtempSync(join(tmpdir(), 'notis-oauth-')), 'config.json');
+  let advertiseApprovalGrant = false;
+  const fetchImpl = async (url) => {
+    if (String(url).endsWith('/.well-known/oauth-protected-resource/cli')) {
+      return new Response(JSON.stringify({
+        resource: 'https://api-nightly.notis.ai/cli',
+        authorization_servers: ['https://api-nightly.notis.ai'],
+        notis_cli_client_id: 'notis_cli',
+        notis_cli_copy_paste_redirect_uri: 'https://app-nightly.notis.ai/cli-setup/code/bootstrap',
+        ...(advertiseApprovalGrant
+          ? { notis_cli_approval_grant_type: 'urn:notis:params:oauth:grant-type:cli-approval' }
+          : {}),
+      }));
+    }
+    return new Response(JSON.stringify({
+      authorization_endpoint: 'https://api-nightly.notis.ai/oauth/authorize',
+      token_endpoint: 'https://api-nightly.notis.ai/oauth/token',
+      revocation_endpoint: 'https://api-nightly.notis.ai/oauth/revoke',
+    }));
+  };
+  const runtime = () => ({
+    agentMode: true,
+    apiBase: 'https://api-nightly.notis.ai',
+    profileName: 'default',
+    config: normalizeConfig({}),
+    config_file: configFile,
+  });
+
+  // First start when server does not advertise approval grant: plain state + redeem_command.
+  const codeStart = await loginWithOAuth(runtime(), { mode: 'code' }, null, fetchImpl);
+  assert.equal(codeStart.agentAuthorization.hand_off, 'code');
+  assert.match(codeStart.agentAuthorization.redeem_command, /login --code <code>$/);
+  const codeState = new URL(codeStart.agentAuthorization.authorize_url).searchParams.get('state');
+  assert.doesNotMatch(codeState, /^notis-link\./);
+
+  // Once the server advertises the approval grant, the parked non-prefixed URL must not be reused.
+  advertiseApprovalGrant = true;
+  const linkStart = await loginWithOAuth(runtime(), { mode: 'link' }, null, fetchImpl);
+  assert.equal(linkStart.agentAuthorization.hand_off, 'approval');
+  assert.equal(linkStart.agentAuthorization.redeem_command, undefined);
+  const linkState = new URL(linkStart.agentAuthorization.authorize_url).searchParams.get('state');
+  assert.match(linkState, /^notis-link\./);
+  assert.notEqual(linkState, codeState);
+
+  // A loopback auto-mode start that degrades when the local callback cannot bind also gets the link prefix.
+  const degradedConfig = join(mkdtempSync(join(tmpdir(), 'notis-oauth-degraded-')), 'config.json');
+  const degradedStart = await loginWithOAuth(
+    { ...runtime(), config_file: degradedConfig },
+    { mode: 'auto' },
+    null,
+    fetchImpl,
+    undefined,
+    async () => null,
+  );
+  assert.equal(degradedStart.agentAuthorization.hand_off, 'approval');
+  assert.equal(degradedStart.agentAuthorization.redeem_command, undefined);
+  assert.match(new URL(degradedStart.agentAuthorization.authorize_url).searchParams.get('state'), /^notis-link\./);
+
+  // Explicit --mode link is non-blocking even in an interactive terminal without --json or agentMode.
+  const ttyConfig = join(mkdtempSync(join(tmpdir(), 'notis-oauth-tty-link-')), 'config.json');
+  const ttyLinkStart = await loginWithOAuth(
+    {
+      agentMode: false,
+      outputMode: 'table',
+      nonInteractive: false,
+      apiBase: 'https://api-nightly.notis.ai',
+      profileName: 'default',
+      config: normalizeConfig({}),
+      config_file: ttyConfig,
+    },
+    { mode: 'link' },
+    null,
+    fetchImpl,
+  );
+  assert.equal(ttyLinkStart.agentAuthorization.hand_off, 'approval');
+  assert.equal(ttyLinkStart.agentAuthorization.redeem_command, undefined);
+  assert.match(new URL(ttyLinkStart.agentAuthorization.authorize_url).searchParams.get('state'), /^notis-link\./);
+
+  // An interactive --mode code run must not reuse that parked notis-link. URL; it prompts with a plain state.
+  let promptedAuthorizeUrl = null;
+  await assert.rejects(
+    loginWithOAuth(
+      {
+        agentMode: false,
+        outputMode: 'table',
+        nonInteractive: false,
+        apiBase: 'https://api-nightly.notis.ai',
+        profileName: 'default',
+        config: normalizeConfig({}),
+        config_file: ttyConfig,
+      },
+      { mode: 'code' },
+      { notice: (msg) => { if (String(msg).includes('oauth/authorize')) promptedAuthorizeUrl = String(msg); } },
+      fetchImpl,
+      undefined,
+      undefined,
+      async () => { throw new Error('stop_after_prompt'); },
+    ),
+    /stop_after_prompt/,
+  );
+  assert.ok(promptedAuthorizeUrl, 'interactive --mode code should print its authorize URL and prompt');
+  const promptedUrl = promptedAuthorizeUrl.match(/https:\/\/\S+/)?.[0];
+  assert.doesNotMatch(new URL(promptedUrl).searchParams.get('state'), /^notis-link\./);
 });
 
 test('waiting for an approval that never comes stops with a command to keep waiting', async () => {

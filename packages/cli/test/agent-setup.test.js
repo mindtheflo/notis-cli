@@ -990,7 +990,48 @@ test('Grok Bot gets one notis skill in its workflows folder, only where it lives
   const text = readFileSync(skill, 'utf-8');
   assert.match(text, /^---\nname: notis\ndescription: .+\n---\n/);
   assert.match(text, /@notis_ai\/cli@nightly/);
+  assert.match(text, /notis login --mode link --json/);
+  assert.match(text, /notis login --approved/);
   assert.match(text, /### Memory capture \(this agent has no capture hook\)/);
   const again = installAgentSetup({ profileName: 'default', home, agents: ['grok-bot'], env: {}, channel: 'nightly' });
   assert.equal(again[0].instructions.status, 'unchanged');
+});
+
+test('agents install summary says agent rather than coding agent', async () => {
+  const { agentsCommandSpecs } = await import('../src/command-specs/agents.js');
+  const installSpec = agentsCommandSpecs.find((spec) => spec.command_path.join(' ') === 'agents install');
+  const home = tempHome();
+  mkdirSync(join(home, 'agent-data', 'workflows'), { recursive: true });
+  const envKeys = [
+    'HOME',
+    'CODEX_HOME',
+    'CLAUDE_CONFIG_DIR',
+    'NODE_ENV',
+    'NOTIS_TEST_CLOUD_COMPUTER',
+    'NOTIS_JWT',
+    'NOTIS_AGENT',
+    'NOTIS_DELEGATED_CONTEXT',
+    'CONDUCTOR_IS_LOCAL',
+  ];
+  const saved = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
+  let emitted = null;
+  process.env.HOME = home;
+  process.env.NODE_ENV = 'test';
+  process.env.NOTIS_TEST_CLOUD_COMPUTER = '0';
+  for (const key of ['CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'NOTIS_JWT', 'NOTIS_AGENT', 'NOTIS_DELEGATED_CONTEXT', 'CONDUCTOR_IS_LOCAL']) {
+    delete process.env[key];
+  }
+  try {
+    await installSpec.handler({
+      options: { agent: ['grok-bot'], memoryHooks: true },
+      runtime: { profileName: 'default', credentialKind: 'oauth', apiBase: 'https://api-nightly.notis.ai' },
+      output: { emitSuccess: (payload) => { emitted = payload; return payload; } },
+    });
+  } finally {
+    for (const key of envKeys) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  }
+  assert.equal(emitted.humanSummary, 'Installed Notis context for 1 agent.');
 });

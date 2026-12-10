@@ -138,6 +138,26 @@ test('an agent login that has to move hands back the new authorization URL', asy
   });
 });
 
+test('a headless --approved login moving to nightly strips approval-wait flags and starts a fresh link login', async () => {
+  await withConfig({ work: {} }, async () => {
+    const api = channelApi({ [STABLE_API]: answer('nightly', 'stable') });
+    const pending = { agentAuthorization: { authorize_url: 'https://api-nightly.notis.ai/oauth/authorize?x=1', hand_off: 'approval' } };
+    const calls = [];
+    const result = await followAccountReleaseChannel(signedIn(STABLE_API), { profile: { api_base: STABLE_API } }, {
+      login: async (runtime, options) => {
+        calls.push({ apiBase: runtime.apiBase, options });
+        return pending;
+      },
+      options: { approved: true, wait: 120, approvalIntervalMs: 500 },
+      output: recorder().output,
+      fetchImpl: api.fetchImpl,
+      env: {},
+    });
+    assert.equal(result, pending);
+    assert.deepEqual(calls, [{ apiBase: NIGHTLY_API, options: { mode: 'link' } }]);
+  });
+});
+
 test('a second mismatch never loops; it prints the exact login command instead', async () => {
   await withConfig({ work: {} }, async () => {
     const api = channelApi({

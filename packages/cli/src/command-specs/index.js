@@ -32,7 +32,7 @@ export const GROUP_SUMMARIES = {
   spaces: 'Build independent Spaces and their declared capabilities.',
   comments: 'List, read, answer, reply to and manage Space comment threads with Portal parity.',
   documents: 'Read, compare and restore saved document versions, and manage the documents Bin.',
-  agents: 'Install Notis context into local coding agents.',
+  agents: 'Install Notis context into local agents.',
   handover: 'Hand the branch you are on to a Notis agent, hosted or Codex/Claude in the cloud.',
   tools: 'Discover and execute generic tools exposed through Notis.',
   skills: 'List, edit and link Notis Skills, and keep local-agent skills synchronized.',

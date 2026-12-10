@@ -14,6 +14,7 @@ import { followAccountReleaseChannel } from '../runtime/release-channel.js';
 import { runToolCommand } from './helpers.js';
 import { loginAgentAuthorizationPresentation } from './auth.js';
 import { installLocalAgentContext } from './agents.js';
+import { extraAgentTarget } from '../runtime/agent-setup.js';
 import { localHarnessByCliId } from '../runtime/local-harnesses.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -127,7 +128,9 @@ function renderAgentSetup(results) {
   const configured = (results || []).filter((result) => result?.agent && result?.instructions);
   if (!configured.length) return '';
   const lines = configured.map((result) => {
-    const label = localHarnessByCliId(result.agent)?.label ?? result.agent;
+    const label = localHarnessByCliId(result.agent)?.label
+      ?? extraAgentTarget(result.agent)?.label
+      ?? result.agent;
     const instructions = result.instructions?.status || 'skipped';
     const memoryStatus = result.memory_hook?.status || 'skipped';
     if (memoryStatus === 'not_supported') {
@@ -144,7 +147,7 @@ function renderAgentSetup(results) {
   ))) {
     lines.push('- Codex: open /hooks once and trust the Notis hooks before they can run.');
   }
-  return ['## Coding-agent setup', ...lines].join('\n');
+  return ['## Agent setup', ...lines].join('\n');
 }
 
 function agentSetupHints(results) {
@@ -156,7 +159,7 @@ function agentSetupHints(results) {
     hints.push({ message: 'In Codex, open /hooks once and trust the Notis hooks.' });
   }
   if ((results || []).some((result) => result.status === 'not_detected')) {
-    hints.push({ command: 'notis agents install', reason: 'Configure local coding agents later if they were not detected now' });
+    hints.push({ command: 'notis agents install', reason: 'Configure local agents later if they were not detected now' });
   }
   if ((results || []).some((result) => result.memory_hook?.status === 'preserved')) {
     hints.push({ command: 'notis agents install', reason: 'Explicitly enable Notis memory recall and completed-turn capture' });

@@ -161,7 +161,7 @@ export NOTIS_AGENT_THREAD_NAME="PR #3851"  # the name of the thread you work in,
 ${renderCommandBlock(loginSpec)}
 ${renderCommandBlock(logoutSpec)}
 
-## Coding-agent context
+## Agent context
 
 ${agentSpecs.map(renderCommandBlock).join('\n')}
 
