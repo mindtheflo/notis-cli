@@ -1,5 +1,6 @@
 import { loginWithOAuth, logoutOAuth } from '../runtime/oauth.js';
 import { followAccountReleaseChannel } from '../runtime/release-channel.js';
+import { invalidateSkillSyncSettingsCache } from '../runtime/skill-sync-service.js';
 import { installLocalAgentContext } from './agents.js';
 
 async function loginHandler(ctx) {
@@ -16,6 +17,7 @@ async function loginHandler(ctx) {
       ...presentation,
     });
   }
+  invalidateSkillSyncSettingsCache({ profileName: ctx.runtime.profileName });
   let agentSetup = [];
   const setupWarnings = [];
   try {
@@ -84,6 +86,9 @@ async function logoutHandler(ctx) {
   const result = await logoutOAuth(ctx.runtime, {
     allProfiles: Boolean(ctx.options.allProfiles),
   });
+  invalidateSkillSyncSettingsCache(
+    ctx.options.allProfiles ? {} : { profileName: ctx.runtime.profileName },
+  );
   return ctx.output.emitSuccess({
     command: 'logout',
     data: {

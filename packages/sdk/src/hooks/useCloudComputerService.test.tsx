@@ -73,7 +73,8 @@ async function tick(t: TestContext, ms: number) {
   await act(async () => { t.mock.timers.tick(ms); await flush(); });
 }
 
-test('a visible service pulses at once and every 30 s, stops when hidden and resumes when visible', async (t) => {
+test('a visible service pulses at once and every 60 s, stops when hidden and resumes when visible', async (t) => {
+  assert.equal(SERVICE_PULSE_MS, 60_000);
   const calls: SpaceCloudComputerLeaseInput[] = [];
   const transport = transportWith(() => ({ status: 'ready' }), calls);
   let seen: UseCloudComputerServiceResult | undefined;
@@ -214,9 +215,10 @@ test('a failed answer says the server message; a lost pulse while ready is toler
   answer = new Error('network down');
   await tick(t, SERVICE_PULSE_MS);
   assert.equal(seen!.status, 'ready', 'one lost pulse does not end a ready service');
-  await tick(t, SERVICE_PULSE_MS);
-  await tick(t, SERVICE_PULSE_MS);
-  assert.equal(seen!.status, 'failed');
+  await tick(t, 15_000);
+  assert.equal(seen!.status, 'ready', 'second lost pulse at 15s retry is still tolerated');
+  await tick(t, 15_000);
+  assert.equal(seen!.status, 'failed', 'third consecutive lost pulse within 30s ends the lease');
   assert.equal(seen!.error!.message, 'network down');
   await act(async () => { root.unmount(); await flush(); });
 });
@@ -420,6 +422,87 @@ test('useCloudComputerJob appends the log until the job ends and pauses while hi
   const doneReads = reads.length;
   await tick(t, 5000);
   assert.equal(reads.length, doneReads, 'an ended job is not read again');
+  await act(async () => { root.unmount(); });
+});
+
+test('useCloudComputerJob skips job.logs when log_bytes has not grown, backs off 2s -> 4s while idle, and resets on new output', async (t) => {
+  const output = 'first\nsecond\n';
+  let written = 0;
+  let state: 'running' | 'succeeded' = 'running';
+  const reads: string[] = [];
+  const transport: SpaceCloudComputerTransport = {
+    ...transportWith(() => ({ status: 'ready' })),
+    job: async <O extends SpaceCloudComputerJobOperation>(operation: O, input: SpaceCloudComputerJobInput) => {
+      reads.push(operation);
+      if (operation === 'job.logs') {
+        const offset = input.offset ?? 0;
+        const text = output.slice(offset, written);
+        return { job_id: 'j2', status: state, text, offset, next_offset: offset + text.length,
+          eof: state !== 'running' && offset + text.length >= written } as never;
+      }
+      return { job_id: 'j2', status: state, exit_code: state === 'running' ? null : 0, started_at: null, ended_at: null, log_bytes: written } as never;
+    },
+  };
+  let seen: UseCloudComputerJobResult | undefined;
+  function Probe() { seen = useCloudComputerJob('j2'); return null; }
+  const root = await mount(t, runtimeWith(transport), () => <Probe />);
+  // Initial poll sees log_bytes === 0: only job.status is sent, no job.logs RPC.
+  assert.deepEqual(reads, ['job.status']);
+  // First idle wait is 2000ms.
+  await tick(t, 1999);
+  assert.deepEqual(reads, ['job.status']);
+  await tick(t, 1);
+  assert.deepEqual(reads, ['job.status', 'job.status']);
+  // Second idle wait backs off to 4000ms.
+  await tick(t, 3999);
+  assert.deepEqual(reads, ['job.status', 'job.status']);
+  written = 6; // 'first\n'
+  await tick(t, 1);
+  assert.deepEqual(reads, ['job.status', 'job.status', 'job.status', 'job.logs']);
+  assert.equal(seen!.log, 'first\n');
+  // New output resets the next poll interval back to 2000ms.
+  await tick(t, 1999);
+  assert.equal(reads.length, 4);
+  await tick(t, 1);
+  // No new bytes since offset 6: skips job.logs again.
+  assert.deepEqual(reads, ['job.status', 'job.status', 'job.status', 'job.logs', 'job.status']);
+  // Since the previous poll already waited 2000ms with no output, next idle poll backs off to 4000ms.
+  await tick(t, 3999);
+  assert.equal(reads.length, 5);
+  state = 'succeeded';
+  await tick(t, 1);
+  // Ended with no unread bytes: finishes without a redundant job.logs call.
+  assert.deepEqual(reads, ['job.status', 'job.status', 'job.status', 'job.logs', 'job.status', 'job.status']);
+  assert.equal(seen!.running, false);
+  await act(async () => { root.unmount(); });
+});
+
+test('useCloudComputerJob still calls job.logs when an older host omits log_bytes', async (t) => {
+  const reads: string[] = [];
+  let state: 'running' | 'succeeded' = 'running';
+  let text = 'legacy\n';
+  const transport: SpaceCloudComputerTransport = {
+    ...transportWith(() => ({ status: 'ready' })),
+    job: async <O extends SpaceCloudComputerJobOperation>(operation: O, input: SpaceCloudComputerJobInput) => {
+      reads.push(operation);
+      if (operation === 'job.logs') {
+        const offset = input.offset ?? 0;
+        const slice = text.slice(offset);
+        return { job_id: 'j3', status: state, text: slice, offset, next_offset: text.length, eof: state !== 'running' } as never;
+      }
+      // Deliberately omit log_bytes to simulate an older host.
+      return { job_id: 'j3', status: state, exit_code: state === 'running' ? null : 0, started_at: null, ended_at: null } as never;
+    },
+  };
+  let seen: UseCloudComputerJobResult | undefined;
+  function Probe() { seen = useCloudComputerJob('j3', { pollMs: 1000 }); return null; }
+  const root = await mount(t, runtimeWith(transport), () => <Probe />);
+  assert.deepEqual(reads, ['job.status', 'job.logs']);
+  assert.equal(seen!.log, 'legacy\n');
+  state = 'succeeded';
+  await tick(t, 1000);
+  assert.deepEqual(reads, ['job.status', 'job.logs', 'job.status', 'job.logs']);
+  assert.equal(seen!.running, false);
   await act(async () => { root.unmount(); });
 });
 

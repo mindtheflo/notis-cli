@@ -3,7 +3,15 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, sy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { installSkillSyncService, maybeInstallSkillSyncService } from '../src/runtime/skill-sync-service.js';
+import {
+  installSkillSyncService,
+  invalidateSkillSyncSettingsCache,
+  isSkillSyncDisabledCached,
+  maybeInstallSkillSyncService,
+  recordSkillSyncDisabled,
+  SYNC_SETTINGS_NEGATIVE_TTL_MS,
+  syncSettingsCachePath,
+} from '../src/runtime/skill-sync-service.js';
 import { main as runSkillSyncWorker, runAutomaticSkillSync, signInFingerprint } from '../src/skill-sync-worker.js';
 import { syncSkillsHandler } from '../src/command-specs/skills.js';
 import { refreshTokenFingerprint, resolveRuntimeProfile } from '../src/runtime/profiles.js';
@@ -323,4 +331,103 @@ test('maybeInstallSkillSyncService forwards lockOptions to install', async (t) =
     },
   });
   assert.deepEqual(capturedOptions, { lockOptions: { timeoutMs: 2_500 } });
+});
+
+test('maybeInstallSkillSyncService caches sync_enabled: false for 12h per (apiBase, userId, profile) and skips HTTP round-trips', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'notis-neg-cache-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  let nowMs = 1_700_000_000_000;
+  let refreshCalls = 0;
+  let fetchCalls = 0;
+  let installCalls = 0;
+  let syncEnabled = false;
+
+  const invoke = (rt = runtime(), cfg = { current_profile: rt.profileName }) => maybeInstallSkillSyncService(rt, {
+    home,
+    platform: 'darwin',
+    config: cfg,
+    now: () => nowMs,
+    refresh: async () => { refreshCalls += 1; },
+    fetchSettings: async () => {
+      fetchCalls += 1;
+      return { sync_enabled: syncEnabled, user_id: rt.oauthUserId };
+    },
+    install: async () => {
+      installCalls += 1;
+      return { status: 'installed' };
+    },
+  });
+
+  // First invocation hits the network and caches sync_enabled: false.
+  await invoke();
+  assert.equal(refreshCalls, 1);
+  assert.equal(fetchCalls, 1);
+  assert.equal(installCalls, 0);
+  assert.equal(existsSync(syncSettingsCachePath(home)), true);
+  assert.equal(isSkillSyncDisabledCached(runtime(), { home, now: () => nowMs }), true);
+
+  // Subsequent invocations within 12h make zero refresh or HTTP calls.
+  nowMs += SYNC_SETTINGS_NEGATIVE_TTL_MS - 1_000;
+  await invoke();
+  await invoke();
+  assert.equal(refreshCalls, 1);
+  assert.equal(fetchCalls, 1);
+
+  // Different apiBase, userId, or OAuth grant does not hit the cached negative entry.
+  await invoke({ ...runtime(), apiBase: 'https://api.notis.ai' });
+  assert.equal(fetchCalls, 2);
+  await invoke({ ...runtime(), oauthUserId: 'other-user' });
+  assert.equal(fetchCalls, 3);
+  await invoke({ ...runtime(), oauthUserId: '', refreshToken: 'different-grant-token' });
+  assert.equal(fetchCalls, 4);
+
+  // Once the 12h TTL expires, the original account re-checks and installs if enabled.
+  nowMs += 2_000;
+  syncEnabled = true;
+  await invoke();
+  assert.equal(fetchCalls, 5);
+  assert.equal(installCalls, 1);
+  assert.equal(isSkillSyncDisabledCached(runtime(), { home, now: () => nowMs }), false);
+});
+
+test('syncSkillsHandler and invalidateSkillSyncSettingsCache clear cached negative sync-settings', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'notis-neg-invalidate-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const rt = runtime();
+  recordSkillSyncDisabled(rt, { home });
+  assert.equal(isSkillSyncDisabledCached(rt, { home }), true);
+
+  // Running `notis skills sync` when sync is now enabled clears the negative cache.
+  const ctx = { runtime: rt, options: {}, output: { emitSuccess: value => value } };
+  await syncSkillsHandler(ctx, {
+    home,
+    onCloudComputer: () => false,
+    refresh: async value => { value.jwt = 'fresh'; },
+    loadEngine: async () => ({
+      fetchSyncSettings: async () => ({ user_id: 'owner', sync_enabled: true }),
+      runSkillSync: async () => ({}),
+    }),
+    reconcile: async () => ({ syncEnabled: true, baseSkills: [], failedPushes: [] }),
+    install: async () => ({ status: 'installed' }),
+  });
+  assert.equal(isSkillSyncDisabledCached(rt, { home }), false);
+
+  // Running `notis skills sync` when sync is disabled records a fresh negative entry
+  // so the post-command hook does not fire a duplicate HTTP round-trip.
+  await syncSkillsHandler(ctx, {
+    home,
+    onCloudComputer: () => false,
+    refresh: async value => { value.jwt = 'fresh'; },
+    loadEngine: async () => ({
+      fetchSyncSettings: async () => ({ user_id: 'owner', sync_enabled: false }),
+      runSkillSync: async () => ({}),
+    }),
+    reconcile: async () => ({ syncEnabled: false, baseSkills: [], failedPushes: [] }),
+    install: async () => assert.fail('must not install when sync_enabled is false'),
+  });
+  assert.equal(isSkillSyncDisabledCached(rt, { home }), true);
+
+  // Explicit invalidation (e.g. on login/logout) removes the cached entry.
+  invalidateSkillSyncSettingsCache({ home, profileName: rt.profileName });
+  assert.equal(isSkillSyncDisabledCached(rt, { home }), false);
 });

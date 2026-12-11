@@ -102,6 +102,14 @@ function createMultipartFileUpload(payload, bindingMetadata, fileBindings) {
 // to update instead of half-working.
 export const SPACES_PROTOCOL = 2;
 export const CLI_UPDATE_COMMAND = 'npx --package @notis_ai/cli@latest -- notis';
+export const GZIP_MIN_BYTES = 4 * 1024;
+// Dynamic-router endpoints verified to pass through server/main.py parse_request_data(),
+// which decodes Content-Encoding: gzip JSON bodies before dispatching to the handler.
+const GZIP_CAPABLE_ENDPOINT_PATTERN = /^\/(?:cli_tools|portal_skills|portal_spaces|portal_comments|portal_threads|portal_documents|portal_view_render|vault|repository_secrets|cloud_computer_ssh)(?:\/|\?|$)/;
+
+export function shouldCompressRequestBody(path, { multipart = false, body } = {}) {
+  return !multipart && Boolean(body) && typeof path === 'string' && GZIP_CAPABLE_ENDPOINT_PATTERN.test(path);
+}
 
 export function normalizeBackendError(status, payload, runtime) {
   const backendError = payload?.error;
@@ -402,19 +410,21 @@ export async function httpRequest({
     headers.Authorization = `Bearer ${runtime.jwt}`;
   }
 
-  const GZIP_MIN_BYTES = 16 * 1024;
-  const gzipEligible = !multipart && Boolean(body) && typeof path === 'string'
-    && /^\/portal_spaces\/source-(?:verify|publish|stage)(?:\?|$)/.test(path);
+  const gzipEligible = shouldCompressRequestBody(path, { multipart, body });
   const resolveBody = (allowGzip = true) => {
     if (!multipart) {
       if (!body) return { body: undefined, headers: {}, gzipped: false };
       const serialized = JSON.stringify(body);
-      if (allowGzip && gzipEligible && Buffer.byteLength(serialized, 'utf8') >= GZIP_MIN_BYTES) {
-        return {
-          body: gzipSync(serialized, { level: 6 }),
-          headers: { 'Content-Encoding': 'gzip' },
-          gzipped: true,
-        };
+      const byteLength = Buffer.byteLength(serialized, 'utf8');
+      if (allowGzip && gzipEligible && byteLength >= GZIP_MIN_BYTES) {
+        const compressed = gzipSync(serialized, { level: 6 });
+        if (compressed.length < byteLength) {
+          return {
+            body: compressed,
+            headers: { 'Content-Encoding': 'gzip' },
+            gzipped: true,
+          };
+        }
       }
       return {
         body: serialized,
@@ -437,17 +447,25 @@ export async function httpRequest({
   const isOlderServerGzipRejection = (res, data, wasGzipped) => {
     if (!wasGzipped) return false;
     if (res.status === 415) return true;
-    if (res.status !== 400 || !body?.manifest || typeof body.manifest !== 'object') return false;
-    if (data?.error === 'invalid_space_release'
-      && typeof body.manifest.schema === 'string'
-      && /single-Space manifest|notis-space\/v1/i.test(String(data?.message || ''))) {
-      return true;
+    if (res.status !== 400) return false;
+    if (body?.manifest && typeof body.manifest === 'object') {
+      if (data?.error === 'invalid_space_release'
+        && typeof body.manifest.schema === 'string'
+        && /single-Space manifest|notis-space\/v1/i.test(String(data?.message || ''))) {
+        return true;
+      }
+      // Older servers on source-publish/source-stage check require_space_icon(body.get('manifest'))
+      // before validate_space_manifest, answering 400 `space_icon_required` when gzipped bytes drop to `{}`.
+      if (data?.error === 'space_icon_required'
+        && typeof body.manifest.icon === 'string'
+        && body.manifest.icon.trim().length > 0) {
+        return true;
+      }
     }
-    // Older servers on source-publish/source-stage check require_space_icon(body.get('manifest'))
-    // before validate_space_manifest, answering 400 `space_icon_required` when gzipped bytes drop to `{}`.
-    if (data?.error === 'space_icon_required'
-      && typeof body.manifest.icon === 'string'
-      && body.manifest.icon.trim().length > 0) {
+    // Older servers on /cli_tools drop undecoded gzip bodies to `{}` and answer 400 `tool_name_required`.
+    if (data?.error?.code === 'tool_name_required'
+      && typeof body?.tool_name === 'string'
+      && body.tool_name.trim().length > 0) {
       return true;
     }
     return false;

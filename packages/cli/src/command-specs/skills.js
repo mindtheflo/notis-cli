@@ -2,7 +2,11 @@ import { getCurrentProfileName, getJwtSubject, loadConfig } from '../runtime/pro
 import { reconcileAllSkills } from '../runtime/sync-skills.js';
 import { allLocalHarnessSkillDirs } from '../runtime/local-harnesses.js';
 import { ensureFreshOAuthCredential } from '../runtime/oauth.js';
-import { installSkillSyncService } from '../runtime/skill-sync-service.js';
+import {
+  installSkillSyncService,
+  invalidateSkillSyncSettingsCache,
+  recordSkillSyncDisabled,
+} from '../runtime/skill-sync-service.js';
 import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -139,10 +143,21 @@ export async function syncSkillsHandler(ctx, {
       renderHuman: () => 'Notis keeps Skills on the cloud computer current; nothing to sync here.',
     });
   }
+  invalidateSkillSyncSettingsCache({
+    home,
+    apiBase: ctx.runtime.apiBase,
+    profileName: ctx.runtime.profileName,
+  });
   await refresh(ctx.runtime);
   const userId = ctx.runtime.oauthUserId || getJwtSubject(ctx.runtime.jwt);
   const { runSkillSync, fetchSyncSettings } = await loadEngine();
   const settings = await fetchSyncSettings(ctx.runtime.apiBase, ctx.runtime.jwt);
+  if (settings.sync_enabled === false && ctx.runtime.credentialKind === 'oauth') {
+    recordSkillSyncDisabled(
+      { ...ctx.runtime, oauthUserId: ctx.runtime.oauthUserId || settings.user_id || userId },
+      { home },
+    );
+  }
   const result = await reconcile({
     serverUrl: ctx.runtime.apiBase,
     jwt: ctx.runtime.jwt,

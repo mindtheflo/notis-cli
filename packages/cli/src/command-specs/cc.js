@@ -19,6 +19,7 @@ export const SANDBOX_SHELL_TOOL = 'LOCAL_NOTIS_RUN_SANDBOX_SHELL';
 const ATTACHED_MAX_TIMEOUT_MS = 720000;
 const JOB_MAX_TIMEOUT_MS = 21600000;
 const FOLLOW_INTERVAL_MS = 2000;
+const FOLLOW_MAX_INTERVAL_MS = 8000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const JOB_ID = /^[A-Za-z0-9._:-]{1,200}$/;
 
@@ -176,6 +177,7 @@ async function jobLogsHandler(ctx) {
   const streaming = follow && !ctx.output.isMachineMode?.();
   const startOffset = offset;
   let text = '', last = null, requestId = null, idleAfterEnd = 0;
+  let idleIntervalMs = FOLLOW_INTERVAL_MS;
   for (;;) {
     const { result, payload } = await callShell(ctx, { job_id: id, job_action: 'logs', log_offset: offset }, { mutating: false });
     const upsell = upsellResponse(ctx, result, payload);
@@ -196,10 +198,19 @@ async function jobLogsHandler(ctx) {
     if (payload.status !== 'running') {
       // An ended job with bytes left is read again at once; one that stops
       // advancing without eof is not polled forever.
-      if (advanced) continue;
+      if (advanced) {
+        idleIntervalMs = FOLLOW_INTERVAL_MS;
+        continue;
+      }
       if (++idleAfterEnd >= 3) break;
     }
-    await sleep(FOLLOW_INTERVAL_MS);
+    if (advanced) {
+      await sleep(FOLLOW_INTERVAL_MS);
+      idleIntervalMs = Math.min(FOLLOW_MAX_INTERVAL_MS, FOLLOW_INTERVAL_MS * 2);
+    } else {
+      await sleep(idleIntervalMs);
+      idleIntervalMs = Math.min(FOLLOW_MAX_INTERVAL_MS, idleIntervalMs * 2);
+    }
   }
   const data = { job_id: id, status: last?.status ?? null, text, offset: startOffset, next_offset: offset, eof: last?.eof === true };
   const summary = data.eof ? `Job ${id} ${data.status}; all output read.` : `Job ${id} ${data.status}; read up to byte ${offset}.`;

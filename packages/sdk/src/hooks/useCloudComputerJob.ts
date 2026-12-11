@@ -76,10 +76,12 @@ export function useCloudComputerJob(jobId: string | null | undefined, options: U
     let busy = false;
     let finished = false;
     let failures = 0;
+    const maxIdlePollMs = pollMs * 2;
+    let idlePollMs = pollMs;
 
-    const schedule = () => {
+    const schedule = (delayMs: number) => {
       if (timer) clearTimeout(timer);
-      timer = setTimeout(() => { timer = null; void poll(); }, pollMs);
+      timer = setTimeout(() => { timer = null; void poll(); }, delayMs);
     };
     const poll = async () => {
       if (!alive || busy || finished || !documentVisible()) return;
@@ -89,36 +91,57 @@ export function useCloudComputerJob(jobId: string | null | undefined, options: U
         if (!alive) return;
         setJob(status);
         const ended = status.status !== 'running';
+        const hasKnownLogBytes = typeof status.log_bytes === 'number' && Number.isFinite(status.log_bytes);
+        const startOffset = offset.current;
         let eof = false;
-        for (let reads = 0; reads < LOG_READS_PER_POLL; reads += 1) {
-          const chunk = await read('job.logs', { job_id: jobId, offset: offset.current, max_bytes: LOG_CHUNK_BYTES });
-          if (!alive) return;
-          const advanced = chunk.next_offset > offset.current;
-          offset.current = Math.max(offset.current, chunk.next_offset);
-          if (chunk.text) setLog((current) => (current + chunk.text).slice(-maxLogChars));
-          eof = chunk.eof;
-          // Keep reading only while a full chunk came back: the rest waits for the next poll.
-          if (eof || !advanced || chunk.next_offset - chunk.offset < LOG_CHUNK_BYTES) break;
+        let gotNewOutput = false;
+        if (!hasKnownLogBytes || status.log_bytes > offset.current) {
+          for (let reads = 0; reads < LOG_READS_PER_POLL; reads += 1) {
+            const chunk = await read('job.logs', { job_id: jobId, offset: offset.current, max_bytes: LOG_CHUNK_BYTES });
+            if (!alive) return;
+            const advanced = chunk.next_offset > offset.current;
+            offset.current = Math.max(offset.current, chunk.next_offset);
+            if (chunk.text) {
+              gotNewOutput = true;
+              setLog((current) => (current + chunk.text).slice(-maxLogChars));
+            }
+            if (advanced) gotNewOutput = true;
+            eof = chunk.eof;
+            // Keep reading only while a full chunk came back: the rest waits for the next poll.
+            if (eof || !advanced || chunk.next_offset - chunk.offset < LOG_CHUNK_BYTES) break;
+          }
         }
         failures = 0;
         setError(null);
         if (ended && eof) { finished = true; setDone(true); return; }
-        // An ended job whose output never reports its end is not read forever.
-        if (ended && status.log_bytes <= offset.current) { finished = true; setDone(true); return; }
-        schedule();
+        // An ended job whose output never reports its end (or has no unread bytes) is not read forever.
+        if (ended && hasKnownLogBytes && status.log_bytes <= offset.current) { finished = true; setDone(true); return; }
+        if (gotNewOutput || offset.current > startOffset) {
+          idlePollMs = maxIdlePollMs;
+          schedule(pollMs);
+        } else {
+          const delayMs = idlePollMs;
+          idlePollMs = Math.min(maxIdlePollMs, idlePollMs * 2);
+          schedule(delayMs);
+        }
       } catch (reason) {
         if (!alive) return;
         failures += 1;
         setError(reason instanceof Error ? reason : new Error(String(reason)));
-        if (failures < MAX_FAILURES) schedule();
+        if (failures < MAX_FAILURES) schedule(pollMs);
       } finally {
         busy = false;
       }
     };
     const onVisibility = () => {
       if (!alive) return;
-      if (documentVisible()) void poll();
-      else if (timer) { clearTimeout(timer); timer = null; }
+      if (documentVisible()) {
+        idlePollMs = pollMs;
+        void poll();
+      } else if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
     };
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility);
     void poll();

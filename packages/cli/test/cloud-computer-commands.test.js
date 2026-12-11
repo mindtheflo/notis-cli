@@ -142,7 +142,7 @@ test('cc job logs reads once from an offset', async t => {
   await assert.rejects(bad.spec.handler(bad), /--offset/);
 });
 
-test('cc job logs --follow polls every 2 s until eof and prints only new bytes', async t => {
+test('cc job logs --follow polls with adaptive backoff (2s -> 4s -> 8s) until eof and prints only new bytes', async t => {
   const calls = mockTools(t, [
     { job_id: 'job-1', status: 'running', text: 'a', offset: 0, next_offset: 1, eof: false },
     { job_id: 'job-1', status: 'running', text: '', offset: 1, next_offset: 1, eof: false },
@@ -159,11 +159,30 @@ test('cc job logs --follow polls every 2 s until eof and prints only new bytes',
   const result = await ctx.spec.handler(ctx);
   t.mock.restoreAll();
   assert.deepEqual(calls.map(call => call.body.arguments.log_offset), [0, 1, 1, 1, 3]);
-  assert.deepEqual(sleeps, [2000, 2000, 2000]);
+  assert.deepEqual(sleeps, [2000, 4000, 8000]);
   assert.equal(written.join(''), 'abcd');
   assert.deepEqual(result.data, { job_id: 'job-1', status: 'succeeded', text: 'abcd', offset: 0, next_offset: 4, eof: true });
   assert.equal(result.renderHuman(), '');
   assert.deepEqual(ctx.notes, ['Job job-1 succeeded; all output read.']);
+});
+
+test('cc job logs --follow caps idle backoff at 8 s and resets to 2 s whenever new bytes arrive', async t => {
+  mockTools(t, [
+    { job_id: 'job-2', status: 'running', text: '', offset: 0, next_offset: 0, eof: false },
+    { job_id: 'job-2', status: 'running', text: '', offset: 0, next_offset: 0, eof: false },
+    { job_id: 'job-2', status: 'running', text: '', offset: 0, next_offset: 0, eof: false },
+    { job_id: 'job-2', status: 'running', text: '', offset: 0, next_offset: 0, eof: false },
+    { job_id: 'job-2', status: 'running', text: 'hi\n', offset: 0, next_offset: 3, eof: false },
+    { job_id: 'job-2', status: 'running', text: '', offset: 3, next_offset: 3, eof: false },
+    { job_id: 'job-2', status: 'succeeded', text: '', offset: 3, next_offset: 3, eof: true },
+  ]);
+  const sleeps = [];
+  const ctx = context(ccCommandSpecs, 'cc job logs', { args: { jobId: 'job-2' }, options: { follow: true } });
+  ctx.sleep = async ms => { sleeps.push(ms); };
+  const result = await ctx.spec.handler(ctx);
+  assert.deepEqual(sleeps, [2000, 4000, 8000, 8000, 2000, 4000]);
+  assert.equal(result.data.text, 'hi\n');
+  assert.equal(result.data.eof, true);
 });
 
 test('cc job logs --follow in JSON mode returns one envelope and stops on an ended job that never reports eof', async t => {

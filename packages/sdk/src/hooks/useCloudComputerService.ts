@@ -69,7 +69,9 @@ export interface UseCloudComputerServiceResult {
 const MEDIA_RENEW_MS = 120_000;
 
 /** A visible view renews its lease this often; the server holds a lease for 120 s. */
-export const SERVICE_PULSE_MS = 30_000;
+export const SERVICE_PULSE_MS = 60_000;
+/** Retry delay after a failed pulse on a ready service so two lost pulses still recover before the 120 s lease expires. */
+export const READY_PULSE_RETRY_MS = 15_000;
 const DEFAULT_WAIT_SECONDS = 90;
 /** While pulsing a ready service, this many failed pulses in a row turn it failed (one lost pulse is not an outage). */
 const READY_PULSE_FAILURES = 3;
@@ -99,7 +101,7 @@ function clampRetrySeconds(value: number | null | undefined): number {
  * const answer = await preview.fetch('/api/items');
  * ```
  *
- * While the page is visible it renews the service's lease at once and every 30 s, which starts the service when needed;
+ * While the page is visible it renews the service's lease at once and every 60 s, which starts the service when needed;
  * hidden or unmounted, it stops and tells the host once, so the cloud computer stops about two minutes later. A start
  * that takes longer than `waitSeconds` without the machine saying the service is launching turns `failed`; `retry()` asks again. Hosts without services answer
  * `unavailable` and never ask anything.
@@ -197,8 +199,8 @@ export function useCloudComputerService(id: string | null | undefined, options: 
         if (mine === epoch) inFlight = false;
         if (!alive || mine !== epoch) return;
         failures += 1;
-        // A ready service survives a lost pulse or two: its lease outlives them.
-        if (status === 'ready' && failures < READY_PULSE_FAILURES) { schedule(SERVICE_PULSE_MS); return; }
+        // A ready service survives a lost pulse or two: retry well inside the 120 s lease TTL.
+        if (status === 'ready' && failures < READY_PULSE_FAILURES) { schedule(READY_PULSE_RETRY_MS); return; }
         fail(reason instanceof Error ? reason : new Error(pick(CLOUD_COMPUTER_WORDS.noAnswer, latest.current.locale)));
         return;
       }

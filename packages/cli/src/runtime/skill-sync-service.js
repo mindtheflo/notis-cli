@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +10,7 @@ import { withSkillSyncLock } from './sync-skills.js';
 
 
 export const SKILL_SYNC_SERVICE_LABEL = 'ai.notis.skills-sync';
+export const SYNC_SETTINGS_NEGATIVE_TTL_MS = 12 * 60 * 60 * 1000;
 const bundlePath = fileURLToPath(new URL('../../dist/skill-sync-worker.mjs', import.meta.url));
 
 function atomicWrite(target, value, mode = 0o600) {
@@ -24,9 +25,104 @@ function xml(value) {
     .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
 }
 
+export function syncSettingsCachePath(home = homedir()) {
+  return join(home, '.notis', 'skills', 'sync-settings-cache.json');
+}
+
+function syncSettingsCacheKey(runtime, config = null) {
+  const apiBase = typeof runtime?.apiBase === 'string' ? runtime.apiBase : '';
+  const userId = typeof runtime?.oauthUserId === 'string' ? runtime.oauthUserId : '';
+  const profileName = typeof runtime?.profileName === 'string' ? runtime.profileName : '';
+  if (!apiBase || (!userId && !profileName)) return null;
+  const profile = profileName && config?.profiles && typeof config.profiles === 'object'
+    ? config.profiles[profileName]
+    : null;
+  const refreshToken = typeof profile?.oauth_refresh_token === 'string' && profile.oauth_refresh_token
+    ? profile.oauth_refresh_token
+    : (typeof runtime?.oauthRefreshToken === 'string' ? runtime.oauthRefreshToken : '');
+  const grantTag = refreshToken ? createHash('sha256').update(refreshToken).digest('hex').slice(0, 12) : '';
+  return grantTag ? `${apiBase}|${userId}|${profileName}|${grantTag}` : `${apiBase}|${userId}|${profileName}`;
+}
+
+function readSyncSettingsCache(cacheFile) {
+  try {
+    if (!existsSync(cacheFile)) return {};
+    const parsed = JSON.parse(readFileSync(cacheFile, 'utf8'));
+    const entries = parsed?.entries;
+    return entries && typeof entries === 'object' && !Array.isArray(entries) ? entries : {};
+  } catch {
+    return {};
+  }
+}
+
+function isFreshNegativeEntry(entry, nowMs) {
+  if (!entry || entry.sync_enabled !== false || typeof entry.checked_at !== 'number') return false;
+  const ageMs = nowMs - entry.checked_at;
+  return ageMs >= 0 && ageMs < SYNC_SETTINGS_NEGATIVE_TTL_MS;
+}
+
+export function isSkillSyncDisabledCached(runtime, { home = homedir(), now = Date.now, config = null } = {}) {
+  const key = syncSettingsCacheKey(runtime, config);
+  if (!key) return false;
+  const entries = readSyncSettingsCache(syncSettingsCachePath(home));
+  return isFreshNegativeEntry(entries[key], now());
+}
+
+export function recordSkillSyncDisabled(runtime, { home = homedir(), now = Date.now, config = null } = {}) {
+  const key = syncSettingsCacheKey(runtime, config);
+  if (!key) return;
+  const cacheFile = syncSettingsCachePath(home);
+  const nowMs = now();
+  try {
+    const existing = readSyncSettingsCache(cacheFile);
+    const pruned = {};
+    for (const [entryKey, entry] of Object.entries(existing)) {
+      if (isFreshNegativeEntry(entry, nowMs)) pruned[entryKey] = entry;
+    }
+    pruned[key] = { sync_enabled: false, checked_at: nowMs };
+    atomicWrite(cacheFile, JSON.stringify({ entries: pruned }, null, 2));
+  } catch {
+    // Best-effort local cache; never break CLI commands on read-only homes.
+  }
+}
+
+export function invalidateSkillSyncSettingsCache({ home = homedir(), apiBase, userId, profileName } = {}) {
+  const cacheFile = syncSettingsCachePath(home);
+  if (!existsSync(cacheFile)) return;
+  try {
+    if (!apiBase && !userId && !profileName) {
+      rmSync(cacheFile, { force: true });
+      return;
+    }
+    const existing = readSyncSettingsCache(cacheFile);
+    const remaining = {};
+    let changed = false;
+    for (const [entryKey, entry] of Object.entries(existing)) {
+      const [entryApiBase = '', entryUserId = '', entryProfileName = ''] = entryKey.split('|');
+      const matches = (!apiBase || entryApiBase === apiBase)
+        && (!userId || entryUserId === userId)
+        && (!profileName || entryProfileName === profileName);
+      if (matches) {
+        changed = true;
+      } else {
+        remaining[entryKey] = entry;
+      }
+    }
+    if (!changed) return;
+    if (Object.keys(remaining).length === 0) {
+      rmSync(cacheFile, { force: true });
+    } else {
+      atomicWrite(cacheFile, JSON.stringify({ entries: remaining }, null, 2));
+    }
+  } catch {
+    // Best-effort cache invalidation.
+  }
+}
+
 export async function maybeInstallSkillSyncService(runtime, {
   config = loadConfig(), install = installSkillSyncService,
   fetchSettings, refresh, lockOptions, home = homedir(), platform = process.platform,
+  now = Date.now,
 } = {}) {
   const installOptions = lockOptions ? { lockOptions } : undefined;
   if (platform !== 'darwin' || runtime.credentialKind !== 'oauth'
@@ -42,12 +138,23 @@ export async function maybeInstallSkillSyncService(runtime, {
     }
     return;
   }
+  if (isSkillSyncDisabledCached(runtime, { home, now, config })) return;
   const refreshCredential = refresh || (await import('./oauth.js')).ensureFreshOAuthCredential;
   await refreshCredential(runtime);
   const getSettings = fetchSettings || (await import('../../dist/skill-sync/index.js')).fetchSyncSettings;
   const settings = await getSettings(runtime.apiBase, runtime.jwt);
   if (settings.sync_enabled && settings.user_id === runtime.oauthUserId) {
+    invalidateSkillSyncSettingsCache({
+      home,
+      apiBase: runtime.apiBase,
+      userId: runtime.oauthUserId,
+      profileName: runtime.profileName,
+    });
     return installOptions ? install(runtime, installOptions) : install(runtime);
+  }
+  if (settings.sync_enabled === false
+    && (!settings.user_id || !runtime.oauthUserId || settings.user_id === runtime.oauthUserId)) {
+    recordSkillSyncDisabled(runtime, { home, now, config });
   }
 }
 

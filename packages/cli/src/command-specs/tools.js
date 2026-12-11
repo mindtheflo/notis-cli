@@ -38,6 +38,102 @@ const ROUTER_HELPERS = new Set([
   'COMPOSIO_REMOTE_BASH_TOOL',
 ]);
 
+export const MAX_PARALLEL_BATCH_SIZE = 20;
+
+const UNBATCHABLE_PARALLEL_TOOLS = new Set([
+  'LOCAL_NOTIS_GENERATE_IMAGE_OPENAI',
+  'LOCAL_NOTIS_EDIT_IMAGE_OPENAI',
+  'LOCAL_NOTIS_GENERATE_IMAGE_GEMINI',
+  'LOCAL_NOTIS_EDIT_IMAGE_GEMINI',
+  'LOCAL_NOTIS_RUN_SANDBOX_SHELL',
+  'LOCAL_NOTIS_RUN_DESKTOP_SHELL',
+  'LOCAL_NOTIS_CONTROL_THREADS',
+  'LOCAL_NOTIS_AUTHENTIFY',
+  'LOCAL_NOTIS_CREATE_DEBUG_ENTITLEMENT_OVERRIDE',
+]);
+
+function isLocalCustomToolSlug(slug) {
+  return typeof slug === 'string' && (
+    slug.startsWith('LOCAL_NOTIS_')
+    || slug.startsWith('LOCAL_MCP_')
+    || slug.startsWith('LOCAL_POSTFORME_')
+  );
+}
+
+function parallelBatchLane(slug) {
+  if (ROUTER_HELPERS.has(slug) || UNBATCHABLE_PARALLEL_TOOLS.has(slug)) {
+    return null;
+  }
+  return isLocalCustomToolSlug(slug) ? 'local' : 'remote';
+}
+
+function hasPathLikeStringValue(value, depth = 0) {
+  if (depth > 6 || value === null || value === undefined) return false;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed.startsWith('/') || trimmed.startsWith('./') || trimmed.startsWith('../') || trimmed.startsWith('~/');
+  }
+  if (Array.isArray(value)) {
+    return value.some((item) => hasPathLikeStringValue(item, depth + 1));
+  }
+  if (typeof value === 'object') {
+    return Object.values(value).some((item) => hasPathLikeStringValue(item, depth + 1));
+  }
+  return false;
+}
+
+export function packParallelBatches(calls, maxBatchSize = MAX_PARALLEL_BATCH_SIZE) {
+  const groups = [];
+  const openByLane = new Map();
+  for (const [index, call] of calls.entries()) {
+    const slug = localNotisToolSlug(call.tool_name);
+    const args = call.arguments || {};
+    const entry = { index, call, slug, args };
+    const lane = hasPathLikeStringValue(args) ? null : parallelBatchLane(slug);
+    if (!lane) {
+      groups.push({ kind: 'solo', entries: [entry] });
+      continue;
+    }
+    let current = openByLane.get(lane);
+    if (!current || current.entries.length >= maxBatchSize) {
+      current = { kind: 'batch', lane, entries: [] };
+      openByLane.set(lane, current);
+      groups.push(current);
+    }
+    current.entries.push(entry);
+  }
+  return groups;
+}
+
+function unpackBatchItemPayload(batchPayload, item, fallbackError = null) {
+  if (!item || typeof item !== 'object') {
+    return {
+      successful: false,
+      data: { results: [], total_count: 1, success_count: 0, error_count: 1 },
+      error: fallbackError || batchPayload?.error || 'Tool returned no result in batch',
+      ...(batchPayload?.session ? { session: batchPayload.session } : {}),
+      ...(batchPayload?.request_id ? { request_id: batchPayload.request_id } : {}),
+      ...(Array.isArray(batchPayload?.warnings) ? { warnings: batchPayload.warnings } : {}),
+      ...(Array.isArray(batchPayload?.hints) ? { hints: batchPayload.hints } : {}),
+    };
+  }
+  const failed = Boolean(item.error) || item.response?.successful === false;
+  return {
+    successful: !failed,
+    data: {
+      results: [item],
+      total_count: 1,
+      success_count: failed ? 0 : 1,
+      error_count: failed ? 1 : 0,
+    },
+    error: failed ? (item.error || item.response?.error || batchPayload?.error || 'Tool execution failed') : null,
+    ...(batchPayload?.session ? { session: batchPayload.session } : {}),
+    ...(batchPayload?.request_id ? { request_id: batchPayload.request_id } : {}),
+    ...(Array.isArray(batchPayload?.warnings) ? { warnings: batchPayload.warnings } : {}),
+    ...(Array.isArray(batchPayload?.hints) ? { hints: batchPayload.hints } : {}),
+  };
+}
+
 function executionRequest(toolName, arguments_) {
   return ROUTER_HELPERS.has(toolName)
     ? { toolName, arguments_ }
@@ -623,28 +719,149 @@ async function toolsExecParallelHandler(ctx) {
   }
   ensureLongRunningToolTimeout(ctx, calls.map((call) => ({ name: call.tool_name, args: call.arguments })));
 
-  const data = await Promise.all(
-    calls.map((call) =>
-      runToolCommand({
-        runtime: ctx.runtime,
-        ...executionRequest(localNotisToolSlug(call.tool_name), call.arguments || {}),
-        mutating: true,
-        idempotencyKey: nextIdempotencyKey(ctx.globalOptions),
-      })
-        .then((r) => ({
-          tool_name: call.tool_name,
+  const groups = packParallelBatches(calls);
+  const data = new Array(calls.length);
+  const groupIdempotencyKey = (groupIndex, suffix = '') => {
+    const explicit = ctx.globalOptions.idempotencyKey;
+    if (!explicit) return nextIdempotencyKey({});
+    if (groups.length === 1 && !suffix) return explicit;
+    const tag = `.b${groupIndex}${suffix}`;
+    const candidate = `${explicit}${tag}`;
+    if (candidate.length <= 160) return candidate;
+    const digest = createHash('sha256').update(explicit).digest('hex').slice(0, 24);
+    const maxPrefix = Math.max(8, 160 - tag.length - digest.length - 1);
+    return `${explicit.slice(0, maxPrefix)}-${digest}${tag}`;
+  };
+
+  const runSoloEntry = (entry, idempotencyKey) =>
+    runToolCommand({
+      runtime: ctx.runtime,
+      ...executionRequest(entry.slug, entry.args),
+      mutating: true,
+      idempotencyKey,
+    })
+      .then((r) => ({
+        index: entry.index,
+        result: {
+          tool_name: entry.call.tool_name,
           status: 'ok',
           payload: r.payload,
           attempts: r.attempts ?? 1,
-        }))
-        .catch((e) => ({
-          tool_name: call.tool_name,
+        },
+      }))
+      .catch((e) => ({
+        index: entry.index,
+        result: {
+          tool_name: entry.call.tool_name,
           status: 'error',
           error: e.message,
           attempts: e?.details?.attempts ?? 1,
-        }))
-    )
+        },
+      }));
+
+  const settledGroups = await Promise.all(
+    groups.map(async (group, groupIndex) => {
+      if (group.entries.length === 1) {
+        return [await runSoloEntry(group.entries[0], groupIdempotencyKey(groupIndex))];
+      }
+      try {
+        const r = await runToolCommand({
+          runtime: ctx.runtime,
+          toolName: COMPOSIO_MULTI_EXECUTE_TOOL,
+          arguments_: {
+            tools: group.entries.map((entry) => ({ tool_slug: entry.slug, arguments: entry.args })),
+          },
+          mutating: true,
+          idempotencyKey: groupIdempotencyKey(groupIndex),
+        });
+        const rawResults = Array.isArray(r.payload?.data?.results)
+          ? r.payload.data.results
+          : (Array.isArray(r.payload?.results) ? r.payload.results : null);
+        return group.entries.map((entry, slotIndex) => {
+          if (!rawResults) {
+            return {
+              index: entry.index,
+              result: {
+                tool_name: entry.call.tool_name,
+                status: 'ok',
+                payload: r.payload,
+                attempts: r.attempts ?? 1,
+              },
+            };
+          }
+          const matched = rawResults.find(
+            (row) => row && typeof row === 'object' && row.index === slotIndex,
+          ) ?? rawResults[slotIndex];
+          return {
+            index: entry.index,
+            result: {
+              tool_name: entry.call.tool_name,
+              status: 'ok',
+              payload: unpackBatchItemPayload(r.payload, matched),
+              attempts: r.attempts ?? 1,
+            },
+          };
+        });
+      } catch (e) {
+        // Pre-dispatch 400/402/403/404 refusals on /cli_tools reject the whole batch before
+        // executing any tool; fall back to individual calls so valid sibling calls still succeed.
+        if ([400, 402, 403, 404].includes(e?.httpStatus)) {
+          return Promise.all(
+            group.entries.map((entry, slotIndex) =>
+              runSoloEntry(entry, groupIdempotencyKey(groupIndex, `.i${slotIndex}`)),
+            ),
+          );
+        }
+        // On 409 idempotency_outcome_unknown, never auto-retry, but preserve any committed
+        // per-slot sibling outcomes reported in error.details.results.
+        const partialResults = e?.httpStatus === 409 && Array.isArray(e?.details?.error?.details?.results)
+          ? e.details.error.details.results
+          : null;
+        if (partialResults) {
+          return group.entries.map((entry, slotIndex) => {
+            const matched = partialResults.find(
+              (row) => row && typeof row === 'object' && row.index === slotIndex,
+            );
+            if (matched && !matched.error && matched.response?.successful !== false) {
+              return {
+                index: entry.index,
+                result: {
+                  tool_name: entry.call.tool_name,
+                  status: 'ok',
+                  payload: unpackBatchItemPayload(e.details, matched),
+                  attempts: e?.details?.attempts ?? 1,
+                },
+              };
+            }
+            return {
+              index: entry.index,
+              result: {
+                tool_name: entry.call.tool_name,
+                status: 'error',
+                error: matched?.error || matched?.response?.error || e.message,
+                attempts: e?.details?.attempts ?? 1,
+              },
+            };
+          });
+        }
+        return group.entries.map((entry) => ({
+          index: entry.index,
+          result: {
+            tool_name: entry.call.tool_name,
+            status: 'error',
+            error: e.message,
+            attempts: e?.details?.attempts ?? 1,
+          },
+        }));
+      }
+    }),
   );
+
+  for (const groupResults of settledGroups) {
+    for (const item of groupResults) {
+      data[item.index] = item.result;
+    }
+  }
 
   return ctx.output.emitSuccess({
     command: ctx.spec.command_path.join(' '),
