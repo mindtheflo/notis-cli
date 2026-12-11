@@ -254,6 +254,21 @@ export function formatReaderAgo(value: Date | string | number, locale: Locale, n
   return ago === null ? '' : pick(ROW_TIME_WORDS.ago, locale).replace('{t}', ago);
 }
 
+const rowTimeFormatCache = new Map<string, Intl.DateTimeFormat>();
+
+function getRowTimeFormatter(tag: string, includeYear: boolean): Intl.DateTimeFormat {
+  const key = includeYear ? `${tag}:y` : tag;
+  let fmt = rowTimeFormatCache.get(key);
+  if (!fmt) {
+    const options: Intl.DateTimeFormatOptions = includeYear
+      ? { month: 'short', day: 'numeric', year: 'numeric' }
+      : { month: 'short', day: 'numeric' };
+    fmt = new Intl.DateTimeFormat(tag, options);
+    rowTimeFormatCache.set(key, fmt);
+  }
+  return fmt;
+}
+
 /**
  * The compact row time: a relative time up to 30 days back ("12m", "2h", "1d"), else the day and month this year
  * and the full date before it ("Oct 3", "Oct 3, 2025"; French "3 oct.", "3 oct. 2025"). A date-only value shows
@@ -271,9 +286,7 @@ export function formatRowTime(value: Date | string | number, locale: Locale, now
     const ago = formatRowAgo(date, locale, now);
     if (ago !== null) return ago;
   }
-  const options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' };
-  if (date.getFullYear() !== now.getFullYear()) options.year = 'numeric';
-  return new Intl.DateTimeFormat(tag, options).format(date);
+  return getRowTimeFormatter(tag, date.getFullYear() !== now.getFullYear()).format(date);
 }
 
 function initials(name: string): string {

@@ -75,6 +75,30 @@ const defaultComponents: Components = {
   table: MarkdownTable,
 };
 
+const SDK_MARKDOWN_CACHE_LIMIT = 500;
+const sdkMarkdownCache = new Map<string, ReactElement>();
+
+function renderCachedSdkMarkdown(value: string, keepLineBreaks: boolean): ReactElement {
+  const key = `${keepLineBreaks ? '1' : '0'}\0${value}`;
+  const cached = sdkMarkdownCache.get(key);
+  if (cached) {
+    sdkMarkdownCache.delete(key);
+    sdkMarkdownCache.set(key, cached);
+    return cached;
+  }
+  const tree = ReactMarkdown({
+    remarkPlugins: keepLineBreaks ? PLUGINS_WITH_BREAKS : PLUGINS,
+    components: defaultComponents,
+    children: value,
+  }) as ReactElement;
+  sdkMarkdownCache.set(key, tree);
+  if (sdkMarkdownCache.size > SDK_MARKDOWN_CACHE_LIMIT) {
+    const oldest = sdkMarkdownCache.keys().next().value;
+    if (oldest !== undefined) sdkMarkdownCache.delete(oldest);
+  }
+  return tree;
+}
+
 /**
  * Renders a markdown value with Notis typography. Markdown is a value type:
  * use this anywhere markdown appears (document content, database fields,
@@ -86,11 +110,19 @@ export function Markdown({ value, size = 'base', className, components, keepLine
     .filter(Boolean)
     .join(' ');
 
+  if (!components) {
+    return (
+      <div className={classes}>
+        {renderCachedSdkMarkdown(value, keepLineBreaks)}
+      </div>
+    );
+  }
+
   return (
     <div className={classes}>
       <ReactMarkdown
         remarkPlugins={keepLineBreaks ? PLUGINS_WITH_BREAKS : PLUGINS}
-        components={components ? { ...defaultComponents, ...components } : defaultComponents}
+        components={{ ...defaultComponents, ...components }}
       >
         {value}
       </ReactMarkdown>
