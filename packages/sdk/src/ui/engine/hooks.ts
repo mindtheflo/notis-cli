@@ -23,6 +23,12 @@ export function useShortcutOwner(): string {
   return useContext(getSharedInstance().OwnerContext);
 }
 
+/** True while the nearest `<ShortcutScope>` (and every scope above it) is available; false for a hidden retained view. */
+export function useShortcutScopeAvailable(): boolean {
+  const owner = useShortcutOwner();
+  return useSetting((core) => core.isOwnerAvailable(owner));
+}
+
 function useSetting<V>(read: (core: KeyboardEngineCore) => V): V {
   const core = useEngineCore();
   const getSnapshot = () => read(core);

@@ -48,7 +48,7 @@ import {
 } from '../../words';
 import { ESCAPE_PRIORITY } from '../engine/core';
 import { containsComposed, isVisibleComposed, openModalLayers } from '../engine/dom';
-import { useEscapeLayer, useShortcutOwner, useShortcuts } from '../engine/hooks';
+import { useEscapeLayer, useShortcutOwner, useShortcutScopeAvailable, useShortcuts } from '../engine/hooks';
 import { ShortcutScope } from '../engine/KeyboardEngine';
 import { continuationOf, stepCursor, travelBetween, type TravelDirection } from '../engine/step';
 import type { ShortcutDef } from '../engine/types';
@@ -2544,8 +2544,11 @@ function ReaderPane({ paneRef, ctx, allowed, itemId, sectionSeq, label, actions 
   // On a phone a record that covers the list is its own page with one bar: Back (naming the list), its title and ⋯;
   // a sideways swipe goes to the next or previous record (Flo, 2026-12-08, suggestion 2894fa3c).
   const phone = usePhoneWidth(!center);
-  // While it shows, the host's floating Back, Search and Share over the Space step aside: one way back (2894fa3c).
-  usePhoneRecordPage(phone);
+  const scopeAvailable = useShortcutScopeAvailable();
+  // While it shows on screen, the host's floating Back, Search and Share over the Space step aside and left-edge swipe
+  // closes the record instead of opening the phone sidebar (2894fa3c). Hidden retained frames drop the mark so they
+  // never affect another Space's top bar or left-edge swipe.
+  usePhoneRecordPage(phone && scopeAvailable);
   const latestCtx = useLatest(ctx);
   useEffect(() => {
     const body = bodyRef.current;

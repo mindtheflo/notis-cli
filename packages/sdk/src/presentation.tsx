@@ -78,6 +78,25 @@ export function SdkPresentation({ mount, runtime, component: Component, shell: S
     }
     return true;
   }, [active, mount]);
+  const [scopeAvailable, setScopeAvailable] = useState<boolean>(() => shortcutsAvailable());
+  useLayoutEffect(() => {
+    const sync = () => {
+      const next = shortcutsAvailable();
+      setScopeAvailable((prev) => (prev === next ? prev : next));
+    };
+    sync();
+    if (!active || !mount?.isConnected) return;
+    const Observer = mount.ownerDocument.defaultView?.MutationObserver;
+    if (!Observer) return;
+    const observer = new Observer(sync);
+    let element: HTMLElement | null = mount;
+    while (element) {
+      observer.observe(element, { attributes: true, attributeFilter: ['hidden', 'inert', 'aria-hidden', 'style', 'class'] });
+      const root = element.getRootNode();
+      element = element.parentElement || ('host' in root ? (root as ShadowRoot).host as HTMLElement : null);
+    }
+    return () => observer.disconnect();
+  }, [active, mount, shortcutsAvailable]);
   // Every Space quotes copied text by default; a Site's runtime has no chat to quote into.
   const onCopy = useCallback((event: React.ClipboardEvent<HTMLDivElement>) => copySpaceSelection(event, runtime), [runtime]);
   const appRoot = useRef<HTMLDivElement | null>(null);
@@ -89,7 +108,7 @@ export function SdkPresentation({ mount, runtime, component: Component, shell: S
   return <PresentationErrorBoundary resetKey={resetKey} fallback={fallback} onError={onError}>
     {mount && runtime && Component ? createPortal(<CommittedPresentation mount={mount} onCommit={onCommit}>
       {boundsCss ? <style data-notis-runtime-bounds>{boundsCss}</style> : null}
-      <ShortcutScope owner={shortcutOwner} kind="space" available={shortcutsAvailable()}>
+      <ShortcutScope owner={shortcutOwner} kind="space" available={active && scopeAvailable}>
       <NotisProvider runtime={runtime} onProtocolError={onProtocolError} shortcutsAvailable={shortcutsAvailable}>
         <div ref={bindAppRoot} data-notis-app-root data-notis-theme={theme.mode} style={theme.style} onCopy={onCopy}
           {...(runtime.spaceComments?.startComment ? { [SELECTION_BAR_COMMENTS_ATTR]: '' } : {})}>

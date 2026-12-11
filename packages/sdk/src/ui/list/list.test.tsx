@@ -5,7 +5,7 @@ import { JSDOM } from 'jsdom';
 import { act, useState, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
-import { KeyboardEngine, KeyboardEngineCore } from '../engine';
+import { KeyboardEngine, KeyboardEngineCore, ShortcutScope } from '../engine';
 import { Pagination, Switch } from '../blocks/blocks';
 import { Tabs, stepTab, type TabItem } from '../blocks/Tabs';
 import { useShortcuts } from '../engine/hooks';
@@ -1137,6 +1137,30 @@ test('phone record page marks <html> while it shows, so the host puts its own fl
     await click(q('.nui-lr-bar [data-part="back"]')!);
     assert.equal(q('#reader'), null);
     assert.equal(html.hasAttribute('data-notis-record-page'), false, 'Back takes the mark away');
+  } finally {
+    win.matchMedia = before;
+    html.removeAttribute('data-notis-record-page');
+  }
+});
+
+test('phone record page drops data-notis-record-page while its ShortcutScope is hidden and restores it when shown again', async () => {
+  const win = dom.window as unknown as { matchMedia?: (query: string) => unknown };
+  const before = win.matchMedia;
+  win.matchMedia = (query: string) => ({ matches: query === PHONE_WIDTH, media: query, addEventListener: () => {}, removeEventListener: () => {} });
+  const html = doc.documentElement;
+  try {
+    const view = (available: boolean) => (
+      <ShortcutScope owner="space-a" available={available}>
+        {list({ title: { text: 'Today' }, readerLabel: (ticket) => ticket.title, wrap: false })}
+      </ShortcutScope>
+    );
+    const render = await mount(view(true));
+    await click(q('[data-nui-item="a"]')!);
+    assert.equal(html.hasAttribute('data-notis-record-page'), true, 'visible Space record page marks <html>');
+    await render(view(false));
+    assert.equal(html.hasAttribute('data-notis-record-page'), false, 'hidden retained Space frame drops the mark');
+    await render(view(true));
+    assert.equal(html.hasAttribute('data-notis-record-page'), true, 'returning to the Space restores the mark while the record stays open');
   } finally {
     win.matchMedia = before;
     html.removeAttribute('data-notis-record-page');
