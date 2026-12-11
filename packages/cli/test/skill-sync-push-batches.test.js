@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { gunzipSync } from 'node:zlib';
 import { fetchSyncSettings, pushChangedSkills, runSkillSync } from '../dist/skill-sync/index.js';
 import { main as runSkillSyncWorker } from '../src/skill-sync-worker.js';
 
@@ -31,8 +32,13 @@ function stubFetch(t, answer) {
   const original = globalThis.fetch;
   const requests = [];
   globalThis.fetch = async (url, init) => {
-    const body = init?.body ? JSON.parse(init.body) : undefined;
-    requests.push({ url: String(url), bytes: Buffer.byteLength(init?.body || ''), body });
+    const raw = init?.body;
+    const encoding = init?.headers?.['Content-Encoding'] || init?.headers?.['content-encoding'];
+    const jsonText = raw
+      ? (encoding === 'gzip' ? gunzipSync(raw).toString('utf8') : String(raw))
+      : undefined;
+    const body = jsonText ? JSON.parse(jsonText) : undefined;
+    requests.push({ url: String(url), bytes: Buffer.byteLength(raw || ''), body });
     return answer(body);
   };
   t.after(() => { globalThis.fetch = original; });

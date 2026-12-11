@@ -1,27 +1,65 @@
 import { captureNativeSkillFiles, createSkillBundleBase64 } from './local-scanner';
 import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { checkedNativeReference } from './native-identity';
 import type { AgentTargets, LocalSkill, NativeSkillReference, SkillSyncFailure, SyncPullResponse, SyncPushResponse, SyncSettings } from './types';
 
 type JsonBody = Record<string, unknown> | undefined;
 
+/** Minimum UTF-8 JSON body size before gzip-compressing a sync-push upload. */
+export const GZIP_REQUEST_MIN_BYTES = 4096;
+
 async function requestJson<T>(
   url: string,
   jwt: string,
-  options: { method?: string; body?: JsonBody } = {},
+  options: { method?: string; body?: JsonBody; compress?: boolean } = {},
 ): Promise<T> {
-  const response = await fetch(url, {
-    signal: AbortSignal.timeout(90_000),
-    method: options.method || 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${jwt}`,
-    },
-    body: options.body ? JSON.stringify(options.body) : undefined,
-  });
+  const baseHeaders: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${jwt}`,
+  };
+  let serialized: string | undefined;
+  let requestBody: string | Uint8Array | undefined;
+  let sentGzip = false;
+  if (options.body) {
+    serialized = JSON.stringify(options.body);
+    if (options.compress && Buffer.byteLength(serialized, 'utf8') >= GZIP_REQUEST_MIN_BYTES) {
+      const uncompressed = Buffer.from(serialized, 'utf8');
+      const compressed = gzipSync(uncompressed);
+      if (compressed.length < uncompressed.length) {
+        sentGzip = true;
+        requestBody = compressed;
+      } else {
+        requestBody = serialized;
+      }
+    } else {
+      requestBody = serialized;
+    }
+  }
+
+  const send = (body: string | Uint8Array | undefined, gzip: boolean) =>
+    fetch(url, {
+      signal: AbortSignal.timeout(90_000),
+      method: options.method || 'POST',
+      headers: gzip ? { ...baseHeaders, 'Content-Encoding': 'gzip' } : baseHeaders,
+      body,
+    });
+
+  let response = await send(requestBody, sentGzip);
 
   if (!response.ok) {
-    const text = await response.text();
+    let text = await response.text();
+    const olderServerRejectedGzip =
+      sentGzip &&
+      serialized !== undefined &&
+      (response.status === 415 || (response.status === 400 && /skills must be a list/i.test(text)));
+    if (olderServerRejectedGzip) {
+      response = await send(serialized, false);
+      if (response.ok) {
+        return response.json() as Promise<T>;
+      }
+      text = await response.text();
+    }
     throw new SkillSyncHttpError(
       `${options.method || 'POST'} ${url} → ${response.status}: ${text}`,
       response.status,
@@ -178,6 +216,7 @@ export async function pushChangedSkills(
           skill_sync_protocol: 2,
           skills: batch,
         },
+        compress: true,
       });
       saved.push(...(result.skills || []));
       if (Array.isArray(result.failed)) failed.push(...result.failed);
