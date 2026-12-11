@@ -418,7 +418,12 @@ export function TabRow<V extends string>({
         widths.current.set(kid.dataset.itemId, kid.offsetWidth + cut);
       }
     }
-    if (measuring) { setMeasuredKey(sizeKey); return; }
+    if (measuring) {
+      if (laidOut) refit();
+      setMeasuredKey(sizeKey);
+      prevLayoutInputs.current = { measuring: false, sizeKey, value, maxVisible, moreLabel, inset, className, siblings };
+      return;
+    }
     refit();
   });
 
@@ -428,15 +433,21 @@ export function TabRow<V extends string>({
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => refit()) : null;
     observer?.observe(row);
     let alive = true;
-    // Web fonts change every pill's width: draw them all once more, once per row. A row shown again keeps its widths
-    // (they were taken with the fonts it has now) instead of drawing every pill twice more on each reveal.
+    // Web fonts change every pill's width: draw them all once more, once per row. When document.fonts is already
+    // loaded on mount (the common case after initial page load), widths were already measured with the final fonts
+    // so skip the redundant re-measure pass that would force a second synchronous layout.
     if (!fontsSeen.current) {
-      void row.ownerDocument.fonts?.ready.then(() => {
-        if (!alive) return;
+      const fonts = row.ownerDocument.fonts;
+      if (fonts?.status === 'loaded') {
         fontsSeen.current = true;
-        measuredMoreLabel.current = null;
-        setMeasuredKey(null);
-      });
+      } else {
+        void fonts?.ready.then(() => {
+          if (!alive) return;
+          fontsSeen.current = true;
+          measuredMoreLabel.current = null;
+          setMeasuredKey(null);
+        });
+      }
     }
     return () => { alive = false; observer?.disconnect(); };
   }, [refit]);

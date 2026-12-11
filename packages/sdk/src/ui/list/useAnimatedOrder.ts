@@ -46,19 +46,48 @@ export function useAnimatedOrder(containerRef: RefObject<HTMLElement | null>, si
   const previous = useRef<{ signature: string; resetKey: string; width: number; content: unknown }>(
     { signature, resetKey, width: -1, content });
   const running = useRef(new Map<HTMLElement, Animation>());
+  const observedWidth = useRef<number>(-1);
+  const pendingMeasureRaf = useRef<number | null>(null);
 
   useIsoLayoutEffect(() => {
     const container = containerRef.current;
     if (!container) { positions.current = null; return; }
+    const view = container.ownerDocument.defaultView;
+    const hasRO = typeof view?.ResizeObserver !== 'undefined';
     const last = previous.current;
-    const width = container.clientWidth;
     const changed = last.signature !== signature;
+    const cancelPendingMeasure = () => {
+      if (pendingMeasureRaf.current !== null && typeof view?.cancelAnimationFrame === 'function') {
+        view.cancelAnimationFrame(pendingMeasureRaf.current);
+      }
+      pendingMeasureRaf.current = null;
+    };
+    // When ResizeObserver tracks width and nothing changed, skip reading container.clientWidth entirely
+    // so unrelated re-renders (e.g. row selection) never force a synchronous layout flush.
+    const width = hasRO && observedWidth.current >= 0 ? observedWidth.current : (hasRO && !changed ? last.width : container.clientWidth);
+    const sameInputs = !changed && last.resetKey === resetKey && last.width === width && last.content === content;
     previous.current = { signature, resetKey, width, content };
-    if (!changed && positions.current && last.resetKey === resetKey && last.width === width && last.content === content) return;
+    if (sameInputs && (positions.current || pendingMeasureRaf.current !== null)) return;
     // New content in the same order (a saved change confirmed) lets a running move finish; the layout it ends on holds.
     if (!changed && positions.current && last.resetKey === resetKey && last.width === width && running.current.size) return;
+    // When the order did not change (first mount, layout/density reset, or same-order content update), no animation
+    // runs on this commit. Defer baseline measurement past paint via rAF when ResizeObserver is available so mounting
+    // or selecting rows never triggers a synchronous full-list getBoundingClientRect flush inside React's commit.
+    if (!changed && hasRO && typeof view?.requestAnimationFrame === 'function') {
+      for (const animation of running.current.values()) animation.cancel();
+      running.current.clear();
+      cancelPendingMeasure();
+      pendingMeasureRaf.current = view.requestAnimationFrame(() => {
+        pendingMeasureRaf.current = null;
+        if (containerRef.current !== container || !container.isConnected) return;
+        positions.current = measure(container);
+        const w = observedWidth.current >= 0 ? observedWidth.current : container.clientWidth;
+        previous.current = { ...previous.current, width: w };
+      });
+      return;
+    }
+    cancelPendingMeasure();
     const before = positions.current;
-    const view = container.ownerDocument.defaultView;
     // A running move counts from where its row is on screen now: its old place plus the offset it is drawn at.
     const drawn = new Map<string, Point>();
     if (before && running.current.size) {
@@ -74,7 +103,9 @@ export function useAnimatedOrder(containerRef: RefObject<HTMLElement | null>, si
     running.current.clear();
     const after = measure(container);
     positions.current = after;
-    const animate = changed && before !== null && last.resetKey === resetKey && last.width === width && !reducedMotion(view);
+    const measuredWidth = hasRO && observedWidth.current >= 0 ? observedWidth.current : container.clientWidth;
+    previous.current = { ...previous.current, width: measuredWidth };
+    const animate = changed && before !== null && last.resetKey === resetKey && last.width === measuredWidth && !reducedMotion(view);
     // Rows arriving in an empty list (a first load, another tab) appear at once.
     if (!animate || !before?.size) return;
     // A row that took another's place exactly (a new row getting its real key) is the same row: it does not fade.
@@ -103,7 +134,8 @@ export function useAnimatedOrder(containerRef: RefObject<HTMLElement | null>, si
   });
 
   useEffect(() => {
-    const view = containerRef.current?.ownerDocument.defaultView;
+    const container = containerRef.current;
+    const view = container?.ownerDocument.defaultView;
     const media = view?.matchMedia?.('(prefers-reduced-motion: reduce)');
     const cancel = () => {
       for (const animation of running.current.values()) animation.cancel();
@@ -111,6 +143,26 @@ export function useAnimatedOrder(containerRef: RefObject<HTMLElement | null>, si
     };
     const onChange = () => { if (media?.matches) cancel(); };
     media?.addEventListener?.('change', onChange);
-    return () => { media?.removeEventListener?.('change', onChange); cancel(); };
+    const observer = container && typeof view?.ResizeObserver !== 'undefined'
+      ? new view.ResizeObserver((entries) => {
+        const entry = entries[entries.length - 1];
+        if (!entry) return;
+        const nextWidth = Math.round(entry.contentRect.width);
+        if (observedWidth.current >= 0 && nextWidth !== observedWidth.current) {
+          positions.current = null;
+        }
+        observedWidth.current = nextWidth;
+      })
+      : null;
+    if (observer && container) observer.observe(container);
+    return () => {
+      media?.removeEventListener?.('change', onChange);
+      observer?.disconnect();
+      if (pendingMeasureRaf.current !== null && typeof view?.cancelAnimationFrame === 'function') {
+        view.cancelAnimationFrame(pendingMeasureRaf.current);
+        pendingMeasureRaf.current = null;
+      }
+      cancel();
+    };
   }, [containerRef]);
 }

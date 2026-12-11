@@ -1736,7 +1736,19 @@ export function CommentPageOverlay({ controller }: { controller: CommentControll
   const pageRoot = useCommentPageRoot();
   const hasExplicitPagePins = useHasExplicitPagePins(pageRoot);
   const root = shown ? pageRoot?.element ?? null : null;
-  const surfaceSize = useCommentSurfaceSize(root, Boolean(root && !hasExplicitPagePins));
+  const archivedShown = controller.statusFilter !== 'open';
+  const hasPageOverlayPins = controller.threadsOn(null).some(
+    thread => thread.root.x != null && thread.root.y != null && (archivedShown || thread.root.status !== 'Resolved'),
+  );
+  const hasPageDraft = Boolean(
+    controller.draftPin && controller.draftPin.anchorKey === null
+    && controller.draftPin.x != null && controller.draftPin.y != null,
+  );
+  const hasPageDrag = Boolean(controller.dragZone && controller.dragZone.anchorKey === null);
+  const surfaceSize = useCommentSurfaceSize(
+    root,
+    Boolean(root && !hasExplicitPagePins && (hasPageOverlayPins || hasPageDraft || hasPageDrag)),
+  );
 
   const handlersRef = useRef(controller.zoneHandlers);
   handlersRef.current = controller.zoneHandlers;
