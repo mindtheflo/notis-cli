@@ -87,3 +87,49 @@ test('store check, publish, install and update wait at least three minutes, othe
   assert.equal(await longest('spaces store publish', { requestId: 'p', channel: 'link' }, { spaceId: 'space-1' }), 180_000);
   assert.equal(await longest('spaces store installs', {}, {}), 1000);
 });
+
+test('store review-queue, review-decide and submit send the expected operator requests and validate inputs', async t => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, request) => {
+    calls.push({ url, method: request.method, body: request.body ? JSON.parse(request.body) : null });
+    return new Response(JSON.stringify({ ok: true }), { headers: { 'content-type': 'application/json' } });
+  });
+
+  const queue = context('spaces store review-queue', { history: true, offset: '25' });
+  await queue.spec.handler(queue);
+  assert.equal(calls.at(-1).method, 'GET');
+  assert.equal(calls.at(-1).url, 'https://fixture.invalid/portal_spaces/store-operator-review?tab=history&offset=25');
+
+  const decide = context('spaces store review-decide',
+    { decision: 'reject', revision: '2026-12-11T10:40:48Z', summary: 'Fix dangling relation.' },
+    { submissionId: 'sub-1' });
+  await decide.spec.handler(decide);
+  assert.equal(calls.at(-1).method, 'POST');
+  assert.equal(calls.at(-1).url, 'https://fixture.invalid/portal_spaces/store-operator-decide');
+  assert.deepEqual(calls.at(-1).body, {
+    submission_id: 'sub-1', decision: 'reject', summary: 'Fix dangling relation.', revision: '2026-12-11T10:40:48Z',
+  });
+
+  const approve = context('spaces store review-decide',
+    { decision: 'approve', revision: '2026-12-11T10:40:48Z' },
+    { submissionId: 'sub-1' });
+  await approve.spec.handler(approve);
+  assert.deepEqual(calls.at(-1).body, {
+    submission_id: 'sub-1', decision: 'approve', summary: null, revision: '2026-12-11T10:40:48Z',
+  });
+
+  const submit = context('spaces store submit',
+    { channel: 'public', requestId: 'submit-v9', notes: 'All issues fixed.' },
+    { submissionId: 'sub-2' });
+  await submit.spec.handler(submit);
+  assert.equal(calls.at(-1).method, 'POST');
+  assert.equal(calls.at(-1).url, 'https://fixture.invalid/portal_spaces/store-submission-publish');
+  assert.deepEqual(calls.at(-1).body, {
+    submission_id: 'sub-2', channel: 'public', request_id: 'submit-v9', notes: 'All issues fixed.',
+  });
+
+  assert.throws(() => context('spaces store review-decide', { decision: 'reject', revision: 'r1' }, { submissionId: 'sub-1' }).spec.handler(
+    context('spaces store review-decide', { decision: 'reject', revision: 'r1' }, { submissionId: 'sub-1' })), /--summary/);
+  assert.throws(() => context('spaces store submit', { channel: 'invalid', requestId: 'r1' }, { submissionId: 'sub-2' }).spec.handler(
+    context('spaces store submit', { channel: 'invalid', requestId: 'r1' }, { submissionId: 'sub-2' })), /--channel public/);
+});

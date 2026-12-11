@@ -771,6 +771,50 @@ Options:
 Examples:
 - `npx --package @notis_ai/cli@latest -- notis spaces store unpublish <listing-id> --request-id unpublish-1`
 
+### `npx --package @notis_ai/cli@latest -- notis spaces store review-queue`
+
+List Store review submissions waiting for an operator decision or already decided.
+
+When to use: Notis Store operators only: inspect pending public Store reviews (or completed history with --history) with their current revision and staged recommendation.
+
+Options:
+- `--history` — Read decided Store reviews instead of the pending queue.
+- `--offset <n>` — Pagination offset from next_offset.
+
+Examples:
+- `npx --package @notis_ai/cli@latest -- notis spaces store review-queue`
+- `npx --package @notis_ai/cli@latest -- notis spaces store review-queue --history --offset 25`
+
+### `npx --package @notis_ai/cli@latest -- notis spaces store review-decide <submission-id>`
+
+Approve or reject a reviewed public Store submission (Store operators only).
+
+When to use: Notis Store operators only: commit approve or reject on a submission awaiting decision using its exact updated_at revision.
+
+Options:
+- `--decision <approve|reject>` — Decision to commit: approve or reject.
+- `--revision <iso>` — Exact updated_at timestamp of the reviewed submission.
+- `--summary <text>` — Publisher feedback (required when --decision reject).
+
+Examples:
+- `npx --package @notis_ai/cli@latest -- notis spaces store review-decide <submission-id> --decision approve --revision <updated_at>`
+- `npx --package @notis_ai/cli@latest -- notis spaces store review-decide <submission-id> --decision reject --revision <updated_at> --summary "Fix missing delete button."`
+
+### `npx --package @notis_ai/cli@latest -- notis spaces store submit <submission-id>`
+
+Submit a prepared Store submission to public review, team, or link channel.
+
+When to use: Publish a prepared submission (from store_prepare / store_submission_update) once can_publish is true; public submissions automatically start the Store review run.
+
+Options:
+- `--channel <public|team|link>` — Target channel: public, team or link.
+- `--team-id <id>` — Team ID when publishing to --channel team.
+- `--notes <text>` — Release notes for this Store version.
+- `--request-id <key>` — Stable intent key. Reuse after timeouts or lost replies.
+
+Examples:
+- `npx --package @notis_ai/cli@latest -- notis spaces store submit <submission-id> --channel public --request-id submit-v9`
+
 ### `npx --package @notis_ai/cli@latest -- notis spaces build [dir]`
 
 Build one independent Space and save its frozen source/artifact snapshot.

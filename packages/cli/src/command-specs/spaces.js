@@ -1218,6 +1218,68 @@ export const spacesCommandSpecs = [
     handler: ctx => remote(ctx, 'store-unpublish', { body: { listing_id: ctx.args.listingId, request_id: requestId(ctx) } }),
   },
   {
+    command_path: ['spaces', 'store', 'review-queue'], summary: 'List Store review submissions waiting for an operator decision or already decided.',
+    when_to_use: 'Notis Store operators only: inspect pending public Store reviews (or completed history with --history) with their current revision and staged recommendation.',
+    args_schema: { options: [
+      { flags: '--history', description: 'Read decided Store reviews instead of the pending queue.' },
+      { flags: '--offset <n>', description: 'Pagination offset from next_offset.' },
+    ] },
+    examples: ['notis spaces store review-queue', 'notis spaces store review-queue --history --offset 25'],
+    mutates: false, idempotent: true, require_auth: true, backend_call: { type: 'http', path: '/portal_spaces/store-operator-review' },
+    handler(ctx) {
+      const tab = ctx.options.history ? 'history' : 'queue';
+      const offset = ctx.options.offset !== undefined ? String(ctx.options.offset) : '0';
+      if (!/^\d{1,6}$/.test(offset)) throw usageError('Pass a non-negative integer for --offset.');
+      return remote(ctx, 'store-operator-review', { method: 'GET', query: { tab, offset } });
+    },
+  },
+  {
+    command_path: ['spaces', 'store', 'review-decide'], summary: 'Approve or reject a reviewed public Store submission (Store operators only).',
+    when_to_use: 'Notis Store operators only: commit approve or reject on a submission awaiting decision using its exact updated_at revision.',
+    args_schema: { arguments: [{ token: '<submission-id>', key: 'submissionId', description: 'Exact Store submission ID.' }],
+      options: [
+        { flags: '--decision <approve|reject>', description: 'Decision to commit: approve or reject.' },
+        { flags: '--revision <iso>', description: 'Exact updated_at timestamp of the reviewed submission.' },
+        { flags: '--summary <text>', description: 'Publisher feedback (required when --decision reject).' },
+      ] },
+    examples: ['notis spaces store review-decide <submission-id> --decision approve --revision <updated_at>',
+      'notis spaces store review-decide <submission-id> --decision reject --revision <updated_at> --summary "Fix missing delete button."'],
+    mutates: true, idempotent: true, require_auth: true, backend_call: { type: 'http', path: '/portal_spaces/store-operator-decide' },
+    handler(ctx) {
+      if (!['approve', 'reject'].includes(ctx.options.decision)) throw usageError('Pass --decision approve or --decision reject.');
+      if (!ctx.options.revision || !String(ctx.options.revision).trim()) throw usageError('Pass --revision <updated_at> from the current Store review.');
+      if (ctx.options.decision === 'reject' && (!ctx.options.summary || !String(ctx.options.summary).trim())) {
+        throw usageError('Pass --summary <text> with the rejection feedback.');
+      }
+      return remote(ctx, 'store-operator-decide', { minTimeoutMs: STORE_COPY_TIMEOUT_MS, body: {
+        submission_id: ctx.args.submissionId, decision: ctx.options.decision,
+        summary: ctx.options.decision === 'reject' ? String(ctx.options.summary) : null,
+        revision: String(ctx.options.revision),
+      } });
+    },
+  },
+  {
+    command_path: ['spaces', 'store', 'submit'], summary: 'Submit a prepared Store submission to public review, team, or link channel.',
+    when_to_use: 'Publish a prepared submission (from store_prepare / store_submission_update) once can_publish is true; public submissions automatically start the Store review run.',
+    args_schema: { arguments: [{ token: '<submission-id>', key: 'submissionId', description: 'Exact prepared Store submission ID.' }],
+      options: [
+        { flags: '--channel <public|team|link>', description: 'Target channel: public, team or link.' },
+        { flags: '--team-id <id>', description: 'Team ID when publishing to --channel team.' },
+        { flags: '--notes <text>', description: 'Release notes for this Store version.' },
+        requestOption,
+      ] },
+    examples: ['notis spaces store submit <submission-id> --channel public --request-id submit-v9'],
+    mutates: true, idempotent: true, require_auth: true, backend_call: { type: 'http', path: '/portal_spaces/store-submission-publish' },
+    handler(ctx) {
+      if (!['public', 'team', 'link'].includes(ctx.options.channel)) throw usageError('Pass --channel public, --channel team or --channel link.');
+      return remote(ctx, 'store-submission-publish', { minTimeoutMs: STORE_COPY_TIMEOUT_MS, body: {
+        submission_id: ctx.args.submissionId, channel: ctx.options.channel, request_id: requestId(ctx),
+        ...(ctx.options.teamId ? { team_id: ctx.options.teamId } : {}),
+        ...(ctx.options.notes !== undefined ? { notes: ctx.options.notes } : {}),
+      } });
+    },
+  },
+  {
     command_path: ['spaces', 'build'],
     summary: 'Build one independent Space and save its frozen source/artifact snapshot.',
     when_to_use: 'Prepare a selected Space for verification without publishing it or changing siblings.',
