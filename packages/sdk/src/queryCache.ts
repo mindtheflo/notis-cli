@@ -97,6 +97,10 @@ export interface NotisQueryClient {
   fetch<T>(key: string, read: QueryRead<T>, options?: QueryFetchOptions): Promise<T>;
   prefetch<T>(key: string, read: QueryRead<T>, options?: QueryFetchOptions): Promise<T>;
   invalidate(key?: string): void;
+  /** Lists cached query keys with their row metadata and freshness timestamp for targeted invalidation. */
+  listEntries?(): ReadonlyArray<{ key: string; rows?: RowsDescriptor; updatedAt: number }>;
+  /** Invalidates only cached entries matching `predicate` and returns the count invalidated. */
+  invalidateMatching?(predicate: (entry: { key: string; rows?: RowsDescriptor; updatedAt: number }) => boolean): number;
   /**
    * Host-only: takes one key's answer away and shows `error` instead, without reading it again (a host that showed
    * an earlier answer ahead of its source, and the source then failed). The read's `refetch` asks again.
@@ -248,8 +252,15 @@ type Entry = {
   seeded?: boolean;
 };
 
-/** An answer a host kept from an earlier visit: shown at once, then read again on first use (it is never fresh). */
-export interface QuerySeed { data: unknown; rows?: RowsDescriptor }
+/** An answer a host kept from an earlier visit: shown at once and reused while fresh within `staleTimeMs`. */
+export interface QuerySeed {
+  data: unknown;
+  rows?: RowsDescriptor;
+  /** Recorded timestamp (ms); defaults to client `now()` when omitted, or pass `0` to force revalidation. */
+  updatedAt?: number;
+  /** Optional revision tag (e.g. Space revision); mismatches are skipped when client `revision` is provided. */
+  revision?: string | number;
+}
 
 type Write = { id: number; changes: RowChange[]; bindings: Set<string>; committed: number | null; since: number;
   /** When it was sent, on the client's `seq` clock. */
@@ -275,10 +286,12 @@ export function createQueryClient(options: {
   /** Bounds idempotent reads only; never retries the underlying callback. */
   readTimeoutMs?: number;
   /**
-   * Answers the host kept from an earlier visit of the same access scope, by key: shown at once and read again on
-   * first use. A read that fails takes its kept answer away instead of showing it with the error.
+   * Answers the host kept from an earlier visit of the same access scope, by key: shown at once and served
+   * while fresh within `staleTimeMs`. A later refused read takes its unconfirmed kept answer away.
    */
   seed?: ReadonlyMap<string, QuerySeed>;
+  /** Optional current revision tag (e.g. Space revision); seeds carrying a different revision are skipped. */
+  revision?: string | number;
   /** Told every answer a read returned (the host may keep it for a later visit). */
   onAnswer?: (key: string, data: unknown, rows?: RowsDescriptor) => void;
   /** Told every read that failed (the host forgets what it kept for it). */
@@ -494,7 +507,8 @@ export function createQueryClient(options: {
         const error = reason instanceof Error ? reason : new Error(String(reason));
         // A first part, or an answer kept from an earlier visit, never stands for an answer that failed.
         if (canCommit()) {
-          publish(value, partShown || value.seeded ? { ...EMPTY, invalidation: value.raw.invalidation, error }
+          // Clear unconfirmed hydrated/partial snapshots on refusal so unauthorized cached data never stays visible.
+          publish(value, partShown || value.seeded || value.dataSeq === 0 ? { ...EMPTY, invalidation: value.raw.invalidation, error }
             : { ...value.raw, isFetching: false, error });
           value.seeded = false;
         }
@@ -529,6 +543,27 @@ export function createQueryClient(options: {
         if (value.deferred) value.deferred.updatedAt = 0;
         publish(value, { ...value.raw, updatedAt: 0, isFetching: false, invalidation: value.raw.invalidation + 1 });
       }
+    },
+    listEntries() {
+      return Array.from(entries.entries(), ([entryKey, value]) => ({
+        key: entryKey,
+        rows: value.rows,
+        updatedAt: value.snapshot.updatedAt,
+      }));
+    },
+    invalidateMatching(predicate) {
+      let matched = 0;
+      for (const [entryKey, value] of entries) {
+        if (!predicate({ key: entryKey, rows: value.rows, updatedAt: value.snapshot.updatedAt })) continue;
+        matched += 1;
+        value.generation += 1;
+        value.pending = undefined;
+        value.pendingSeq = undefined;
+        if (value.deferred) value.deferred.updatedAt = 0;
+        publish(value, { ...value.raw, updatedAt: 0, isFetching: false, invalidation: value.raw.invalidation + 1 });
+      }
+      if (matched > 0) revision += 1;
+      return matched;
     },
     fail(key, error) {
       const value = entries.get(key);
@@ -629,13 +664,19 @@ export function createQueryClient(options: {
       };
     },
   };
-  // Kept answers show at once. They carry no time (`updatedAt` 0), so their first use always reads again.
+  // Hydrated answers preserve their recorded timestamp so genuinely fresh cached queries render immediately
+  // without an automatic background refetch; missing/invalid timestamps default to 0 so stale entries
+  // always revalidate in the background while showing cached data.
   for (const [key, kept] of options.seed ?? []) {
     if (entries.size >= maxEntries) break;
+    if (options.revision !== undefined && kept.revision !== undefined && kept.revision !== options.revision) continue;
     const value = entry(key);
     if (kept.rows) value.rows = kept.rows;
+    const hydratedAt = typeof kept.updatedAt === 'number' && Number.isFinite(kept.updatedAt) && kept.updatedAt > 0
+      ? Math.min(kept.updatedAt, now())
+      : 0;
     value.seeded = true;
-    publish(value, { ...EMPTY, data: kept.data, hasData: true });
+    publish(value, { ...EMPTY, data: kept.data, hasData: true, updatedAt: hydratedAt });
   }
   return client;
 }
