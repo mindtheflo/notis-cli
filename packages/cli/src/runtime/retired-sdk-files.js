@@ -2,7 +2,7 @@
  * Modified or additional source is retained for explicit reconciliation. */
 // Host mounting code stays in the canonical SDK and CLI host bundle, not in
 // authored apps' public SDK mirror. It is not a public package export.
-export const HOST_ONLY_SDK_FILES = Object.freeze(['src/presentation.tsx']);
+export const HOST_ONLY_SDK_FILES = Object.freeze(['src/presentation.tsx', 'src/spacePlayer.tsx']);
 
 export const RETIRED_SDK_FILES = Object.freeze({
   "src/presentation.tsx": [

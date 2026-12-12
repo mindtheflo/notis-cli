@@ -6,6 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { gunzipSync } from 'node:zlib';
 
 import { selectSupabaseSqlTool } from '../src/command-specs/diagnostics.js';
 
@@ -43,9 +44,13 @@ test('debug user-context resolves an App SQL tool from the toolkit inventory env
     billing: { scope_type: 'TEAM', scope_id: 'team-fixture', sub_status: 'active' },
   };
   const server = createServer(async (request, response) => {
-    let raw = '';
-    for await (const chunk of request) raw += chunk;
-    const body = JSON.parse(raw);
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const raw = Buffer.concat(chunks);
+    const text = String(request.headers['content-encoding'] || '').toLowerCase() === 'gzip'
+      ? gunzipSync(raw).toString('utf8')
+      : raw.toString('utf8');
+    const body = JSON.parse(text);
     requests.push(body);
     let payload;
     if (body.tool_name === 'COMPOSIO_SEARCH_TOOLS') {

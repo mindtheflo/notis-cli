@@ -14,11 +14,15 @@ test('process diagnostics escape references and cannot execute Temporal mutation
 
 test('process command discovers App SQL, uses a read-only transaction and emits the canonical bundle', async () => {
   const {createServer}=await import('node:http');
+  const {gunzipSync}=await import('node:zlib');
   const requests=[];
   const diagnostic={definition_version:1,interaction_id:'root-1',environment:'beta',user_outcome:'completed',handling:'recovered'};
   const server=createServer((req,res)=>{
-    let body='';req.on('data',c=>body+=c);req.on('end',()=>{
-      const payload=JSON.parse(body);requests.push(payload);
+    const chunks=[];req.on('data',c=>chunks.push(c));req.on('end',()=>{
+      const raw=Buffer.concat(chunks);
+      const text=String(req.headers['content-encoding']||'').toLowerCase()==='gzip'
+        ? gunzipSync(raw).toString('utf8') : raw.toString('utf8');
+      const payload=JSON.parse(text);requests.push(payload);
       const response=payload.tool_name==='COMPOSIO_SEARCH_TOOLS'
         ? {results:[{primary_tool_slugs:['LOCAL_MCP_SUPABASE_NOTIS_WEBSITE_EXECUTE_SQL','LOCAL_MCP_SUPABASE_NOTIS_APP_EXECUTE_SQL']}]}:
         {results:[{response:{data:[{diagnostic}]}}]};
