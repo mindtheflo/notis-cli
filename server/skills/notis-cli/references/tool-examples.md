@@ -6,35 +6,19 @@ Typical toolkit namespaces include:
 - `composio-*` for Composio-backed integrations
 - `mcp-*` for MCP-backed tools
 
-The pattern is:
-
-1. discover toolkits
-2. search tools
-3. inspect schema if needed
-4. execute the canonical tool
-
 ### Tool access examples
 
-Find a tool:
+Use `notis tools toolkits` for a requested inventory. For a lookup, search
+only when the capability is unknown. Use `describe` or `--get-schema` when
+the returned schema is incomplete. Use the exact name from discovery.
 
 ```bash
-npx --package @notis_ai/cli@latest -- notis tools toolkits
 npx --package @notis_ai/cli@latest -- notis tools search "list today's calendar events"
+npx --package @notis_ai/cli@latest -- notis tools describe <returned-tool>
 ```
 
-Inspect a tool before execution:
-
-```bash
-npx --package @notis_ai/cli@latest -- notis tools describe composio-googlecalendar-list_events
-npx --package @notis_ai/cli@latest -- notis tools exec composio-googlecalendar-list_events --get-schema
-```
-
-Dry-run a tool call:
-
-```bash
-npx --package @notis_ai/cli@latest -- notis tools exec LOCAL_NOTIS_DATABASE_GET_DATABASE --dry-run --arguments '{"database_id":"<tasks database id>"}'
-npx --package @notis_ai/cli@latest -- notis tools exec LOCAL_NOTIS_DATABASE_QUERY --dry-run --arguments '{"protocol":1,"target":{"space_id":"<space id>","binding":"<binding id>"},"input":{"mode":"rows","page_size":10}}'
-```
+Validate a mutation by adding `--dry-run` to its intended call. These examples
+show reads against an already identified database and Space binding.
 
 Execute a tool call:
 

@@ -18,13 +18,13 @@ context. An explicit “remember this” still uses
 `LOCAL_NOTIS_SAVE_LONG_TERM_MEMORY`; a user request not to save a turn must be
 honored.
 
-Run every Notis operation as:
+Use the authenticated CLI. For a tool call, use this form with the exact returned schema.
 
 ```bash
 npx --package @notis_ai/cli@latest -- notis tools exec <TOOL> --arguments '<json>'
 ```
 
-Never invent tool names. `notis tools search "<what you need>"` finds them.
+Use `notis tools search "<what you need>"` for missing tools. Reuse complete schemas and dry-run mutations before execution.
 
 ## 0. Read before you ask
 
@@ -35,28 +35,20 @@ npx --package @notis_ai/cli@latest -- notis tools exec LOCAL_NOTIS_GET_USER_SETT
 This returns `onboarding_complete`, the settings already on file, and
 `missing_settings` — the only fields you still have a reason to ask about.
 
-**If `onboarding_complete` is true, stop. Do not run this plan.** The account is
-already set up; say so and get on with whatever the user actually asked for.
-Running onboarding again re-asks a returning user their own name and tells them
-you connected things that were connected long before you arrived.
-
-Otherwise ask only for what is in `missing_settings`.
+When `onboarding_complete` is true, skip onboarding and continue the user's
+request. Otherwise use `missing_settings` to avoid asking for saved details.
 
 ## 1. Collect the basics
 
-The fields onboarding collects, wherever it runs. Both the conversational
-onboarding assistant and the CLI brief reference this partial so the two paths
-can never quietly collect different things.
-
-All of these land through `LOCAL_NOTIS_SAVE_USER_SETTINGS`: `first_name` on the
-user row, the rest merged into the `settings` blob.
+Collect only missing onboarding fields. Use `LOCAL_NOTIS_SAVE_USER_SETTINGS`
+to save the values the user provides.
 
 | Field | Setting key | What it is for |
 |---|---|---|
-| First name | `first_name` | How Notis addresses the user. Ask for their given name; preserve compound names and do not infer it from an email address. |
+| First name | `first_name` | How Notis addresses the user. Preserve their preferred spelling and compound given names; do not infer from email or surname. |
 | Occupation / role | `position` | Tailors examples and suggestions. |
-| Language | `language` | The language Notis replies in. |
-| Time zone | `timezone` | Anchors every scheduled and time-relative request. Ask; never guess silently. |
+| Language | `language` | The language Notis replies in, saved as a lower-case ISO 639-1 code (`fr`, `en`, `es`). It also selects the language of the Notis interface and emails. |
+| Time zone | `timezone` | Anchors every scheduled and time-relative request. Ask when unknown. A remote host may be in another zone. |
 | Attribution | `attribution` | Where they heard about Notis. Asked once, never again. |
 
 Rules that hold on every surface:
@@ -64,14 +56,16 @@ Rules that hold on every surface:
 * Ask one question at a time. A wall of questions reads as a form, and people
   abandon forms.
 * For first name, skip only when already saved or provided by the user. Never
-  deduce a name. For other fields, skip known or confidently deducible values
-  and say what you deduced rather than asking the user to confirm a blank.
+  deduce a name. Use known values. State any language or role inferred from reliable
+  context so the user can correct it.
 * Save as soon as you have the basics rather than batching to the end — a user who
   drops out halfway should not lose what they already told you.
 
-You are in a terminal, so there is no phone number to infer a country from. Take
-the language and time zone from the shell environment if you can read them, state
-what you inferred, and let the user correct you. Then save:
+A returning user with completed onboarding and a blank first name must not be
+re-onboarded or asked for a name merely because migration left it unresolved.
+Use a generic greeting until they choose to edit it in settings.
+
+Save only new or corrected fields. The example shows the supported format.
 
 ```bash
 npx --package @notis_ai/cli@latest -- notis tools exec LOCAL_NOTIS_SAVE_USER_SETTINGS \
@@ -97,12 +91,9 @@ their CRM are the common answers. For each:
 npx --package @notis_ai/cli@latest -- notis tools link <toolkit>
 ```
 
-Give the user the returned URL and wait. Confirm with `notis tools toolkits`.
-
-Then — and this is the step that makes onboarding land — run one read-only action
-through the connection and show them the actual result: today's calendar events,
-their most recent email threads, the databases in their Notion. A connected
-integration is a claim; their own data on screen is proof.
+Give the user the returned URL and wait for authorization. Show one useful
+read from the new connection, such as today's calendar events. If access or
+account selection is unclear, check `LOCAL_NOTIS_GET_INTEGRATIONS_STATUS`.
 
 If they connect nothing, you may offer a Space from the Space Store instead:
 list them with `notis spaces store list`, then check and install the one they
@@ -110,20 +101,16 @@ pick exactly as in step 2.
 
 ## 4. Finish onboarding
 
-**Do this. It is not optional.**
+When this onboarding flow finishes, call `LOCAL_NOTIS_COMPLETE_TUTORIAL`
+so future messages reach the user's regular assistant. Skip this call for
+an already completed account.
 
 ```bash
 npx --package @notis_ai/cli@latest -- notis tools exec LOCAL_NOTIS_COMPLETE_TUTORIAL --arguments '{}'
 ```
 
-Only if you actually ran this plan. If step 0 told you onboarding was already
-complete, you skipped the plan and there is nothing to finish.
-
-Until this runs, every message the user sends on every channel is routed to the
-onboarding assistant — so an agent that collects everything and skips this leaves
-them permanently stuck talking to an onboarding bot.
-
-Verify with `LOCAL_NOTIS_GET_INTEGRATIONS_STATUS` and tell them what is connected.
+Summarize what was connected and any remaining setup. Use the connection
+results already available unless the state is uncertain.
 
 ## What this plan does not include
 
@@ -134,6 +121,24 @@ asks for a reminder or a recurring task, check what they actually have with
 guess about which tier includes what — the entitlement lives in the product, not
 in this document.
 
-What they *do* have: 1,000+ integrations through this CLI, skills that sync to
-their coding agents, long-term memory, notes and databases, and the ability to
-build Notis Spaces from this machine.
+There is also no Notis-side usage allowance on the free plan. Tools that cost
+money on our side (Pay-per-use tools, hosted media generation) return a payment
+error. That is expected, not a bug: the model tokens on this plan come from the
+user's own coding-agent subscription, on their own machine.
+
+## Free-plan capabilities
+
+Use current entitlements for plan-specific claims. Relevant examples include
+
+- **Thousands of integrations**: Gmail, Calendar, Notion, Slack, Linear, GitHub and
+  the rest, connected once and reusable from any coding agent.
+- **Skills** — they can create them, sync them into Claude Code, Codex, and
+  Cursor, and run them right here on this machine. Pushing a local skill back up
+  to Notis works too. This is included, permanently.
+- **Local shell and local MCP** — with the Notis desktop app installed, Notis
+  reaches their own files, CLIs, and `localhost` MCP servers.
+- **Building Notis Spaces** — full Space development and deploy from this machine
+  with the Notis CLI, on the free plan.
+- **Long-term memory, notes, and native databases.**
+
+If the moment fits, show one of these rather than listing them.

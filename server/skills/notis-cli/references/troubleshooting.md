@@ -1,7 +1,7 @@
 ## Supporting commands
 
 - `npx --package @notis_ai/cli@latest -- notis whoami` — confirm which account and endpoint a command will target
-- `npx --package @notis_ai/cli@latest -- notis doctor` — verify CLI config, auth, routing, and API reachability before relying on the CLI
+- `npx --package @notis_ai/cli@latest -- notis doctor` — diagnose config, auth, routing or API reachability issues
 - `npx --package @notis_ai/cli@latest -- notis describe <command...>` — get the exact command contract for first-class CLI commands
 
 ## Troubleshooting
@@ -15,7 +15,7 @@ the first hint is the exact command to run. Do not copy refresh tokens into
 commands or try to mint a credential yourself.
 
 If the profile is a `dev-*` one, the fix is to restart `./dev.sh` in the
-workspace it belongs to, or to switch to a real account profile.
+workspace it belongs to, preserving that workspace’s route and credentials.
 
 ### A call answers `protocol_required` or `invalid_protocol`
 

@@ -154,7 +154,7 @@ export NOTIS_AGENT_THREAD_NAME="PR #3851"  # the name of the thread you work in,
 - The name is required whenever an id, a thread or a thread name is set. The thread is an id or link of up to 512 characters without spaces. A Notis thread of yours named in \`NOTIS_AGENT_THREAD\` gets the replies to the agent's comments. A Notis thread you do not own is ignored; any other value (another tool's session id or link) is kept as a label.
 - The declaration names the writer; it never grants access, and Notis records it as declared. A Notis agent's own Cloud Computer command already carries a signed identity, which wins over a declaration.
 - A comment thread you wrote in last is yours: when the person replies or answers there, Notis wakes no agent of its own, so you own monitoring the Space. Keep the same \`NOTIS_AGENT_NAME\` and \`NOTIS_AGENT_ID\` on reads as on writes (so Notis stamps \`read_at\`), start with \`notis comments list --space <space-id> --status all\`, and poll the whole Space with \`notis comments list --space <space-id> --since-revision <n>\` (or \`LOCAL_NOTIS_SPACE_COMMENT_THREADS\` \`list\` with \`page: "all"\` and \`since_revision\`), checking at turn boundaries and via a 30–60 s background watcher while waiting for replies; until you read, the person sees that you have not read it yet. The person can hand the thread to a Notis thread with Change.
-- Comments are being rolled out: on an account without them the comment tool is not available. Where they are on, comments written through the CLI always need a name, even when you type the command yourself: without one the comment is refused with \`agent_name_required\`, and a declaration without an id with \`agent_id_required\`. Other writes made with your own sign-in and no declaration count as yours. The Notis assistant itself never writes comments: it starts a sub-agent, whose comments carry the sub-agent's name.
+- Comments are being rolled out: on an account without them the comment tool is not available. Where they are on, comments written through the CLI always need a name, even when you type the command yourself: without one the comment is refused with \`agent_name_required\`, and a declaration without an id with \`agent_id_required\`. Other writes made with your own sign-in and no declaration count as yours. A primary agent comments directly under its own name. Only the legacy orchestrator needs a sub-agent to write comments.
 
 ## Authentication
 
@@ -286,13 +286,7 @@ function renderDbSkillDoc() {
 
   return `# Notis CLI — Database Tool Workflow
 
-Use the generic \`notis tools\` workflow through NPX for native Notis Database operations from the terminal. The dedicated database command group has been removed.
-
-## Setup
-
-Run \`${NPX_NOTIS} login\` to authorize the CLI. Run commands through NPX, for example \`${NPX_NOTIS} tools search "list Notis databases"\`.
-
-For CI, hosted agents, or internal scripts, pass a non-persisted token with \`NOTIS_JWT=<token>\` and use \`--api-base <server-url>\` when targeting a non-default server.
+Use \`notis tools\` with the current authorized account. The Cloud Computer has a preinstalled \`notis\` and an injected route. Keep them unchanged. Locally, use \`${NPX_NOTIS} login\` only if authentication is missing.
 
 ## Canonical database tools
 
@@ -301,16 +295,13 @@ For CI, hosted agents, or internal scripts, pass a non-persisted token with \`NO
 - \`LOCAL_NOTIS_DATABASE_QUERY\` — query native database documents.
 - \`LOCAL_NOTIS_DATABASE_UPSERT_DATABASE\` — create or update database schema. Creation links the database to at least one Space with \`links.add\` and names its main view in that Space with \`main_view\`.
 
-## Workflow
+## Example reads
+
+List databases only if the target is unknown. Inspect the current schema before filtering or writing, and use its exact binding. Dry-run mutations before execution.
 
 \`\`\`bash
-npx --package @notis_ai/cli@latest -- notis tools search "list Notis databases"
-npx --package @notis_ai/cli@latest -- notis tools exec LOCAL_NOTIS_DATABASE_LIST_DATABASES --arguments '{}'
-npx --package @notis_ai/cli@latest -- notis tools exec LOCAL_NOTIS_DATABASE_GET_DATABASE --get-schema
 npx --package @notis_ai/cli@latest -- notis tools exec LOCAL_NOTIS_DATABASE_GET_DATABASE --arguments '{"database_slug":"tasks"}'
-npx --package @notis_ai/cli@latest -- notis tools exec LOCAL_NOTIS_DATABASE_QUERY --dry-run --arguments '{"database_slug":"tasks","query":{"page_size":10}}'
-npx --package @notis_ai/cli@latest -- notis tools exec LOCAL_NOTIS_DATABASE_QUERY --arguments '{"database_slug":"tasks","query":{"page_size":10}}'
-npx --package @notis_ai/cli@latest -- notis tools exec LOCAL_NOTIS_DATABASE_QUERY --arguments '{"protocol":1,"target":{"database_id":"<database id>"},"input":{"mode":"rows","page_size":10}}'
+npx --package @notis_ai/cli@latest -- notis tools exec LOCAL_NOTIS_DATABASE_QUERY --arguments '{"protocol":1,"target":{"space_id":"<space id>","binding":"<binding id>"},"input":{"mode":"rows","page_size":10}}'
 \`\`\`
 
 A read by slug or bare \`database_id\` of a database used in Spaces runs through your main view of it and returns \`resolved_target\` (\`{space_id, binding}\`): reuse it for the next call and for every write, which never takes a bare ID.

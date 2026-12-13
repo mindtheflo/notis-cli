@@ -38,9 +38,10 @@ view in a Space; standalone HTML pages are retired.
   offer, with a rough size in words. Remember a no and do not offer again
   unprompted. Once approved, copy earlier reports into it and keep the originals.
   Never decide from remaining credit.
-- Before delivery, a Low sub-agent renders the exact saved link and inspects it;
-  ask the orchestrator for one when you cannot start it. A failed or partial
-  render is not verified.
+- Render the exact saved link and inspect the requested dates, data and layout.
+  Use an existing render if it already shows this saved revision and selection.
+  A partial or failed render leaves the result unverified. Delegate only when
+  allowed and a separate perspective or capability would help.
 - Return the link first, with its dates, settings and verification.
 
 ## Dates and selections in a view

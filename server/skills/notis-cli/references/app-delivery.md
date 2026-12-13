@@ -4,13 +4,12 @@ Use the canonical `notis-spaces` skill's entrypoint and [release guide](../../no
 For hosted MCP fetch `notis://docs/notis-spaces` and `notis://docs/notis-spaces/references/release.md`.
 User/repository no-deploy and explicit-consent policies take precedence over default delivery.
 
-## IMPORTANT: When NOT to use tool access for Space development
+## Source operations
 
-When building or deploying a Space, do NOT use `npx --package @notis_ai/cli@latest -- notis tools exec` for source operations:
-
-- Loading, building or publishing source -- use `notis spaces pull`, `spaces build`, `spaces verify`, `spaces preview`, `spaces deploy` and `spaces promote` as the release guide orders them
-- Validating views -- `spaces build` and `spaces verify` check declarations, fixtures and renders
-- Writing pages -- write standard Vite + React views with `@notis/sdk`, not raw JS files
+Use the Space CLI for source work because it carries the release lock, fixtures
+and publication checks. Pull and edit the existing Vite and React views using
+`@notis/sdk`. Use `spaces build` and `spaces verify` for the frozen source.
+Follow the release guide for `spaces preview`, `spaces deploy` and `spaces promote`.
 
 Database schemas have two routes: the native database tool (create with `links.add`
 and `main_view`), or a `create` declaration in Space source that the deploy applies

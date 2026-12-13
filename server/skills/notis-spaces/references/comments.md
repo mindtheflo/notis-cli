@@ -98,10 +98,11 @@ By default, do not post an acknowledgement reply just to say you saw a comment
 or started working on it: the Comments panel's Running view already shows
 comments being worked on. Reply in the comment thread only when you are blocked
 (need an answer or decision) or when the work is completed.
-Never query or upsert comments through a database tool. Agents never archive: that is the people's. An agent's
-comment is signed with its band name and never wakes it; the Notis
-assistant never writes comments itself (`orchestrator_comments_refused`)
-and starts a sub-agent for comment work. Through the Notis CLI, every
+Use the comment tool, never database queries or upserts. Only the person decides
+to archive or reopen a thread. An authorized triage tool can relay that explicit
+decision. A primary agent comments directly under its own band name and never
+wakes itself. Only a legacy orchestrator delegates comment writes
+(`orchestrator_comments_refused`). Through the Notis CLI, every
 comment needs the writing agent's band name (`NOTIS_AGENT_NAME` or
 `--agent-name`, such as `fred-and-the-machine`, never a harness or product
 name; see the notis-cli skill), or it is refused (`agent_name_required`),

@@ -24,11 +24,12 @@ Activate this skill when:
 - the user wants to use an integration-backed capability through Notis rather than a first-class local tool
 - the task mentions the `notis` CLI directly
 
-Use the registry-resolved published npm package everywhere:
-
-- `npx --package @notis_ai/cli@latest -- notis ...`
-
-Always use this NPX command form so the agent runs the current published CLI, with one exception: on the Notis Cloud Computer (home folder `/home/user`) the CLI is preinstalled and kept current, so run `notis ...` there with the same arguments, and use the NPX form only if `notis` is not found. Parallel NPX runs reinstall the package and can break each other. In hosted shells, the CLI is pre-authenticated through `NOTIS_JWT`. On a local machine the CLI holds its own OAuth grant: `notis login` authorizes one in the browser, and signing in to the Notis desktop app authorizes one automatically for that account. Either way the grant belongs to the CLI, which refreshes it without the desktop app running.
+On the Notis Cloud Computer (`/home/user`), use the preinstalled `notis ...`.
+It stays current and avoids parallel package installs. Elsewhere, or when that
+command is missing, use `npx --package @notis_ai/cli@latest -- notis ...`.
+Hosted shells are pre-authenticated through `NOTIS_JWT`. On a local machine
+`notis login` authorizes a browser grant when needed. Notis Desktop sign-in
+also authorizes the CLI, which refreshes the grant independently.
 
 `@latest` is correct for every account, including nightly ones. Each account reports the release channel it belongs to, `notis login` pins that on the profile, and a later run that finds itself on the wrong build hands the invocation to the right one before doing anything. Never substitute a channel by hand: pinning `@nightly` on a stable profile is how a machine ends up running a build its API does not expect. `notis doctor` reports the active channel, and `NOTIS_CLI_AUTO_CHANNEL=0` turns the hand-off off for a run.
 
@@ -46,7 +47,7 @@ Notis Desktop signs the CLI in for every account saved in the app, one profile e
 - `npx --package @notis_ai/cli@latest -- notis login --profile <name>`: add an account. The existing profiles keep their credentials.
 - `npx --package @notis_ai/cli@latest -- notis logout`: sign this computer out of the active profile only; the account stays signed in on other computers. Pass `--all-profiles` to clear every profile on this computer.
 
-Read the profile before acting on the user's data. `notis whoami` reports the account and endpoint a command will hit; if that is not the account the user meant, switch profiles rather than proceeding.
+If the account or endpoint is unclear or has changed, check `notis whoami` before acting on user data. Resolve a mismatch before proceeding. Keep a session's injected route and credentials intact.
 
 ### Working against a local `./dev.sh` backend
 
@@ -68,9 +69,9 @@ export NOTIS_AGENT_THREAD_NAME="PR #3851"        # the thread you work in, shown
 export NOTIS_AGENT_THREAD="<Notis thread id>"    # only when you work for one of the person's Notis threads
 ```
 
-or pass `--agent-name`, `--agent-id`, `--agent-thread-name` and `--agent-thread` on a single command (a flag wins over its variable). Without `NOTIS_AGENT_ID` the CLI generates one id for each name the first time it is used on the computer and keeps sending it; the id is what makes your comments yours to edit or delete. Keep the exact same `NOTIS_AGENT_NAME` and `NOTIS_AGENT_ID` on every comment read/poll as well as every write: Notis stamps `read_at` (clearing `"<your name> has not read it yet"`) only when the reader matches the writer's identity, and changing either forks your identity across comments. The CLI also sends the harness that runs it (Claude Code, Codex, Cursor), detected from that harness's own variables, so your comments show its logo; `NOTIS_AGENT_HARNESS` overrides it. Name a Notis thread only when you work for one of the person's Notis threads: replies to your comments then wake that thread; anything else is kept as a label. Comments are being rolled out: where the person does not have them, `LOCAL_NOTIS_SPACE_COMMENT_THREADS` is not available. Where they are on, every comment written through the CLI needs the name, even one the person types: without it the write is refused (`agent_name_required`), and a name sent without an id is refused too (`agent_id_required`). Other writes with the person's own sign-in and no name are the person's. A name that breaks the rule is sent as written and the server refuses the call (`invalid_agent_identity`), reads included. A declaration names you; it never gives access to anything more. The Notis assistant itself never writes comments (`orchestrator_comments_refused`): it starts a sub-agent for comment work, signed with that sub-agent's band name.
+or pass `--agent-name`, `--agent-id`, `--agent-thread-name` and `--agent-thread` on a single command (a flag wins over its variable). Without `NOTIS_AGENT_ID` the CLI generates one id for each name the first time it is used on the computer and keeps sending it; the id is what makes your comments yours to edit or delete. Keep the exact same `NOTIS_AGENT_NAME` and `NOTIS_AGENT_ID` on every comment read/poll as well as every write: Notis stamps `read_at` (clearing `"<your name> has not read it yet"`) only when the reader matches the writer's identity, and changing either forks your identity across comments. The CLI also sends the harness that runs it (Claude Code, Codex, Cursor), detected from that harness's own variables, so your comments show its logo; `NOTIS_AGENT_HARNESS` overrides it. Name a Notis thread only when you work for one of the person's Notis threads: replies to your comments then wake that thread; anything else is kept as a label. Comments are being rolled out: where the person does not have them, `LOCAL_NOTIS_SPACE_COMMENT_THREADS` is not available. Where they are on, every comment written through the CLI needs the name, even one the person types: without it the write is refused (`agent_name_required`), and a name sent without an id is refused too (`agent_id_required`). Other writes with the person's own sign-in and no name are the person's. A name that breaks the rule is sent as written and the server refuses the call (`invalid_agent_identity`), reads included. A declaration names you; it never gives access to anything more. A primary agent writes directly. Only the legacy orchestrator delegates comment writes (`orchestrator_comments_refused`).
 
-Space comments are not database rows: read and write them only with `notis comments` or `LOCAL_NOTIS_SPACE_COMMENT_THREADS`, never with `LOCAL_NOTIS_DATABASE_QUERY` or an upsert. Follow the `notis-work-in-comment` base skill (`notis://docs/notis-work-in-comment`) for the full comment workflow (anchor modes, structured choices, closing settled questions, and reply discipline), and check `--get-schema` or `notis comments --help` for exact flags. Agents never archive comments.
+Space comments are not database rows: read and write them only with `notis comments` or `LOCAL_NOTIS_SPACE_COMMENT_THREADS`, never with `LOCAL_NOTIS_DATABASE_QUERY` or an upsert. Follow the `notis-work-in-comment` base skill (`notis://docs/notis-work-in-comment`) for the full comment workflow (anchor modes, structured choices, closing settled questions, and reply discipline), and check `--get-schema` or `notis comments --help` for exact flags. Only people decide to archive comments. Authorized triage may relay their explicit choice.
 
 A comment thread you wrote in last is held by you: when the person replies or answers there, Notis wakes no agent of its own, so you own monitoring the Space:
 
@@ -79,20 +80,10 @@ A comment thread you wrote in last is held by you: when the person replies or an
 - **Actionable signals:** act on any thread with a human-authored root or reply (`agent: null`) newer than your latest reply, or a question with `answer` set (`answered_at` newer than your latest reply, even when `status: "archived"`).
 - **Cadence:** check at the start of every turn, after long milestones, and before finishing; when waiting on user replies or answers in an active Space, keep an in-session background watcher/loop polling `since_revision` every 30–60 s so you wake as soon as they respond.
 
-## Critical rule for missing tools
+## Finding missing capabilities
 
-If the tool you need is not already available in your current tool surface, do not stop and do not assume the task is blocked.
-
-Use the Notis CLI as the fallback access layer.
-
-This is especially important when:
-
-- you need direct MCP tools
-- you need a Composio-backed integration tool
-- you need a Notis tool that is not exposed as a first-class command in your current environment
-- you need to discover the canonical tool name before execution
-
-Treat the Notis CLI the same way you would treat a Composio-style tool router flow: discover what is available first, then execute the right tool through the CLI.
+Use the CLI to reach a native, MCP or connected-service capability missing
+from the current tool list. Reuse an exact known tool and complete schema.
 
 ## User and repository policy takes precedence
 
@@ -106,23 +97,19 @@ separately authorized.
 
 ### Tool access workflow
 
-1. List available toolkit namespaces:
-   - `npx --package @notis_ai/cli@latest -- notis tools toolkits --timeout-ms 90000`
-2. Search for the capability you need using natural language:
-   - `npx --package @notis_ai/cli@latest -- notis tools search "<query>" --timeout-ms 90000`
-   - optionally add known field hints with `--known-fields "<key:value>"`
-3. If needed, inspect the exact tool and parameter schema:
-   - `npx --package @notis_ai/cli@latest -- notis tools describe <tool-name> --timeout-ms 90000`
-   - `npx --package @notis_ai/cli@latest -- notis tools exec <tool-name> --get-schema --timeout-ms 90000`
-4. Validate arguments before execution when the tool is mutating or the schema is non-trivial:
-   - `npx --package @notis_ai/cli@latest -- notis tools exec <tool-name> --dry-run --arguments '<json>'`
-5. Execute the tool:
-   - `npx --package @notis_ai/cli@latest -- notis tools exec <tool-name> --arguments '<json>'`
-6. If multiple independent calls are needed, use:
-   - `npx --package @notis_ai/cli@latest -- notis tools exec-parallel '<json-array>'`
-7. If the toolkit is not connected yet, start its connection flow:
-   - `npx --package @notis_ai/cli@latest -- notis tools link <toolkit>`
-   - For a revoked or invalid credential-based connection, reconnect with credential JSON on stdin: `npx --package @notis_ai/cli@latest -- notis tools link <toolkit> --reconnect --credentials -`
+Use the command form for this environment. These examples use `notis`.
+
+- For an unknown capability, run `notis tools search "<task>" --timeout-ms 90000`.
+  Include `--known-fields "<key:value>"` for useful non-secret hints. Reserve
+  `notis tools toolkits` for an inventory or to resolve a namespace.
+- For an incomplete or ambiguous schema use `notis tools describe <tool-name>`
+  or `notis tools exec <tool-name> --get-schema`.
+- Run `notis tools exec <tool-name> --arguments '<json>'`. Validate mutations
+  and complex inputs first by adding `--dry-run`. Independent calls can use
+  `notis tools exec-parallel '<json-array>'`.
+- For an unconnected toolkit use `notis tools link <toolkit>`. When reconnecting
+  a credential-based account, provide the JSON on stdin through
+  `notis tools link <toolkit> --reconnect --credentials -`.
 
 ### Discovery latency and caching
 
@@ -136,20 +123,15 @@ The CLI itself retries dropped connections and gateway errors when repeating a
 call is safe, within that same budget, so never wrap a CLI call in your own
 retry loop ([details](references/troubleshooting.md)).
 
-Discovery is idempotent but should be bounded: run the toolkit listing once per
-task, run one natural-language search per distinct capability, and cache the
-returned canonical tool names and schemas for the rest of the current turn.
-After a successful search/schema response, call the returned canonical tool
-directly (with a dry-run before mutations) instead of repeating the same
-discovery request before every connected-service action.
+Search once per missing capability. Keep the canonical names and complete
+schemas for the current turn. Repeat discovery only if the schema, account,
+authorization or task has changed.
 
 ### Tool access rules
 
-- Never guess tool names. Discover them with `npx --package @notis_ai/cli@latest -- notis tools search` first.
-- Prefer first-class CLI commands when they exist, but use `npx --package @notis_ai/cli@latest -- notis tools ...` whenever the capability is not covered by a dedicated command.
-- When you know the tool name but not the argument shape, use `npx --package @notis_ai/cli@latest -- notis tools describe` or `--get-schema` before execution.
-- Use `--dry-run` before mutating calls when you want schema validation without execution.
-- If a toolkit is missing, use `npx --package @notis_ai/cli@latest -- notis tools link <toolkit>` to start the connection flow.
+- Use first-class commands when they fit and `notis tools` for other capabilities.
+- Keep the same request ID and payload when recovering a lost write receipt.
+  Confirm the actual effect before considering a different mutation.
 - Use `--reconnect` to replace an existing connection. If multiple accounts exist, select one with `--connection-id <id>`.
 - For API keys, basic auth, or other credential JSON, prefer `--credentials -` and pipe or redirect stdin. Avoid inline secrets because they can enter shell history and process listings.
 
@@ -170,8 +152,8 @@ also rewrites these links to their published URIs.
 Skills request `low`, `medium`, or `high`, never a fixed model name. Discover the
 read-only `LOCAL_NOTIS_GET_INTELLIGENCE_POLICY` tool to obtain the shared `contract`
 and current mapping
-for `notis`, `codex`, or `claude_code` and the requested `level`. Resolve model and
-reasoning effort together at the start of each job; validate the selected options
+for `notis`, `codex`, or `claude_code` and the requested `level`. When selecting a model for a job, resolve model and
+reasoning effort together. Validate the selected options
 with the executing harness. Explicit invocation overrides win. A fixed-model
 harness may inherit and disclose that the level was not applied; an automated
 launcher needing an exact selection stops before side effects if policy is unavailable.

@@ -1,6 +1,6 @@
 ---
 name: notis-work-in-comment
-description: Use when reading, writing, replying to, answering, or monitoring Notis Space comments (LOCAL_NOTIS_SPACE_COMMENT_THREADS / notis comments): anchoring feedback to a page, asking structured decisions, or watching a Space from outside Notis.
+description: "Use when reading, writing, replying to, answering, or monitoring Notis Space comments (LOCAL_NOTIS_SPACE_COMMENT_THREADS / notis comments): anchoring feedback to a page, asking structured decisions, or watching a Space from outside Notis."
 mcp_resource: true
 mcp_tool_patterns: ["LOCAL_NOTIS_SPACE_COMMENT_THREADS"]
 ---
@@ -45,7 +45,7 @@ When a question you asked (`check`, `choice`, or `input`) is settled elsewhere (
 
 - **Silent while working (no acknowledgements):** Skip "seen / working on it" replies. The Comments panel's **Running** view already shows active work. Reply only when **blocked** (need an answer or decision) or when the **work is completed** (with the result, proof, or link).
 - **Panel positions:** `Focus` (waiting on the person), `Running` (agent working), `Later` (deferred by the person), `All` (every open thread), `Done` (archived by the person).
-- **Done belongs to people:** Only people `archive` (Done) and `unarchive` threads; agents are refused. Any reply to a Done thread reopens it, so reply to a Done thread only when the person must act again.
+- **Done belongs to people:** Only people decide to `archive` (Done) or `unarchive` threads. Authorized triage can relay the person's explicit choice using the selected root IDs. Ordinary agent writes cannot do this. Any reply to a Done thread reopens it, so reply to a Done thread only when the person must act again.
 - **Edit, delete, and files:** Edit or delete only comments you authored (`edit`, `delete`, `restore`). Attach up to 10 files (8 MB each) via `files` / `--file`; returned download URLs expire after an hour (re-read the thread for a fresh URL).
 - **1:1 thread links (`links`, `link`, `unlink`):** Each comment thread routes directly to one primary Notis thread (`thread_id`) or pending new-thread harness (`new_thread`). Omit deprecated `subagent_id`. Link only when asked or to bind work to the thread handling it. Mentioning `@harness` (such as `@codex`) stays 1:1 on the linked thread and cues sub-agent delegation rather than switching the main harness.
 - **Orchestrator boundary:** A legacy Notis orchestrator never writes comments directly (`orchestrator_comments_refused`); it delegates comment work to a sub-agent. Single-layer primary thread agents write directly.
