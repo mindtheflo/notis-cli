@@ -27,6 +27,7 @@
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useIsoLayoutEffect } from '../util';
+import type { UsageLimitAction, UsageLimitSnooze } from './usageLimitTypes';
 
 /** The slot names a pane leaves for its host. */
 export const COMMENT_PANE_SLOTS = Object.freeze({
@@ -137,19 +138,44 @@ function sharedValue<T>(initial: T, same: (a: T, b: T) => boolean = Object.is) {
 export type CommentThreadView = 'focus' | 'running' | 'later' | 'all' | 'done';
 export const COMMENT_THREAD_VIEWS: readonly CommentThreadView[] = Object.freeze(['focus', 'running', 'later', 'all', 'done']);
 
-/** The open comment threads (first comments' ids) the viewer put off with Later, and those an agent works on now. */
+/**
+ * The open comment threads (first comments' ids) the viewer put off with Later, those an agent works on now, and those
+ * whose agent ran out of usage on a pinned harness and waits for the reset (`snoozed`, NOT-504). A snoozed thread is
+ * always under Later and never under Running.
+ */
 export interface CommentThreadMarks {
   later: ReadonlySet<string>;
   running: ReadonlySet<string>;
+  /** Always set by `setCommentThreadMarks` (`{}` when none); optional for marks a caller builds by hand. */
+  snoozed?: Readonly<Record<string, UsageLimitSnooze>>;
 }
 
-const sameIds = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size === b.size && [...a].every(id => b.has(id));
-const marksStore = sharedValue<CommentThreadMarks | null>(null,
-  (a, b) => a === b || Boolean(a && b && sameIds(a.later, b.later) && sameIds(a.running, b.running)));
+/** The marks as the host hands them: ids, and the snoozes by first comment id (absent: none snoozed). */
+export interface CommentThreadMarksInput {
+  later: readonly string[];
+  running: readonly string[];
+  snoozed?: Readonly<Record<string, UsageLimitSnooze>> | null;
+}
 
-/** Which threads are put off and which run, as the server says for the Space on screen; null: not read (none). */
-export function setCommentThreadMarks(marks: { later: readonly string[]; running: readonly string[] } | null): void {
-  marksStore.set(marks ? { later: new Set(marks.later), running: new Set(marks.running) } : null);
+const NO_SNOOZES: Readonly<Record<string, UsageLimitSnooze>> = Object.freeze({});
+const sameIds = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size === b.size && [...a].every(id => b.has(id));
+/** Snoozes compare by what they say (each read of the marks is a new object). */
+const snoozeSignature = (snoozed: Readonly<Record<string, UsageLimitSnooze>> = NO_SNOOZES) =>
+  JSON.stringify(Object.keys(snoozed).sort().map(id => [id, snoozed[id]]));
+const marksStore = sharedValue<CommentThreadMarks | null>(null,
+  (a, b) => a === b || Boolean(a && b && sameIds(a.later, b.later) && sameIds(a.running, b.running)
+    && snoozeSignature(a.snoozed) === snoozeSignature(b.snoozed)));
+
+/**
+ * Which threads are put off, which run and which are snoozed, as the server says for the Space on screen; null: not
+ * read (none). A snoozed thread is listed under Later and taken out of Running whatever the host sent.
+ */
+export function setCommentThreadMarks(marks: CommentThreadMarksInput | null): void {
+  if (!marks) { marksStore.set(null); return; }
+  const snoozed = marks.snoozed && Object.keys(marks.snoozed).length ? Object.freeze({ ...marks.snoozed }) : NO_SNOOZES;
+  const later = new Set(marks.later);
+  for (const id of Object.keys(snoozed)) later.add(id);
+  marksStore.set({ later, running: new Set(marks.running.filter(id => !(id in snoozed))), snoozed });
 }
 export function commentThreadMarks(): CommentThreadMarks | null { return marksStore.get(); }
 export function useCommentThreadMarks(): CommentThreadMarks | null { return marksStore.use(); }
@@ -160,6 +186,17 @@ const laterStore = sharedValue<CommentLaterAction | null>(null);
 /** The host's Later (the card's Later button and H); null: the pane shows none. */
 export function setCommentLaterAction(action: CommentLaterAction | null): void { laterStore.set(action); }
 export function useCommentLaterAction(): CommentLaterAction | null { return laterStore.use(); }
+
+/**
+ * One action on a comment thread snoozed by a usage limit (NOT-504), as `portal_comments` mode `usage_limit_action`
+ * takes it: `autoResume` only with `toggle_auto_resume` (the new value). Resolves once the server took it (the host
+ * reads the marks again), rejects when it refused.
+ */
+export type CommentUsageLimitAction = (rootId: string, action: UsageLimitAction, autoResume?: boolean) => Promise<void>;
+const usageLimitStore = sharedValue<CommentUsageLimitAction | null>(null);
+/** The host's usage-limit actions (the snoozed card's Resume now, Resume at reset, Switch to Auto, Stop); null: none. */
+export function setCommentUsageLimitAction(action: CommentUsageLimitAction | null): void { usageLimitStore.set(action); }
+export function useCommentUsageLimitAction(): CommentUsageLimitAction | null { return usageLimitStore.use(); }
 
 /**
  * The attribute a host puts on the shadow host of a pane it draws the Comments switch for (in the `views` slot). Only

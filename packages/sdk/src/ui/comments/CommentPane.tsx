@@ -74,6 +74,8 @@ import {
 import { elsewhere, NO_THREAD, outsideClaim } from './useCommentRouting';
 import { isCommentUiTarget, isOnElementScrollbar, isSurfaceOverlayChild, measureCommentSurface, useCommentPageRoot, useHasExplicitPagePins } from './pageRoot';
 import { touchScreen, type CommentController, type CommentFile } from './useComments';
+import { UsageLimitReplyNote, UsageLimitStrip, usageLimitHeldReply } from './usageLimit';
+import type { UsageLimitAction } from './usageLimitTypes';
 import { usePhoneWidth } from '../layout/phoneWidth';
 
 // ---------------------------------------------------------------------------
@@ -742,6 +744,10 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
   const gone = passageGone ?? goneHere;
   const quoteText = passageQuote || root.passage?.quote || null;
   const place = quoteText ? '' : placeLabel || threadPlace(controller, thread, showAnchor);
+  // NOT-504: the agent of this thread ran out of usage and waits for the reset (the host's marks say so).
+  const snooze = !resolved && !isDraft ? controller.usageLimit?.snoozeOf(thread) ?? null : null;
+  const usageAct = controller.usageLimit?.act ?? null;
+  const usageRun = snooze && usageAct ? (action: UsageLimitAction, autoResume?: boolean) => usageAct(thread, action, autoResume) : null;
 
   // In a pane's own scroller the pane scrolls the selected card into view (useThreadScroller); a card a Space lays out
   // itself scrolls its nearest scrolling box.
@@ -1175,6 +1181,9 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
             ) : null}
             <span className="nui-comment-meta">{commentRelativeTime(comment.createdAt, locale, now)}</span>
             <EditedMark controller={controller} comment={comment} />
+            {usageLimitHeldReply(snooze, comment) ? (
+              <span className="nui-usage-limit-held" data-part="held-until-reset">{controller.say('usageLimitHeldReply')}</span>
+            ) : null}
             {markOn?.key === comment.recordKey && markOn.where === 'comment' ? readMark : null}
           </div>
         </div>
@@ -1256,6 +1265,14 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
         ) : entry(item.run.reply, false))}
       </ol>
 
+      {/* Snoozed on a usage limit (NOT-504): the amber strip, with the host's actions, and above the reply box the line
+          that says a reply now waits for the reset (it is held, then sent when the agent resumes). */}
+      {snooze ? (
+        <UsageLimitStrip snooze={snooze} say={controller.say} locale={locale} run={usageRun} now={now} />
+      ) : null}
+      {snooze && controller.canWrite && !isDraft ? (
+        <UsageLimitReplyNote snooze={snooze} say={controller.say} locale={locale} run={usageRun} now={now} />
+      ) : null}
       {/* Words that @mention only people wake no agent (SPC-1540): "For Ed · wakes no agent". */}
       <CommentForPeopleNote controller={controller} text={draft} />
       {/* Where a reply goes is said once, here: "Reply to The Paper Lanterns". */}

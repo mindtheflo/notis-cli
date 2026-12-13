@@ -33,7 +33,10 @@ import { commentDraftKey, forgetCommentDraft, hasDraftContent, readCommentDraft,
 import { commentCopiedWords, commentWords, type CommentWordKey, type CommentWords } from './commentWords';
 import { inheritedCommentState, useCommentHandover } from './handover';
 import { COMMENT_FOCUS_PARAM, useCommentFocusParam } from './hostComments';
-import { useCommentLaterAction, useCommentThreadMarks, useWaitingCommentThreads, type CommentThreadView } from './hostPanel';
+import {
+  useCommentLaterAction, useCommentThreadMarks, useCommentUsageLimitAction, useWaitingCommentThreads, type CommentThreadView,
+} from './hostPanel';
+import type { UsageLimitAction, UsageLimitSnooze } from './usageLimitTypes';
 import { measureCommentSurface, swallowNextClick, type CommentSurfaceMetrics } from './pageRoot';
 import { releaseReviewRunKept, releaseReviewRunKeptExcept, reviewRunAnswered, reviewRunKept, reviewRunRevisited, useReviewRunAnswered } from './reviewRun';
 import { useCommentRouting, withPickMention, type CommentRouting } from './useCommentRouting';
@@ -252,6 +255,11 @@ export interface CommentController extends CommentActions {
    * Null where the host offers none.
    */
   later: CommentLater | null;
+  /**
+   * Usage limits (NOT-504): the snooze of a thread whose agent ran out of usage on a pinned harness (listed under Later,
+   * never Running), and the host's actions on it. Absent on a controller a Space builds by hand.
+   */
+  usageLimit?: CommentUsageLimit;
   /** True when the controller covers the whole Space (`scope: null`, not the Space home): the pane groups threads by page. */
   wholeSpace: boolean;
   /** The page a thread sits on, for grouping on the Space home: its page, else its anchor, else the Space. */
@@ -657,6 +665,14 @@ export interface CommentLater {
   set(thread: CommentThread, later: boolean): void;
 }
 
+/** A comment thread snoozed on a usage limit (NOT-504), as the controller hands it to its cards. */
+export interface CommentUsageLimit {
+  /** The snooze of an open thread whose agent waits for the reset, or null. */
+  snoozeOf(thread: CommentThread): UsageLimitSnooze | null;
+  /** Runs one action on it (rejects when refused); null where the host offers none (the strip then only informs). */
+  act: ((thread: CommentThread, action: UsageLimitAction, autoResume?: boolean) => Promise<void>) | null;
+}
+
 /** What a comment controller hands the controller of the view that replaces its own (`handover`). */
 interface CommentPaneHandover {
   filter: CommentAnchorFilter;
@@ -998,6 +1014,12 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
     isLater: thread => Boolean(marks?.later.has(thread.root.recordKey)),
     set: (thread, on) => laterAction(thread.root.recordKey, on),
   } : null, [laterAction, marks]);
+  // A thread snoozed on a usage limit (NOT-504): what the host's marks say of it, and the host's actions on it.
+  const usageLimitAction = useCommentUsageLimitAction();
+  const usageLimit = useMemo<CommentUsageLimit>(() => ({
+    snoozeOf: thread => (thread.root.status === 'Open' ? marks?.snoozed?.[thread.root.recordKey] ?? null : null),
+    act: usageLimitAction ? (thread, action, autoResume) => usageLimitAction(thread.root.recordKey, action, autoResume) : null,
+  }), [usageLimitAction, marks]);
   const viewCounts = useMemo(() => ({
     focus: waitingCount,
     running: scoped.filter(thread => marked(thread, 'running')).length,
@@ -1660,7 +1682,7 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
     comments: inScope, threads, visibleThreads, changes, checkpoint, isNew, threadsOn, numberOf,
     scope, anchors, anchorKey, anchor,
     filter: effectiveFilter, setFilter, pageFilter: pageKey ? 'page' : null, setPageFilter, statusFilter, setStatusFilter, counts, scopeCounts, waitingFilter, setWaitingFilter, waits, waitingCount,
-    threadView, setThreadView, inView, viewCounts, later,
+    threadView, setThreadView, inView, viewCounts, later, usageLimit,
     wholeSpace, groupOf,
     threadKey, setThreadKey, selectThread, revealThread, revealRequest, linkKey,
     ...actions, actions, viewer, canEdit, canDelete, canWrite, routing,

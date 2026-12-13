@@ -23,8 +23,9 @@ import {
 import { clearCommentDrafts } from './commentDrafts';
 import {
   COMMENT_VIEWS_ATTRIBUTE, commentPaneView, listHostComposers, registerHostComposerHost, setCommentLaterAction, setCommentThreadMarks,
-  setWaitingCommentCount, setWaitingCommentThreads,
+  setCommentUsageLimitAction, setWaitingCommentCount, setWaitingCommentThreads,
 } from './hostPanel';
+import type { UsageLimitSnooze } from './usageLimitTypes';
 import {
   REVIEW_RUN_TRAVEL_MS, cardThatTookThePlace, markReviewRunAnswered, markReviewRunRevisit, registerReviewRunBack,
   reviewRunAnswered, reviewRunCommands, reviewRunHost, reviewRunKept, reviewRunPane,
@@ -5277,7 +5278,7 @@ const switchPanel: Partial<SpaceCommentsTransport> = {
   },
 };
 
-async function withMarks(marks: { later: string[]; running: string[] }, waiting: string[], body: () => Promise<void>) {
+async function withMarks(marks: { later: string[]; running: string[]; snoozed?: Record<string, UsageLimitSnooze> }, waiting: string[], body: () => Promise<void>) {
   setWaitingCommentThreads(waiting);
   setCommentThreadMarks(marks);
   try {
@@ -5286,6 +5287,7 @@ async function withMarks(marks: { later: string[]; running: string[] }, waiting:
     setWaitingCommentThreads(null);
     setCommentThreadMarks(null);
     setCommentLaterAction(null);
+    setCommentUsageLimitAction(null);
   }
 }
 
@@ -5385,6 +5387,44 @@ test('Later on a card and H: the host puts the thread off, and on a thread put o
     setCommentLaterAction(null);
     await mount(<Harness {...base} />, fakeRuntime(ROWS, []));
     assert.equal(doc.querySelector('[data-part="later"]'), null);
+  });
+});
+
+test('A comment thread snoozed on a usage limit (NOT-504): under Later and never Running, the amber strip and the reply line on its card, and the host\'s actions', async () => {
+  const snooze: UsageLimitSnooze = {
+    status: 'snoozed', provider: 'anthropic', harness: 'claude_code', engine_label: 'Claude Code', model: null, intelligence: 'high',
+    quota_kind: 'session', snoozed_at: '2026-01-01T00:00:00Z', reset_at: null, next_check_at: null, auto_resume: true,
+    can_switch_to_auto: true, fallback_candidate: { provider: 'openai', engine_label: 'Codex', intelligence: 'high' }, routing_pinned: true,
+    queued_count: 1, reason: null, thread_id: 'thread-1',
+  };
+  const asked: Array<[string, string, boolean | undefined]> = [];
+  await withMarks({ later: [], running: ['c1', 'c3'], snoozed: { c1: snooze } }, ['c1', 'c2'], async () => {
+    setCommentUsageLimitAction(async (id, action, autoResume) => { asked.push([id, action, autoResume]); });
+    await mount(<Harness {...base} />, fakeRuntime(ROWS, []));
+    await pickScope('all');
+    const at = async (view: Parameters<CommentController['setThreadView']>[0]) => {
+      await act(async () => { controller!.setThreadView(view); });
+      await settle();
+      return cards();
+    };
+    assert.deepEqual(await at('running'), ['c3'], 'a snoozed thread is never Running');
+    assert.deepEqual(await at('later'), ['c1'], 'it waits under Later');
+    assert.deepEqual(controller!.viewCounts, { focus: 1, running: 1, later: 1 }, 'and leaves Focus');
+    const strip = doc.querySelector('[data-thread="c1"] [data-part="usage-limit"]')!;
+    assert.ok(strip, 'the amber strip on its card');
+    assert.equal(strip.querySelector('[data-part="usage-limit-head"]')!.textContent, 'Usage limit reached · Waiting for usage to come back');
+    assert.match(strip.querySelector('[data-part="usage-limit-body"]')!.textContent!, /^Claude Code is out of usage\. Snoozed until the reset\. · 1 held$/);
+    assert.equal(doc.querySelector('[data-thread="c1"] [data-part="usage-limit-reply"]')!.textContent,
+      'Your reply waits until Claude Code is back, or Resume now.');
+    await click(strip.querySelector('[data-action="resume_now"]')!);
+    assert.deepEqual(asked, [['c1', 'resume_now', undefined]]);
+    await click(strip.querySelector('[data-action="toggle_auto_resume"]')!);
+    assert.deepEqual(asked.at(-1), ['c1', 'toggle_auto_resume', false]);
+    assert.equal(controller!.usageLimit?.snoozeOf(controller!.threads.find(thread => thread.root.recordKey === 'c3')!), null);
+    // Resumed: the host's next read has no snooze, and the strip goes.
+    await act(async () => { setCommentThreadMarks({ later: [], running: ['c1'] }); });
+    await settle();
+    assert.equal(doc.querySelector('[data-part="usage-limit"]'), null);
   });
 });
 

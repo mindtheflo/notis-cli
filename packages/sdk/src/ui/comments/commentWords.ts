@@ -189,6 +189,26 @@ export const COMMENT_WORDS = Object.freeze({
   runtimeSpeedPriority: w('Fast', 'Rapide'),
   runtimeSpeedNormal: w('Standard', 'Standard'),
   runtimeSpeedFlex: w('Economy', 'Économique'),
+  // A comment thread snoozed on a usage limit (NOT-504): its agent ran out of usage on a pinned harness and waits for
+  // the reset under Later, never Running and never failed. The same words as the Manager's snooze card. `{time}` is
+  // the reset in the viewer's own time ("14:20", "Mon 14:20"), `{engine}` the harness ("Claude Code").
+  usageLimitTitle: w('Usage limit reached', 'Limite d’utilisation atteinte'),
+  usageLimitResets: w('Resets {time}', 'Reprise à {time}'),
+  usageLimitWaiting: w('Waiting for usage to come back', 'En attente du retour de l’utilisation'),
+  usageLimitBody: w('{engine} is out of usage. Snoozed until the reset.', '{engine} n’a plus d’utilisation. En veille jusqu’à la reprise.'),
+  usageLimitHeld: w('{n} held', '{n} en attente'),
+  usageLimitResumeNow: w('Resume now', 'Reprendre maintenant'),
+  usageLimitAutoResume: w('Resume at reset', 'Reprendre à la réinitialisation'),
+  usageLimitSwitchAuto: w('Switch to Auto', 'Passer en Auto'),
+  usageLimitContinuesOn: w('Continues on {engine} · {level}', 'Continue sur {engine} · {level}'),
+  usageLimitStop: w('Stop', 'Arrêter'),
+  usageLimitFailed: w('That did not go through. Try again.', 'Ça n’est pas passé. Réessaie.'),
+  // Above the reply box of a snoozed thread: `{resume}` is the Resume now button.
+  usageLimitReplyWaitsAt: w('Your reply waits until {engine} is back at {time}, or {resume}.',
+    'Ta réponse attend le retour de {engine} à {time}, ou {resume}.'),
+  usageLimitReplyWaits: w('Your reply waits until {engine} is back, or {resume}.', 'Ta réponse attend le retour de {engine}, ou {resume}.'),
+  // On the person's reply written while the thread is snoozed: it is sent when the agent resumes.
+  usageLimitHeldReply: w('Held until reset', 'En attente de la reprise'),
   pin: w('{who}: {body}', `{who}${NNBSP}: {body}`),
   zone: w('{who}, on a zone: {body}', `{who}, sur une zone${NNBSP}: {body}`),
   // Comments on a passage of the text (`usePassageComments`).

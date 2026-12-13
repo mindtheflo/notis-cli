@@ -23,10 +23,16 @@ export {
   COMMENT_PANE_SLOTS, hostComposerAvailable, listHostComposers, registerHostComposerHost, setWaitingCommentCount,
   setWaitingCommentThreads, subscribeHostComposers, useWaitingCommentThreads, waitingCommentThreads,
   COMMENT_THREAD_VIEWS, COMMENT_VIEWS_ATTRIBUTE, commentThreadMarks, publishCommentPaneView, setCommentLaterAction,
-  setCommentThreadMarks, useCommentPaneView, useCommentThreadMarks,
-  type CommentLaterAction, type CommentPaneView, type CommentThreadMarks, type CommentThreadView,
-  type HostComposerProps, type HostComposerRequest, type HostComposerTo,
+  setCommentThreadMarks, setCommentUsageLimitAction, useCommentPaneView, useCommentThreadMarks, useCommentUsageLimitAction,
+  type CommentLaterAction, type CommentPaneView, type CommentThreadMarks, type CommentThreadMarksInput, type CommentThreadView,
+  type CommentUsageLimitAction, type HostComposerProps, type HostComposerRequest, type HostComposerTo,
 } from './hostPanel';
+// Usage limits on comment threads (NOT-504): the wire shapes, and the snoozed card's strip and reply line.
+export * from './usageLimitTypes';
+export {
+  USAGE_LIMIT_CSS, UsageLimitReplyNote, UsageLimitStrip, formatUsageLimitReset, usageLimitHeadline, usageLimitHeldReply,
+  usageLimitLevel, usageLimitSwitchHint, type UsageLimitReplyNoteProps, type UsageLimitRun, type UsageLimitStripProps,
+} from './usageLimit';
 // The review run, shared between the pane and its host: what the host tells the pane, what the pane shows and reports.
 export {
   REVIEW_RUN_TRAVEL_MS, cardComesIntoPlace, cardThatTookThePlace, emitReviewRunEvent, markReviewRunAnswered, publishReviewRunPane, reviewRunAnswered, reviewRunCommands,
