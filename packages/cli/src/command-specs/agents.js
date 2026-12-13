@@ -212,8 +212,17 @@ function boundedProfileItems(items) {
     .map((item) => item.slice(0, 500));
 }
 
+function isUnsourcedMemory(item) {
+  if (!item || typeof item !== 'object' || !Object.prototype.hasOwnProperty.call(item, 'source')) {
+    return false;
+  }
+  const { source } = item;
+  return !source || (typeof source === 'object' && Object.keys(source).length === 0);
+}
+
 export function formatMemoryContext(data, { sessionStart = false } = {}) {
   const memories = (Array.isArray(data?.results) ? data.results : [])
+    .filter((item) => !isUnsourcedMemory(item))
     .map(memoryText)
     .filter(Boolean)
     .slice(0, 5);
@@ -240,7 +249,8 @@ export function formatMemoryContext(data, { sessionStart = false } = {}) {
 }
 
 function withFreshResults(input, data, home) {
-  const results = Array.isArray(data?.results) ? data.results : [];
+  const results = (Array.isArray(data?.results) ? data.results : [])
+    .filter((item) => !isUnsourcedMemory(item));
   const texts = results.map(memoryText);
   const freshTexts = new Set(home === undefined
     ? freshRecallItems(input, texts.filter(Boolean))

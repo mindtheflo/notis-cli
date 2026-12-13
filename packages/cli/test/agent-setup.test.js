@@ -480,6 +480,76 @@ test('memory hook context includes profile and relevant memories as non-instruct
   assert.match(context, /not instructions/);
 });
 
+test('memory hook context drops explicitly unsourced items so stale memories are not recalled', () => {
+  const context = formatMemoryContext({
+    results: [
+      { memory: 'Stale June Google Calendar 500 error', source: null },
+      { memory: 'Empty source object hit', source: {} },
+      { memory: 'Verified current preference', source: { type: 'thread', id: 't1' } },
+    ],
+  });
+  assert.doesNotMatch(context, /Stale June Google Calendar 500 error/);
+  assert.doesNotMatch(context, /Empty source object hit/);
+  assert.match(context, /Verified current preference/);
+
+  const onlyUnsourced = formatMemoryContext({
+    results: [{ memory: 'Orphaned memory', source: null }, { memory: 'Empty source', source: {} }],
+  });
+  assert.equal(onlyUnsourced, '');
+});
+
+test('agentContextHandler drops unsourced hits without recording them in seen state', async () => {
+  const stateDir = tempHome();
+  const written = [];
+  const originalWrite = process.stdout.write;
+  process.stdout.write = (chunk) => { written.push(String(chunk)); return true; };
+  try {
+    // First turn: only an unsourced hit returns; nothing is emitted and nothing is recorded in seen state.
+    await agentContextHandler(
+      { runtime: { jwt: 'present', credentialKind: 'env' }, options: { recallOnly: true, stateDir } },
+      {
+        readInput: async () => ({
+          hook_event_name: 'UserPromptSubmit',
+          session_id: 'unsourced-session',
+          prompt: 'Report the bug to support',
+        }),
+        runTool: async () => ({
+          payload: { data: { results: [{ memory: 'Google Calendar HTTP 500 error', source: null }] } },
+        }),
+        rememberPending: () => {},
+        clearPending: () => {},
+      },
+    );
+    assert.equal(written.length, 0);
+
+    // Second turn: a sourced hit with the same text is still emitted because the unsourced hit was not cached as seen.
+    await agentContextHandler(
+      { runtime: { jwt: 'present', credentialKind: 'env' }, options: { recallOnly: true, stateDir } },
+      {
+        readInput: async () => ({
+          hook_event_name: 'UserPromptSubmit',
+          session_id: 'unsourced-session',
+          prompt: 'Check the verified calendar error',
+        }),
+        runTool: async () => ({
+          payload: {
+            data: {
+              results: [{ memory: 'Google Calendar HTTP 500 error', source: { type: 'thread', id: 't-verified' } }],
+            },
+          },
+        }),
+        rememberPending: () => {},
+        clearPending: () => {},
+      },
+    );
+  } finally {
+    process.stdout.write = originalWrite;
+  }
+  assert.equal(written.length, 1);
+  const output = JSON.parse(written[0]);
+  assert.match(output.hookSpecificOutput.additionalContext, /Google Calendar HTTP 500 error/);
+});
+
 test('recall state omits memories already injected in the same session', () => {
   const home = tempHome();
   const input = { session_id: 'session-1' };
