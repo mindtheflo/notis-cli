@@ -45,17 +45,22 @@ async function click(element: Element) {
 }
 const action = (host: Element, name: UsageLimitAction) => host.querySelector(`[data-action="${name}"]`) as HTMLButtonElement | null;
 
-test('the host hands snoozes with the marks: a snoozed thread is always under Later, never Running, and an equal read changes nothing', () => {
-  setCommentThreadMarks({ later: ['a'], running: ['b', 'c'], snoozed: { c: SNOOZE } });
+test('a pause moves a thread to Later, Back to Focus keeps the pause, and neither state counts as Running', () => {
+  setCommentThreadMarks({ later: ['a', 'c'], running: ['b', 'c'], snoozed: { c: SNOOZE } });
   const marks = commentThreadMarks()!;
   assert.deepEqual([...marks.later].sort(), ['a', 'c'], 'snoozed threads show under Later');
   assert.deepEqual([...marks.running], ['b'], 'and never under Running');
   assert.equal(marks.snoozed!.c!.engine_label, 'Claude Code');
   // The same marks read again (a new object) keep the store as it is; a snooze that changed is heard.
-  setCommentThreadMarks({ later: ['a'], running: ['b', 'c'], snoozed: { c: { ...SNOOZE } } });
+  setCommentThreadMarks({ later: ['a', 'c'], running: ['b', 'c'], snoozed: { c: { ...SNOOZE } } });
   assert.equal(commentThreadMarks(), marks);
+  setCommentThreadMarks({ later: ['a'], running: ['b', 'c'], snoozed: { c: SNOOZE } });
+  const restored = commentThreadMarks()!;
+  assert.deepEqual([...restored.later], ['a']);
+  assert.deepEqual([...restored.running], ['b']);
+  assert.equal(restored.snoozed!.c, SNOOZE);
   setCommentThreadMarks({ later: ['a'], running: ['b'], snoozed: { c: { ...SNOOZE, auto_resume: false } } });
-  assert.notEqual(commentThreadMarks(), marks);
+  assert.notEqual(commentThreadMarks(), restored);
   assert.equal(commentThreadMarks()!.snoozed!.c!.auto_resume, false);
   // A host that sends no snoozes (an older server) still works.
   setCommentThreadMarks({ later: [], running: ['b'] });

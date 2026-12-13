@@ -5398,7 +5398,7 @@ test('A comment thread snoozed on a usage limit (NOT-504): under Later and never
     queued_count: 1, reason: null, thread_id: 'thread-1',
   };
   const asked: Array<[string, string, boolean | undefined]> = [];
-  await withMarks({ later: [], running: ['c1', 'c3'], snoozed: { c1: snooze } }, ['c1', 'c2'], async () => {
+  await withMarks({ later: ['c1'], running: ['c1', 'c3'], snoozed: { c1: snooze } }, ['c1', 'c2'], async () => {
     setCommentUsageLimitAction(async (id, action, autoResume) => { asked.push([id, action, autoResume]); });
     await mount(<Harness {...base} />, fakeRuntime(ROWS, []));
     await pickScope('all');
@@ -5421,6 +5421,12 @@ test('A comment thread snoozed on a usage limit (NOT-504): under Later and never
     await click(strip.querySelector('[data-action="toggle_auto_resume"]')!);
     assert.deepEqual(asked.at(-1), ['c1', 'toggle_auto_resume', false]);
     assert.equal(controller!.usageLimit?.snoozeOf(controller!.threads.find(thread => thread.root.recordKey === 'c3')!), null);
+    // Back to Focus or a new reply clears Later while the usage limit can still be active.
+    await act(async () => { setCommentThreadMarks({ later: [], running: ['c3'], snoozed: { c1: snooze } }); });
+    assert.deepEqual(await at('later'), []);
+    assert.deepEqual(await at('focus'), ['c2', 'c1']);
+    assert.deepEqual(controller!.viewCounts, { focus: 2, running: 1, later: 0 });
+    assert.ok(doc.querySelector('[data-thread="c1"] [data-action="resume_now"]'));
     // Resumed: the host's next read has no snooze, and the strip goes.
     await act(async () => { setCommentThreadMarks({ later: [], running: ['c1'] }); });
     await settle();

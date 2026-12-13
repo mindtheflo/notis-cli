@@ -140,8 +140,8 @@ export const COMMENT_THREAD_VIEWS: readonly CommentThreadView[] = Object.freeze(
 
 /**
  * The open comment threads (first comments' ids) the viewer put off with Later, those an agent works on now, and those
- * whose agent ran out of usage on a pinned harness and waits for the reset (`snoozed`, NOT-504). A snoozed thread is
- * always under Later and never under Running.
+ * whose agent ran out of usage on a pinned harness and waits for the reset (`snoozed`, NOT-504). A snoozed thread
+ * starts in Later. Moving it back to Focus does not resume the agent.
  */
 export interface CommentThreadMarks {
   later: ReadonlySet<string>;
@@ -168,13 +168,12 @@ const marksStore = sharedValue<CommentThreadMarks | null>(null,
 
 /**
  * Which threads are put off, which run and which are snoozed, as the server says for the Space on screen; null: not
- * read (none). A snoozed thread is listed under Later and taken out of Running whatever the host sent.
+ * read (none). Only the inbox decides Later. A paused agent never counts as running.
  */
 export function setCommentThreadMarks(marks: CommentThreadMarksInput | null): void {
   if (!marks) { marksStore.set(null); return; }
   const snoozed = marks.snoozed && Object.keys(marks.snoozed).length ? Object.freeze({ ...marks.snoozed }) : NO_SNOOZES;
   const later = new Set(marks.later);
-  for (const id of Object.keys(snoozed)) later.add(id);
   marksStore.set({ later, running: new Set(marks.running.filter(id => !(id in snoozed))), snoozed });
 }
 export function commentThreadMarks(): CommentThreadMarks | null { return marksStore.get(); }
