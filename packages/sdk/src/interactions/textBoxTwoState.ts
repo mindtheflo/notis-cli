@@ -62,7 +62,12 @@ export function useHeightFollowsState(holder: RefObject<HTMLElement | null>, sta
   surfaceOf?: (holder: HTMLElement) => HTMLElement | null): void {
   const last = useRef<{ state: string | null; height: number } | null>(null);
   const moving = useRef<{ animation: Animation; to: number; endsAt: number } | null>(null);
-  const observed = useRef<{ stop: () => void; parts: Element[] } | null>(null);
+  const observed = useRef<{
+    surface: HTMLElement;
+    parts: Element[];
+    onLayout(stateChanged: boolean): void;
+    stop(): void;
+  } | null>(null);
   const stateNow = useRef(state);
   stateNow.current = state;
   const pick = useRef(surfaceOf);
@@ -101,17 +106,19 @@ export function useHeightFollowsState(holder: RefObject<HTMLElement | null>, sta
   }, []);
   useIsoLayoutEffect(() => {
     // One state only (the Desktop overlay, a computer's quick box): nothing is read from the page.
-    if (!state) {
+    const surface = state ? surfaceNow() : null;
+    if (!surface) {
       last.current = null;
       observed.current?.stop();
       observed.current = null;
+      moving.current?.animation.cancel();
+      moving.current = null;
       return;
     }
-    const surface = surfaceNow();
-    if (!surface) return;
     const before = last.current;
-    // A change of state moves at once; any other change of height is heard by the observer below.
-    if (!before || (before.state && before.state !== state)) follow(surface, Boolean(before));
+    // Measure state changes before paint, once the new layout (including any lead pills) is in place.
+    const stateChanged = before?.state !== state;
+    if (stateChanged) follow(surface, Boolean(before));
     // What the surface holds is watched, not the surface: the surface's own height is the one that moves. Where no
     // observer exists, each render remembers the height, so the next change of state starts from the right one.
     if (typeof ResizeObserver === 'undefined') {
@@ -120,15 +127,43 @@ export function useHeightFollowsState(holder: RefObject<HTMLElement | null>, sta
     }
     const parts = Array.from(surface.children);
     const watched = observed.current;
-    if (watched && watched.parts.length === parts.length && watched.parts.every((part, index) => part === parts[index])) return;
+    if (watched?.surface === surface && watched.parts.length === parts.length
+      && watched.parts.every((part, index) => part === parts[index])) {
+      watched.onLayout(stateChanged);
+      return;
+    }
     watched?.stop();
+    if (!stateChanged) follow(surface, true);
     // Only a part's height counts: a part only wider or narrower (the padding moving between the two states) leaves
     // the move alone, so it is never restarted frame after frame.
     const heights = new WeakMap<Element, number>();
-    parts.forEach((part) => heights.set(part, part.getBoundingClientRect().height));
-    // A height animation changes the space available to the chat above. Starting it during
-    // observer delivery causes a second layout in WebKit. Coalesce changes before the next paint.
+    const rememberPart = (part: Element, height: number) => {
+      const previous = heights.get(part);
+      heights.set(part, height);
+      return previous === undefined || Math.abs(previous - height) >= 1;
+    };
+    const rememberParts = () => {
+      let changed = false;
+      for (const part of parts) if (rememberPart(part, part.getBoundingClientRect().height)) changed = true;
+      return changed;
+    };
+    rememberParts();
     let pending: number | null = null;
+    // A frame requested from ResizeObserver is too late to hide the new natural height.
+    // Read edits in the layout effect, or in a mutation microtask for contenteditable edits
+    // that don't render the owner. Retarget a move only when a part actually resized.
+    const contentChanged = () => {
+      if (surfaceNow() !== surface || !stateNow.current || !last.current) return;
+      if (!rememberParts() && moving.current) return;
+      if (pending !== null) cancelAnimationFrame(pending);
+      pending = null;
+      follow(surface, true);
+    };
+    const Mutation = surface.ownerDocument.defaultView?.MutationObserver;
+    const edits = Mutation && new Mutation(contentChanged);
+    edits?.observe(surface, { subtree: true, childList: true, characterData: true, attributeFilter: ['class', 'hidden', 'rows'] });
+    // Handle layout-only resizes outside ResizeObserver delivery. Changing the space
+    // above the box during delivery can cause a WebKit layout loop.
     const measure = () => {
       pending = null;
       const now = surfaceNow();
@@ -137,17 +172,20 @@ export function useHeightFollowsState(holder: RefObject<HTMLElement | null>, sta
       follow(now, true);
     };
     const observer = new ResizeObserver((entries) => {
-      let grew = false;
+      let resized = false;
       for (const entry of entries) {
         const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
-        const before = heights.get(entry.target);
-        heights.set(entry.target, height);
-        if (before === undefined || Math.abs(before - height) >= 1) grew = true;
+        if (rememberPart(entry.target, height)) resized = true;
       }
-      if (grew && pending === null) pending = requestAnimationFrame(measure);
+      if (resized && pending === null) pending = requestAnimationFrame(measure);
     });
     parts.forEach((part) => observer.observe(part));
-    observed.current = { parts, stop() {
+    observed.current = { surface, parts, onLayout(stateChanged) {
+      const changed = !edits || edits.takeRecords().length > 0;
+      if (stateChanged) rememberParts();
+      else if (changed) contentChanged();
+    }, stop() {
+      edits?.disconnect();
       observer.disconnect();
       if (pending !== null) cancelAnimationFrame(pending);
     } };

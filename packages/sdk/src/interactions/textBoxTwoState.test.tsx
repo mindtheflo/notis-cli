@@ -9,8 +9,10 @@ import { TEXT_BOX_FOLD_DELAY_MS, TEXT_BOX_STATE_MS, textBoxOpen, useHeightFollow
 
 const doc = dom.window.document;
 let wide = false;
+let reduceMotion = false;
 Object.defineProperty(dom.window, 'matchMedia', { configurable: true, value: (query: string) => ({
-  matches: query.includes('1024px') ? wide : false, media: query, addEventListener: () => {}, removeEventListener: () => {} }) });
+  matches: query.includes('1024px') ? wide : query.includes('prefers-reduced-motion') && reduceMotion,
+  media: query, addEventListener: () => {}, removeEventListener: () => {} }) });
 
 const later = (ms: number) => act(async () => { await new Promise(resolve => setTimeout(resolve, ms)); });
 
@@ -131,10 +133,12 @@ test('the height follows every change: a change of state, what the box holds gro
     disconnect() {}
   };
   const mount = doc.body.appendChild(doc.createElement('div'));
-  function Box({ state }: { state: 'rest' | 'open' }) {
+  function Box({ state, photos = 0 }: { state: 'rest' | 'open' | null; photos?: number }) {
     const holder = React.useRef<HTMLDivElement>(null);
     useHeightFollowsState(holder, state);
-    return <div ref={holder}><div id="surface"><span>text</span></div></div>;
+    return <div ref={holder}><div id="surface">
+      <span>text {Array.from({ length: photos }, (_, i) => <i key={i} />)}</span>
+    </div></div>;
   }
   const root = createRoot(mount);
   const surface = () => doc.getElementById('surface') as HTMLElement;
@@ -143,12 +147,16 @@ test('the height follows every change: a change of state, what the box holds gro
   const resized = (height: number) => { part = height; observerCallback?.([{ target: surface().firstElementChild, contentRect: { height } }]); };
   const proto = dom.window.HTMLElement.prototype;
   const measure = proto.getBoundingClientRect;
+  let animated: HTMLElement | null = null;
   proto.getBoundingClientRect = function rect(this: HTMLElement) {
-    return this.id === 'surface' ? ({ height: shown ?? natural } as DOMRect) : measure.call(this);
+    if (this.parentElement?.id === 'surface') return { height: part } as DOMRect;
+    if (this.id === 'surface') return { height: this === animated ? shown ?? natural : natural } as DOMRect;
+    return measure.call(this);
   };
   const wire = () => {
     const element = surface();
     element.animate = ((frames: Keyframe[], options: KeyframeAnimationOptions) => {
+      animated = element;
       const animation = { currentTime: 0, onfinish: null as null | (() => void), oncancel: null as null | (() => void),
         cancel() { move.cancelled = true; shown = null; animation.oncancel?.(); } };
       const move = { from: parseFloat(String(frames[0].height)), to: parseFloat(String(frames[1].height)),
@@ -190,6 +198,50 @@ test('the height follows every change: a change of state, what the box holds gro
     await act(async () => { root.render(<Box state="open" />); });
     resized(68);
     assert.equal(moves.length, 3, 'nothing changed: no move');
+    // ResizeObserver runs after the frame's animation callbacks. At that point the old
+    // height must already be on screen, even though the box stayed open throughout.
+    for (const [photos, from, to] of [[2, 140, 190], [1, 190, 165], [0, 165, 140]]) {
+      natural = to;
+      part = to - 72;
+      const count: number = moves.length;
+      act(() => { root.render(<Box state="open" photos={photos} />); });
+      assert.equal(shown, from, 'the first paint starts at the previous height');
+      const move: (typeof moves)[number] = moves[count];
+      assert.equal(move.to, to);
+      assert.equal(move.duration, TEXT_BOX_STATE_MS);
+      resized(part);
+      assert.equal(move.cancelled, false, 'no layout change during observer delivery');
+      await later(12);
+      assert.equal(moves.length, count + 1, 'a resize already measured in layout is not replayed next frame');
+      move.finish();
+    }
+    // Editing a contenteditable can wrap a line without rendering its React owner.
+    natural = 165;
+    part = 93;
+    surface().firstElementChild!.append('more text');
+    await Promise.resolve();
+    assert.equal(shown, 140, 'a DOM-only edit also starts before the first paint');
+    moves.at(-1)!.finish();
+    // A second edit just as the first move is ending must not reveal the new natural height for a frame.
+    natural = 215;
+    part = 143;
+    act(() => { root.render(<Box state="open" photos={2} />); });
+    shown = 209;
+    natural = 190;
+    part = 118;
+    act(() => { root.render(<Box state="open" photos={1} />); });
+    assert.equal(moves.at(-1)!.from, 209, 'retarget immediately from what the user sees');
+    assert.equal(moves.at(-1)!.to, 190);
+    moves.at(-1)!.finish();
+    const beforeReduced = moves.length;
+    reduceMotion = true;
+    natural = 165;
+    part = 93;
+    act(() => { root.render(<Box state="open" />); });
+    resized(part);
+    await later(12);
+    assert.equal(moves.length, beforeReduced, 'reduced motion goes straight to the new height');
+    reduceMotion = false;
     // While it moves, a part that is only wider or narrower (the padding moving between the states) never restarts it.
     natural = 92;
     await act(async () => { root.render(<Box state="rest" />); });
@@ -202,9 +254,22 @@ test('the height follows every change: a change of state, what the box holds gro
     await act(async () => { root.render(<Box state="rest" key="replacement" />); });
     await later(12);
     assert.equal(moves.length, moved, 'a queued entry from a detached box cannot animate its replacement');
+    wire();
+    natural = 50;
+    part = 20;
+    (surface().firstElementChild as HTMLElement).hidden = true;
+    await Promise.resolve();
+    assert.equal(shown, 92, 'hiding a control is measured before paint');
+    act(() => { root.render(<Box state={null} key="replacement" />); });
+    assert.equal(shown, null, 'switching to a one-state layout cancels its pending move');
+    const disabled = moves.length;
+    surface().firstElementChild!.append('more text');
+    await Promise.resolve();
+    assert.equal(moves.length, disabled, 'the disabled box no longer watches edits');
   } finally {
     await act(async () => { root.unmount(); });
     mount.remove();
+    reduceMotion = false;
     (globalThis as Record<string, unknown>).ResizeObserver = saved;
     proto.getBoundingClientRect = measure;
   }
