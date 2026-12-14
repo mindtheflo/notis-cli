@@ -44,6 +44,7 @@ export type { MultiSelectDragOverlayProps as SelectionMarqueeProps } from './com
 export type { ShortcutHint, ShortcutHintsProps } from './components/ShortcutHints';
 
 export { useLongPressSelection } from './hooks/useLongPressSelection';
+export { ignoreHoldLift } from './interactions/ignoreHoldLift';
 export { isInteractionElementVisible } from './interactions/visibility';
 export {
   SWIPE_DISMISS_ATTRIBUTE,

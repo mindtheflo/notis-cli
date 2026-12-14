@@ -47,6 +47,8 @@ interface MenuTree {
   panels: Set<HTMLElement>;
   /** Opened at phone width (latched while open): panels show as a card or a sheet (phone.ts). */
   phone: boolean;
+  /** Held on a touch screen (`MenuProps.lift`): the root panel is a Liquid Glass card beside the lifted anchor. */
+  lift: boolean;
 }
 
 interface PanelContextValue {
@@ -90,6 +92,12 @@ export interface MenuProps {
    * selection bar already handles.
    */
   accelerators?: boolean;
+  /**
+   * With `anchor`, for a touch hold: an iOS context menu. The page blurs and dims behind it, the anchor stays sharp
+   * and lifted in a clear window, and the menu is a Liquid Glass card at it, above or below, on any screen width
+   * and however many items it holds (it scrolls rather than turning into a sheet). A press outside closes it.
+   */
+  lift?: boolean;
 }
 
 export interface MenuController {
@@ -138,11 +146,15 @@ function MenuPanel({ open, anchor, side, align, label, className, tree, onKeyDow
   // On a phone, what the panel holds decides card or sheet: read once it is in the page (before it paints) and kept
   // while it is open, so an option turning on or a list loading never swaps a card for a sheet under the finger.
   const [content, setContent] = useState<{ items: number; hasField: boolean } | null>(null);
-  const presentation = menuPresentation(tree.phone, { ...(content ?? { items: 0, hasField: false }), sub });
+  const lifted = tree.lift && !sub;
+  const presentation = lifted ? 'menu' : menuPresentation(tree.phone, { ...(content ?? { items: 0, hasField: false }), sub });
+  const hole = useLiftWindow(anchor, open && !!layerRoot && lifted, onVeilPress);
+  const lift = lifted && hole ? liftPlacement(hole, anchor.current?.ownerDocument.defaultView?.innerHeight ?? 0) : null;
   const { style: floatingStyle, side: placedSide } = useFloatingStyle(open && !!layerRoot && presentation !== 'sheet', anchor,
-    panelRef, { side, align, offset: side === 'right' || side === 'left' ? 2 : 4 });
+    panelRef, { side: lift?.side ?? side, align, offset: lifted ? 10 : side === 'right' || side === 'left' ? 2 : 4 });
   const frame = usePhoneFrame(panelRef, open && !!layerRoot && presentation !== null, presentation === 'sheet');
-  const style = { ...phonePanelStyle(presentation, floatingStyle, placedSide, align), ...frame.panel };
+  const style = { ...phonePanelStyle(presentation, floatingStyle, placedSide, align), ...frame.panel,
+    ...(lift ? { maxHeight: lift.maxHeight } : {}) };
   useIsoLayoutEffect(() => {
     const panel = panelRef.current;
     if (!open) {
@@ -225,8 +237,12 @@ function MenuPanel({ open, anchor, side, align, label, className, tree, onKeyDow
 
   return createPortal(
     <>
-      {presentation ? <div ref={veilRef} className="nui-phone-veil" data-nui-phone-veil={presentation} aria-hidden="true"
-        style={frame.veil} /> : null}
+      {presentation ? (
+        <div ref={veilRef} className="nui-phone-veil" data-nui-phone-veil={lifted ? 'lift' : presentation}
+          aria-hidden="true" style={frame.veil}>
+          {lifted && hole ? <LiftVeil hole={hole} /> : null}
+        </div>
+      ) : null}
       <PanelContext.Provider value={panelContext}>
         <KeycapSurface on="discreet">
           <div
@@ -241,6 +257,7 @@ function MenuPanel({ open, anchor, side, align, label, className, tree, onKeyDow
             data-state="open"
             data-side={placedSide}
             data-nui-phone={presentation ?? undefined}
+            data-nui-lift={flag(lifted)}
             className={cx('nui-menu', className)}
             style={style}
             onKeyDown={onKeyDown}
@@ -252,6 +269,78 @@ function MenuPanel({ open, anchor, side, align, label, className, tree, onKeyDow
       </PanelContext.Provider>
     </>,
     layerRoot,
+  );
+}
+
+interface LiftHole { top: number; left: number; width: number; height: number }
+
+/**
+ * Where the held anchor sits on screen while a lifted menu is open, kept on resize and scroll. The anchor gets
+ * `data-nui-lifted` meanwhile (rounded, with the page's colour), so it reads as raised over the blur.
+ */
+function useLiftWindow(anchor: React.RefObject<HTMLElement | null>, active: boolean, onLost: () => void): LiftHole | null {
+  const [hole, setHole] = useState<LiftHole | null>(null);
+  const lost = useLatest(onLost);
+  useIsoLayoutEffect(() => {
+    const element = anchor.current;
+    const view = element?.ownerDocument.defaultView;
+    if (!active || !element || !view) {
+      setHole(null);
+      return undefined;
+    }
+    element.setAttribute('data-nui-lifted', '');
+    const measure = (): LiftHole => {
+      const rect = element.getBoundingClientRect();
+      return { top: Math.round(rect.top), left: Math.round(rect.left), width: Math.round(rect.width), height: Math.round(rect.height) };
+    };
+    const first = measure();
+    setHole(first);
+    // The page under the veil is frozen, as under an iOS context menu: when the row leaves the page or moves (a list
+    // that reorders or loads, a rotation), the window would show another row, so the menu closes instead.
+    const next = (run: () => void): number => (typeof view.requestAnimationFrame === 'function'
+      ? view.requestAnimationFrame(run) : view.setTimeout(run, 16));
+    const cancel = (id: number) => (typeof view.cancelAnimationFrame === 'function'
+      ? view.cancelAnimationFrame(id) : view.clearTimeout(id));
+    let frame = next(function watch() {
+      const now = element.isConnected ? measure() : null;
+      if (!now || Math.abs(now.top - first.top) > 2 || Math.abs(now.left - first.left) > 2
+        || Math.abs(now.width - first.width) > 2 || Math.abs(now.height - first.height) > 2) {
+        frame = 0;
+        lost.current();
+        return;
+      }
+      frame = next(watch);
+    });
+    return () => {
+      if (frame) cancel(frame);
+      element.removeAttribute('data-nui-lifted');
+    };
+  }, [active, anchor, lost]);
+  return active ? hole : null;
+}
+
+/** Room for a lifted menu: under its row when it fits there or has the most room, else above; it scrolls within. */
+function liftPlacement(hole: LiftHole, height: number): { side: Side; maxHeight: number } {
+  const gap = 10 + 8;
+  const below = height - (hole.top + hole.height) - gap;
+  const above = hole.top - gap;
+  const side: Side = below >= 280 || below >= above ? 'bottom' : 'top';
+  // Never over its row: a menu with less room than one item scrolls within what there is.
+  return { side, maxHeight: Math.max(0, Math.floor(side === 'bottom' ? below : above)) };
+}
+
+/** The blur around the held anchor: four panes leave it sharp, a rounded ring dims the rest and casts its shadow. */
+function LiftVeil({ hole }: { hole: LiftHole }) {
+  const bottom = hole.top + hole.height;
+  const right = hole.left + hole.width;
+  return (
+    <>
+      <div className="nui-lift-pane" style={{ top: 0, left: 0, right: 0, height: Math.max(0, hole.top) }} />
+      <div className="nui-lift-pane" style={{ top: bottom, left: 0, right: 0, bottom: 0 }} />
+      <div className="nui-lift-pane" style={{ top: hole.top, left: 0, width: Math.max(0, hole.left), height: hole.height }} />
+      <div className="nui-lift-pane" style={{ top: hole.top, left: right, right: 0, height: hole.height }} />
+      <div className="nui-lift-ring" style={{ top: hole.top, left: hole.left, width: hole.width, height: hole.height }} />
+    </>
   );
 }
 
@@ -421,7 +510,7 @@ function useMenuAccelerators({ id, enabled, children, open, target }: {
 }
 
 function MenuRoot({ trigger, anchor, children, align = 'start', side = 'bottom', label, open: controlledOpen,
-  onOpenChange, className, accelerators = true }: MenuProps) {
+  onOpenChange, className, accelerators = true, lift: liftProp = false }: MenuProps) {
   const [uncontrolled, setUncontrolled] = useState(false);
   const open = controlledOpen ?? uncontrolled;
   const triggerRef = useRef<HTMLElement | null>(null);
@@ -431,7 +520,9 @@ function MenuRoot({ trigger, anchor, children, align = 'start', side = 'bottom',
   const id = useStableId('nui-menu');
   const latest = useLatest({ onOpenChange, controlled: controlledOpen !== undefined });
   const panels = useRef(new Set<HTMLElement>()).current;
-  const phone = usePhoneLatch(open);
+  const lift = liftProp && !trigger;
+  const phoneWidth = usePhoneLatch(open);
+  const phone = phoneWidth || lift;
   if (!trigger) triggerRef.current = resolveAnchor(anchor);
   useMenuAccelerators({
     id, enabled: accelerators, children, open,
@@ -447,6 +538,7 @@ function MenuRoot({ trigger, anchor, children, align = 'start', side = 'bottom',
     isOpen: open,
     panels,
     phone,
+    lift,
     close: ({ focusTrigger = false } = {}) => {
       const panelList = Array.from(panels);
       const active = deepActiveElement(triggerRef.current?.getRootNode() as Document | ShadowRoot | undefined);
@@ -454,7 +546,7 @@ function MenuRoot({ trigger, anchor, children, align = 'start', side = 'bottom',
       setOpen(false);
       if ((focusTrigger || focusInside) && triggerRef.current) triggerRef.current.focus({ preventScroll: true });
     },
-  }), [open, panels, phone, setOpen]);
+  }), [open, panels, phone, lift, setOpen]);
 
   useEffect(() => {
     if (!open) return;

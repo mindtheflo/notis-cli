@@ -1726,7 +1726,8 @@ function ListReaderInner<T>({
     const forwardLabels = new Set(extra.map((action) => t(action.label)));
     const list = listActions ? rankActions(controller.available([item])).filter((action) => !forward.has(action.id)
       && !forwardKeys.has(keyOf(action.key)) && !(action.label && forwardLabels.has(t(action.label)))) : [];
-    const canOpen = where === 'row' && Boolean(latest.current.reader || latest.current.onOpen);
+    // A held row opens with a tap: its iOS context menu starts at Select instead of repeating Open.
+    const canOpen = where === 'row' && !hold && Boolean(latest.current.reader || latest.current.onOpen);
     const showSelect = where === 'row' && phoneTouch && canSelect;
     if (!list.length && !extra.length && !host.length && !canOpen && !showSelect) return null;
     const id = getId(item);
@@ -1775,9 +1776,10 @@ function ListReaderInner<T>({
         </Menu.Item>
       )];
     };
-    // Held on a touch screen: the same menu at the row, with no button of its own (an iOS context menu).
+    // Held on a touch screen: the same menu at the row, with no button of its own, as an iOS context menu (Menu
+    // `lift`: the list blurs around the raised row and the menu is Liquid Glass).
     const placement = hold
-      ? { anchor: hold.anchor, open: true, onOpenChange: (next: boolean) => { if (!next) hold.onClose(); } }
+      ? { anchor: hold.anchor, open: true, lift: true, onOpenChange: (next: boolean) => { if (!next) hold.onClose(); } }
       : {
         trigger: (
           <button type="button" className={where === 'row' ? 'nui-row-more' : 'nui-om-btn'} aria-label={t(SHELL_WORDS.more)}
@@ -1802,6 +1804,7 @@ function ListReaderInner<T>({
             {t(selectionRef.current.isSelected(id) ? LIST_READER_WORDS.deselect : LIST_READER_WORDS.select)}
           </Menu.Item>
         )}
+        {showSelect && hold && (extra.length > 0 || list.length > 0 || host.length > 0) && <Menu.Separator />}
         {extra.map((action) => (
           <Menu.Item key={`reader:${action.id}`} icon={action.icon} keys={action.key} disabled={action.disabled}
             onSelect={() => { if (!action.disabled) void Promise.resolve(action.run()).catch(() => {}); }}>
@@ -1890,8 +1893,8 @@ function ListReaderInner<T>({
   swipeCancelRef.current = swipe.cancel;
   holdMenuShowsRef.current = (id: string) => {
     const item = getItem(id);
-    return item !== undefined && (canSelect || Boolean(latest.current.reader || latest.current.onOpen)
-      || controller.available([item]).length > 0);
+    // The held menu offers Select and the row's actions (a tap opens the row): with neither, a hold is left to the tap.
+    return item !== undefined && ((phoneTouch && canSelect) || controller.available([item]).length > 0);
   };
   const swipeWell = (id: string): ReactNode => {
     const state = swipe.state;
@@ -2015,7 +2018,7 @@ function ListReaderInner<T>({
         onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => {
           if (event.target === event.currentTarget && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
             event.preventDefault();
-            setHeld({ id, row: event.currentTarget });
+            if (holdMenuShowsRef.current(id)) setHeld({ id, row: event.currentTarget });
           } else props.onKeyDown(event);
         },
       } : {}),
@@ -2155,6 +2158,13 @@ function ListReaderInner<T>({
     return () => observer.disconnect();
   }, [allRows, hasMore, onLoadMore, loadMore, items.length]);
 
+  // A held row whose menu has nothing left to offer (its last action stopped applying, the row left) lets go of the
+  // hold, so the next tap is an ordinary one.
+  const heldItem = held ? getItem(held.id) : undefined;
+  const heldMenu = held && heldItem !== undefined
+    ? itemMenu(heldItem, 'row', [], true, { anchor: held.row, onClose: closeHeld }) : null;
+  const heldEmpty = held !== null && heldMenu === null;
+  useEffect(() => { if (heldEmpty) closeHeld(); }, [heldEmpty, closeHeld]);
   const barShown = bar.visible;
   // Under the list while it shows; above the reader while the open item covers the list (else it would be hidden).
   const toastNode = (
@@ -2238,11 +2248,7 @@ function ListReaderInner<T>({
       {marquee.rect && <MultiSelectDragOverlay rect={marquee.rect} className="nui-marquee" />}
       {footer ? <div className="nui-lr-footer">{footer}</div> : null}
       {barShown && <SelectionBar {...bar.barProps} moreNotLoaded={hasMore && allState === 'all'} />}
-      {held && (() => {
-        const item = getItem(held.id);
-        return item === undefined ? null
-          : itemMenu(item, 'row', [], true, { anchor: held.row, onClose: closeHeld });
-      })()}
+      {heldMenu}
       {mode === 'side' && <PaneProbe onChange={setPaneLayout} />}
       {!listCovered && toastNode}
     </div>

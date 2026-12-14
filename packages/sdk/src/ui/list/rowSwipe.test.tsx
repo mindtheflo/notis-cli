@@ -308,15 +308,61 @@ test('the lift that ends a press and hold picks nothing in the menu it opened, e
   const title = row('a').querySelector('.nui-row-title') ?? row('a');
   await act(async () => { pointer(title, 'pointerdown'); });
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 700)); });
-  const openItem = () => [...doc.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.trim() === 'Open') as HTMLElement;
-  assert.ok(openItem(), 'the held row’s menu is open');
-  // On a phone the menu rises under the finger: the click of its lift lands on an item.
-  await act(async () => { pointer(openItem(), 'pointerup'); openItem().click(); });
-  assert.deepEqual(runs.filter((entry) => entry.startsWith('open:')), [], 'the lift opened nothing');
-  assert.ok(openItem(), 'and the menu is still open');
+  const item = (label: string) => [...doc.querySelectorAll('[role="menuitem"]')].find((entry) => entry.textContent?.trim() === label) as HTMLElement;
+  assert.ok(item('Pause'), 'the held row’s menu is open');
+  // The menu can rise under the finger: the click of its lift lands on an item.
+  await act(async () => { pointer(item('Pause'), 'pointerup'); item('Pause').click(); });
+  assert.deepEqual(runs, [], 'the lift ran nothing');
+  assert.ok(item('Pause'), 'and the menu is still open');
   // A new tap on the item is an ordinary one.
-  await act(async () => { pointer(openItem(), 'pointerdown'); pointer(openItem(), 'pointerup'); openItem().click(); });
-  assert.deepEqual(runs.filter((entry) => entry.startsWith('open:')), ['open:a'], 'a fresh tap on Open opens the row');
+  await act(async () => { pointer(item('Pause'), 'pointerdown'); pointer(item('Pause'), 'pointerup'); item('Pause').click(); });
+  assert.deepEqual(runs, ['pause:a'], 'a fresh tap on an item runs it');
+});
+
+test('a held row opens an iOS context menu: the list blurs around the raised row, a Liquid Glass card starts at Select', async () => {
+  const runs: string[] = [];
+  await mount(setup(runs, { selectable: true }));
+  await hold('a');
+  const menu = doc.querySelector<HTMLElement>('.nui-menu[data-nui-lift]');
+  assert.ok(menu, 'the menu is the lifted glass card');
+  assert.equal(menu.getAttribute('data-nui-phone'), 'menu', 'a card at the row, never a sheet');
+  assert.equal(doc.querySelectorAll('.nui-phone-veil[data-nui-phone-veil="lift"] .nui-lift-pane').length, 4,
+    'four blurred panes leave the held row sharp');
+  assert.ok(doc.querySelector('.nui-lift-ring'), 'a ring raises the row');
+  assert.ok(row('a').hasAttribute('data-nui-lifted'));
+  const labels = [...menu.querySelectorAll('[role="menuitem"]')].map((entry) => entry.textContent?.trim());
+  assert.equal(labels[0], 'Select', 'Select comes first');
+  assert.ok(!labels.includes('Open'), 'a tap opens the row: the held menu does not repeat Open');
+  assert.equal(row('a').getAttribute('aria-selected'), 'false', 'a hold alone selects nothing');
+  assert.deepEqual(runs, []);
+});
+
+test('a held row that moves or leaves closes its menu, and a row with nothing to offer leaves the hold to the tap', async () => {
+  const runs: string[] = [];
+  await mount(setup(runs, { selectable: true }));
+  await hold('a');
+  assert.ok(doc.querySelector('.nui-menu[data-nui-lift]'), 'the menu is open');
+  // The list reorders or loads under the veil: the raised row is no longer where its window is.
+  const moved = { top: 120, left: 0, right: 390, bottom: 164, width: 390, height: 44, x: 0, y: 120, toJSON() {} };
+  row('a').getBoundingClientRect = () => moved as DOMRect;
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); });
+  assert.equal(doc.querySelector('.nui-menu[data-nui-lift]'), null, 'the menu closed rather than lift another row');
+  assert.equal(row('a').hasAttribute('data-nui-lifted'), false);
+
+  // No selection and no action that applies: a hold opens nothing and the next tap still opens the row.
+  await mount(setup(runs, { selectable: false, actions: [{ id: 'resume', appliesTo: (item: Item) => Boolean(item.paused),
+    run: (items: Item[]) => { runs.push(`resume:${items[0]!.id}`); } }] }));
+  await hold('a');
+  assert.equal(doc.querySelector('[role="menu"]'), null, 'nothing to offer, no menu');
+  assert.equal(row('a').hasAttribute('data-held'), false);
+  // The keyboard's menu key holds nothing either.
+  await act(async () => {
+    row('a').dispatchEvent(new dom.window.KeyboardEvent('keydown', { bubbles: true, key: 'F10', shiftKey: true }));
+  });
+  assert.equal(row('a').hasAttribute('data-held'), false, 'Shift+F10 on a row with nothing to offer holds nothing');
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 750)); });
+  await tap('a');
+  assert.deepEqual(runs, ['open:a'], 'the next tap opens the row');
 });
 
 test('with a mouse or on a wider screen rows never swipe', async () => {
