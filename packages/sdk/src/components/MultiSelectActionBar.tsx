@@ -38,6 +38,13 @@ export interface MultiSelectActionBarProps {
   collectionOwnerId?: string;
   isAvailable?: () => boolean;
   onClearSelection?: () => void;
+  /** When set with `onClearSelection`, ends the bar with a visible clear button named this. */
+  clearLabel?: string;
+  /** Whether Escape clears the selection right now, so the clear button shows its Esc key (default true). Pass false
+   * while another surface owns Escape (an open panel) or shortcuts are off. */
+  clearKeyHint?: boolean;
+  /** Sets destructive actions apart from the others with a divider. */
+  separateDestructive?: boolean;
 }
 
 const containerBaseStyle: CSSProperties = {
@@ -134,9 +141,32 @@ export function MultiSelectActionBar({
   collectionOwnerId,
   isAvailable,
   onClearSelection,
+  clearLabel,
+  clearKeyHint = true,
+  separateDestructive = false,
 }: MultiSelectActionBarProps): ReactElement | null {
   const barRef = useRef<HTMLDivElement>(null);
+  // Where focus was before it entered the bar: clearing from the bar unmounts it, so focus goes back there.
+  const focusBeforeBar = useRef<HTMLElement | null>(null);
   const visible = selectedCount > 0;
+  // A new selection starts with no remembered place: never send focus back to a row from an earlier one.
+  useEffect(() => { if (!visible) focusBeforeBar.current = null; }, [visible]);
+  /** Remembers where focus is now, unless it is already in the bar, nowhere (the page body) or in a passing popover or
+   * menu (the Later menu's field): those close with the selection, so the place from before them is kept. */
+  const rememberFocus = (candidate: EventTarget | null) => {
+    if (candidate instanceof HTMLElement && candidate !== document.body && !barRef.current?.contains(candidate)
+      && !candidate.closest('[role="dialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper]')) {
+      focusBeforeBar.current = candidate;
+    }
+  };
+  /** Clears from inside the bar (its button or Escape), then puts focus back where it was before the bar. */
+  const clearFromBar = () => {
+    if (!onClearSelection) return;
+    const back = focusBeforeBar.current;
+    focusBeforeBar.current = null;
+    onClearSelection();
+    if (back?.isConnected) back.focus({ preventScroll: true });
+  };
   useEffect(() => {
     const bar = barRef.current;
     if (!visible || !bar) return;
@@ -181,13 +211,18 @@ export function MultiSelectActionBar({
     <div
       ref={barRef}
       data-notis-bulk-actions
-      onFocusCapture={() => { if (collectionOwnerId) activateShortcutCollection(collectionOwnerId); }}
+      onFocusCapture={(event) => {
+        rememberFocus(event.relatedTarget);
+        if (collectionOwnerId) activateShortcutCollection(collectionOwnerId);
+      }}
+      // Safari does not focus a clicked button: read where focus is as the pointer comes down instead.
+      onPointerDownCapture={() => rememberFocus(document.activeElement)}
       onMouseDownCapture={() => { if (collectionOwnerId) activateShortcutCollection(collectionOwnerId); }}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || !shortcutsEnabled || !onClearSelection || isAvailable?.() === false) return;
         event.preventDefault();
         event.stopPropagation();
-        onClearSelection();
+        clearFromBar();
       }}
       role="toolbar"
       aria-label={toolbarLabel ?? `Bulk actions for ${selectedCount} selected ${countWord}`}
@@ -199,6 +234,9 @@ export function MultiSelectActionBar({
         @media (max-width: 639px) {
           [data-notis-bulk-actions] { flex-wrap: wrap; width: calc(100% - 2rem) !important; }
           [data-notis-bulk-count] { flex-basis: 100%; padding: 0.375rem 0.5rem !important; font-size: 14px !important; }
+          /* The clear button ends the actions' row, where it sits in the reading order, rather than taking a row of its own. */
+          [data-notis-bulk-actions]:has([data-notis-bulk-clear]) [data-notis-bulk-action-list] { flex: 1 1 0; width: auto !important; }
+          [data-notis-bulk-actions] [data-notis-bulk-clear] { flex: 0 0 auto; min-width: 44px; }
           [data-notis-bulk-divider] { display: none; }
           /* Every action gets an equal column, icon over label, so none is cut off at the edge
              (longer labels such as French ones wrap inside their column instead). */
@@ -216,10 +254,21 @@ export function MultiSelectActionBar({
       <span data-notis-bulk-count style={countStyle}>{countLabel}</span>
       {actions.length > 0 ? <span data-notis-bulk-divider aria-hidden style={dividerStyle} /> : null}
       <div data-notis-bulk-action-list style={{ display: 'flex', minWidth: 0, overflowX: 'auto', overscrollBehaviorX: 'contain', gap: '0.25rem' }}>
-        {actions.map((action) => (
-          <ActionButton key={action.id} action={action} />
+        {actions.map((action, index) => (
+          <React.Fragment key={action.id}>
+            {separateDestructive && action.destructive && index > 0 && !actions[index - 1].destructive
+              ? <span data-notis-bulk-divider aria-hidden style={dividerStyle} />
+              : null}
+            <ActionButton action={action} />
+          </React.Fragment>
         ))}
       </div>
+      {clearLabel && onClearSelection ? (
+        <>
+          <span data-notis-bulk-divider aria-hidden style={dividerStyle} />
+          <ClearButton label={clearLabel} keyHint={clearKeyHint} onClear={clearFromBar} />
+        </>
+      ) : null}
     </div>
   );
 }
@@ -260,6 +309,34 @@ function ActionButton({ action }: { action: MultiSelectAction }) {
       ) : null}
       {display ? <kbd aria-hidden style={keycapStyle}>{display}</kbd> : null}
       <span>{action.pending ? `${action.label}…` : action.label}</span>
+    </button>
+  );
+}
+
+function ClearButton({ label, keyHint, onClear }: { label: string; keyHint: boolean; onClear: () => void }) {
+  const [hover, setHover] = useState(false);
+  return (
+    <button
+      type="button"
+      data-notis-bulk-clear
+      onClick={onClear}
+      aria-keyshortcuts={keyHint ? 'Escape' : undefined}
+      aria-label={label}
+      title={label}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      onFocus={() => setHover(true)}
+      onBlur={() => setHover(false)}
+      style={{
+        ...baseButtonStyle,
+        color: hover ? 'hsl(var(--background))' : 'color-mix(in srgb, hsl(var(--background)) 70%, transparent)',
+        background: hover ? 'color-mix(in srgb, hsl(var(--background)) 12%, transparent)' : 'transparent',
+      }}
+    >
+      {keyHint ? <kbd aria-hidden style={keycapStyle}>Esc</kbd> : null}
+      <svg aria-hidden width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+        <path d="M4 4l8 8M12 4l-8 8" />
+      </svg>
     </button>
   );
 }
