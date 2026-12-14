@@ -711,3 +711,38 @@ test('a build refuses a shipped view that reads or writes a database that stays 
     assert.deepEqual(built.manifest.store, { ships: { a: ['clients', 'diary'], b: ['log'], elsewhere: [] } });
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('collection.where validates fixed native filters and emits them in manifest.json', async () => {
+  const { generateSpaceManifest } = await import('../src/runtime/space-platform.js');
+  const root = fixture();
+  const config = where => `export default { name: 'Specs', resources: { roadmap: { kind: 'database', key: 'roadmap' } }, collection: { database: 'roadmap', titleProperty: 'Name'${where === undefined ? '' : `, where: ${where}`} } };`;
+  try {
+    writeFileSync(join(root, 'spaces/a/space.config.ts'), config(`{ field: { property: 'Status' }, op: 'in', value: ['Building', 'On Nightly'] }`));
+    const selection = await loadSelectedSpace(root, 'a');
+    const manifest = generateSpaceManifest(selection);
+    const where = { field: { property: 'Status' }, op: 'in', value: ['Building', 'On Nightly'] };
+    assert.deepEqual(manifest.collection_where, where);
+    assert.deepEqual(selection.definition.collection.where, where, 'the authored definition stays intact');
+    assert.deepEqual(manifest.collection, { database: 'roadmap', titleProperty: 'Name' });
+    writeFileSync(join(root, 'spaces/a/space.config.ts'), config());
+    const ordinary = generateSpaceManifest(await loadSelectedSpace(root, 'a'));
+    assert.equal('collection_where' in ordinary, false);
+    assert.deepEqual(manifest, { ...ordinary, collection_where: where }, 'the SQL Site pin sees the same collection');
+    for (const [bad, pattern] of [
+      [`{}`, /non-empty native filter/],
+      [`{ field: { property: 'Status' }, op: 'equals', value: '{status}' }`, /fixed values/],
+      [`{ field: { property: 'Status' }, op: 'equals', value: 'Building', when: 'active' }`, /do not use when/],
+      [`{ field: { property: 'Status' }, op: 'is_empty', value: true }`, /takes no value/],
+      [`{ field: { property: 'Status' }, op: 'equals' }`, /needs a value/],
+      [`{ field: { property: 'Status' }, op: 'equals', value: undefined }`, /needs a value/],
+      [`{ field: { property: 'Status' }, op: 'in', value: [] }`, /in takes a list/],
+      [`{ field: { property: 'Status' }, op: 'in', value: ['Building', undefined] }`, /needs defined values/],
+      [`{ field: { property: 'Status' }, op: 'in', value: ['Building', null] }`, /fixed values/],
+      [`{ field: { property: 'Status' }, op: 'equals', value: { $param: 'status' } }`, /fixed values/],
+      [`{ field: { property: 'Count' }, op: 'equals', value: Infinity }`, /fixed values/],
+    ]) {
+      writeFileSync(join(root, 'spaces/a/space.config.ts'), config(bad));
+      await assert.rejects(loadSelectedSpace(root, 'a'), pattern, bad);
+    }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

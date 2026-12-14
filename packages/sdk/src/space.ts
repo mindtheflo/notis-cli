@@ -1169,8 +1169,9 @@ export interface SpaceDefinition {
   /**
    * Lists the database's records as sidebar rows under this Space. Only for a short list people navigate
    * like pages (folders, chapters); a database that keeps growing belongs in the view's `shows` instead.
+   * Optional `where` narrows which records appear in the sidebar (fixed native filter values only, no params).
    */
-  collection?: { database: string; titleProperty: string; parentProperty?: string; allowCreate?: boolean };
+  collection?: { database: string; titleProperty: string; parentProperty?: string; allowCreate?: boolean; where?: NativeFilter };
   /**
    * What ships to the Store when this Space is published as a root (truths SPC-150 to SPC-152). Declared on the root's
    * own definition; publishing is refused until it is.

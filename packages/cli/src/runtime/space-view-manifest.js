@@ -309,6 +309,44 @@ function validatePage(name, page, resource) {
   }, where);
 }
 
+/**
+ * Optional sidebar collection filter (`collection.where`): a non-empty native filter over the collection's
+ * database with fixed values only (no `{param}` placeholders and no `when` gates). The server re-checks
+ * every field, operator and value against the bound schema at verify and publish.
+ */
+export function validateCollectionWhere(filter) {
+  const where = 'collection.where';
+  if (!plain(filter) || !Object.keys(filter).length) {
+    throw usageError(`${where}: declare a non-empty native filter, or omit where.`);
+  }
+  walkFilter(filter, condition => {
+    if ('when' in condition) {
+      throw usageError(`${where}: sidebar collection filters do not use when or view params.`);
+    }
+    if (EMPTY_OPS.has(condition.op)) {
+      if ('value' in condition) throw usageError(`${where}: ${condition.op} takes no value.`);
+      return;
+    }
+    if (!('value' in condition) || condition.value === undefined) throw usageError(`${where}: ${condition.op} needs a value.`);
+    if (condition.op === 'in') {
+      const [cap, items] = inLimit(condition.field);
+      if (!Array.isArray(condition.value) || condition.value.length < 1 || condition.value.length > cap) {
+        throw usageError(`${where}: in takes a list of 1 to ${cap} ${items}.`);
+      }
+    }
+    for (const value of condition.op === 'in' ? condition.value : [condition.value]) {
+      if (value === undefined) throw usageError(`${where}: ${condition.op} needs defined values.`);
+      if (!(filterText(value) || typeof value === 'boolean' || Number.isFinite(value))) {
+        throw usageError(`${where}: use fixed values of type text, number or boolean.`);
+      }
+      if (typeof value === 'string' && (PLACEHOLDER.test(value)
+        || (value.startsWith('{{') && value.endsWith('}}') && PLACEHOLDER.test(value.slice(1, -1))))) {
+        throw usageError(`${where}: compare with fixed values, not {param} placeholders.`);
+      }
+    }
+  }, where);
+}
+
 function validateShows(name, declaration, params, resources, collection) {
   const where = `shows.${name}`;
   if (!NAME.test(name)) throw usageError(`Shows names are camelCase words; "${name}" is not available.`);

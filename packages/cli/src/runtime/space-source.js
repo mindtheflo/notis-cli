@@ -6,7 +6,7 @@ import { collectSourceFiles, loadAppConfig } from './app-platform.js';
 import { usageError } from './errors.js';
 import { CLOUD_COMPUTER_ROOT, isCloudComputerPath } from './cloud-computer-root.js';
 import { fixtureImageEntries } from './space-test-server.js';
-import { VIEW_DEFINITION_FIELDS, viewManifestFields } from './space-view-manifest.js';
+import { VIEW_DEFINITION_FIELDS, validateCollectionWhere, viewManifestFields } from './space-view-manifest.js';
 import { editorOnlyColumns, editorsOnlyFlag, withoutMarker } from './space-audience.js';
 import { functionHandlerPaths, validateSpaceFunctions } from './space-functions.js';
 
@@ -329,8 +329,12 @@ export async function loadSelectedSpace(projectDir, selectedKey) {
   if (definition.threadItems != null) validateThreadItems(definition.threadItems, definition.actions || {}, definition.functions || {});
   validateSpaceFunctions(definition, { entry });
   if (definition.store != null) validateStoreShips(definition.store, selectedKey);
-  if (definition.collection && (resources[definition.collection.database]?.kind !== 'database' || !definition.collection.titleProperty)) {
-    throw usageError('A collection needs a declared database binding and title property.');
+  if (definition.collection) {
+    const unknown = Object.keys(definition.collection).filter(field => !['database', 'titleProperty', 'parentProperty', 'allowCreate', 'where'].includes(field));
+    if (unknown.length || resources[definition.collection.database]?.kind !== 'database' || !definition.collection.titleProperty) {
+      throw usageError('A collection needs a declared database binding and title property.');
+    }
+    if (definition.collection.where !== undefined) validateCollectionWhere(definition.collection.where);
   }
   for (const [actionId, declared] of Object.entries(definition.actions || {})) {
     key(actionId, 'Action');

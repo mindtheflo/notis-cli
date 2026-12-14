@@ -23,6 +23,9 @@ export function requireSpaceIcon(manifest, key) {
 export function generateSpaceManifest(selection) {
   const definition = selection.definition;
   const editorsOnly = editorsOnlySummary(definition);
+  // A record Site pins the entire wire collection. A sidebar preference must
+  // never change that pin, even on an already published Site.
+  const { where, ...collection } = definition.collection || {};
   return { schema: 'notis-space/v1', kind: selection.entry ? 'presentation' : 'container', local_key: selection.key,
     name: definition.name, description: definition.description || '', icon: definition.icon || '', accent: definition.accent || null,
     // Editor-only markers never ride on the copied items: the one editors_only key below carries them.
@@ -44,7 +47,8 @@ export function generateSpaceManifest(selection) {
     ...(editorsOnly ? { editors_only: editorsOnly } : {}),
     // What ships to the Store (SPC-150); absent when undeclared, so existing manifests stay byte-identical.
     ...(definition.store ? { store: storeManifest(definition.store) } : {}),
-    readable_context: definition.readableContext || '', collection: definition.collection || null,
+    readable_context: definition.readableContext || '', collection: definition.collection ? collection : null,
+    ...(where !== undefined ? { collection_where: where } : {}),
     // V4 declarations are mandatory for every presentation; the wire schema stays v1.
     ...viewManifestFields(definition, { entry: selection.entry, resources: definition.resources || {} }),
     ...(selection.entry ? { presentation: { export_name: 'SpaceView' }, bundle: { js: 'bundle/app.js', css: 'bundle/app.css' } } : {}),
