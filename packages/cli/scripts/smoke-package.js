@@ -8,6 +8,7 @@
 //     boot crash on every command)
 //   - a `--version` that no longer matches package.json (stale hardcoded string)
 //   - anything that throws on a plain `notis --help` from a fresh install.
+//   - missing runtime dependencies in the lazily loaded Space renderer.
 //
 // Run locally with `npm run smoke`; run in CI before publishing.
 
@@ -15,7 +16,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const cliRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const manifest = JSON.parse(readFileSync(join(cliRoot, 'package.json'), 'utf-8'));
@@ -83,6 +84,15 @@ try {
   // 5) `--help` must boot without throwing. This imports the full command graph
   //    (incl. app-boundary-validator), so an import-time crash surfaces here.
   runPackagedCli(binPath, ['--help'], { cwd: sandbox });
+
+  // 6) --help never loads the renderer. Resolve its imports from the installed
+  //    tarball, without launching a browser or relying on a sibling checkout.
+  const verifier = pathToFileURL(join(installedRoot, 'src/runtime/space-verification.js'));
+  const { loadSpaceVerificationRenderer } = await import(verifier.href);
+  const renderer = await loadSpaceVerificationRenderer();
+  if (typeof renderer.renderView !== 'function' || typeof renderer.compileEmbed !== 'function') {
+    fail('the installed CLI cannot render Spaces and embedded views');
+  }
 
   process.stdout.write(`smoke-package: OK - installed and booted ${packageName}@${version} from a fresh tarball\n`);
 } finally {

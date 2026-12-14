@@ -16,6 +16,13 @@ test('package.json "files" declares every runtime directory the installed CLI ne
   }
 });
 
+test('the CLI declares the runtime dependencies of its bundled Space renderer', () => {
+  const renderer = JSON.parse(readFileSync(join(cliRoot, '../view-renderer/package.json'), 'utf-8'));
+  for (const [name, range] of Object.entries(renderer.dependencies)) {
+    assert.equal(manifest.dependencies[name], range, `the CLI must ship the renderer's ${name} dependency`);
+  }
+});
+
 test('npm pack includes the bin entry and the app boundary rules (0.2.2 boot-crash regression)', () => {
   // The 0.2.2 crash was a runtime file (config/) that was never packed. Assert
   // against the ACTUAL pack file list, not just the "files" array, so an
@@ -36,6 +43,9 @@ test('npm pack includes the bin entry and the app boundary rules (0.2.2 boot-cra
     'dist/skill-sync/index.js',
     'dist/skill-sync-worker.mjs',
     'dist/agent-hooks/notis-agent-hook.mjs',
+    'dist/view-renderer/src/index.js',
+    'dist/view-renderer/src/embed-compiler.js',
+    'dist/view-renderer/dist/host.js',
     'dist/base-skills/notis-spaces/SKILL.md',
     'dist/base-skills/notis-query/SKILL.md',
     'dist/base-skills/notis-cli/SKILL.md',

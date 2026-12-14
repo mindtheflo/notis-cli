@@ -21,8 +21,9 @@ const loadRenderer = async () => ({ ...renderer, rendererDigest: createHash('sha
 
 test('offline verifier really renders both widths with shared Chromium host and digests', async () => {
   const release = fixture();
-  const result = await verifySpaceRelease(release, { capabilities: release.capabilities, loadRenderer });
+  const result = await verifySpaceRelease(release, { capabilities: release.capabilities });
   assert.equal(result.status, 'passed', JSON.stringify(result));
+  assert.match(result.renderer_digest, /^[a-f0-9]{64}$/);
   assert.equal(result.browser_count, 1); assert.equal(result.render_count, 4);
   assert.deepEqual(result.renders.map(value => `${value.width} ${value.locale}`), ['390 en', '1440 en', '390 fr', '1440 fr']);
   assert.ok(result.renders.every(value => /^[a-f0-9]{64}$/.test(value.markdown_sha256) && value.screenshot_width === value.width));
