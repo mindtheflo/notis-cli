@@ -40,7 +40,7 @@ import { ESCAPE_PRIORITY, type KeyboardEngineCore } from '../engine/core';
 import { useEngineCore, useEscapeLayer, useShortcutOwner } from '../engine/hooks';
 import { Icon } from '../icons';
 import { Keycap } from '../keycap/Keycap';
-import { Menu, Tooltip } from '../overlay';
+import { Menu, Popover, Tooltip } from '../overlay';
 import { fixedOrigin } from '../overlay/floating';
 import { LAYER_ROOT_ATTRIBUTE, findLayerRoot, usePinnedLayerRoot } from '../overlay/layerRoot';
 import { cx, useIsoLayoutEffect } from '../util';
@@ -420,11 +420,6 @@ function CommentEditBox({ controller, comment, onDone }: {
   );
 }
 
-/** "edited", after the time of a comment its author changed. */
-function EditedMark({ controller, comment }: { controller: CommentController; comment: CommentRecord }) {
-  return comment.editedAt ? <span className="nui-comment-edited">{controller.say('edited')}</span> : null;
-}
-
 /**
  * Whether other comments came after this question's in its thread: its options then fold into Show more (SPC-2254;
  * Flo, 2026-12-04: "collapse the button into the show more when comments come after a comment with buttons").
@@ -576,8 +571,10 @@ function CommentAsk({ controller, thread, comment, onOther, enter, mark }: {
   );
 }
 
+type BylineAuthor = Pick<CommentRecord, 'author' | 'agent' | 'createdAt' | 'editedAt'>;
+
 /** The harness whose logo an agent's avatar carries: what it ran on, else the harness it declared. */
-function agentHarnessOf(comment: CommentRecord): CommentHarness | null {
+function agentHarnessOf(comment: BylineAuthor): CommentHarness | null {
   const agent = comment.agent;
   if (!agent) return null;
   const harness = agent.runtime?.provider ?? agent.harness;
@@ -585,7 +582,7 @@ function agentHarnessOf(comment: CommentRecord): CommentHarness | null {
 }
 
 /** A comment's avatar; an agent's carries its app's logo as a small badge. */
-function CommentEntryAvatar({ comment, me }: { comment: CommentRecord; me: string }) {
+function CommentEntryAvatar({ comment, me }: { comment: BylineAuthor; me: string }) {
   const harness = agentHarnessOf(comment);
   return (
     <span aria-hidden="true" className="nui-comment-avatar" data-me={comment.author === me ? '' : undefined}
@@ -601,14 +598,16 @@ function CommentEntryAvatar({ comment, me }: { comment: CommentRecord; me: strin
  * everything the card shows): what ran it, as the chat timeline's badge says it, or the app that runs an agent outside
  * Notis and that it works outside Notis.
  */
-function CommentAuthorName({ controller, comment }: { controller: CommentController; comment: CommentRecord }) {
+function CommentAuthorName({ say, comment, tapForDetails }: {
+  say: CommentController['say']; comment: BylineAuthor; tapForDetails?: boolean;
+}) {
   const name = agentDisplayName(comment.author);
   const agent = comment.agent;
-  const view = agent?.runtime ? commentAgentRuntimeView(controller.say, name, agent.runtime) : null;
+  const view = agent?.runtime ? commentAgentRuntimeView(say, name, agent.runtime) : null;
   const harness = agentHarnessOf(comment);
-  const outside = agent?.outside ? controller.say('outsideNotis') : '';
+  const outside = agent?.outside ? say('outsideNotis') : '';
   if (!agent || (!view && !harness && !outside)) return <span className="nui-comment-author">{name}</span>;
-  const runs = !view && harness ? controller.say('agentHarness', { harness: COMMENT_HARNESS_NAMES[harness] }) : '';
+  const runs = !view && harness ? say('agentHarness', { harness: COMMENT_HARNESS_NAMES[harness] }) : '';
   const label = view ? view.label : [name, runs, outside].filter(Boolean).join(' · ');
   const card = view ? <CommentAgentRuntimeCard name={name} view={view} /> : (
     <span className="nui-runtime-card">
@@ -620,11 +619,41 @@ function CommentAuthorName({ controller, comment }: { controller: CommentControl
       {outside ? <span className="nui-runtime-card-line">{outside}</span> : null}
     </span>
   );
+  // Some touch devices report a fine primary pointer even when the user has no way to hover.
+  if (tapForDetails && (coarsePointer() || (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0))) {
+    return <Popover label={name} side="bottom" align="start" phone="anchored" content={card}
+      trigger={<button type="button" className="nui-comment-author" aria-label={label}
+        data-part={view ? 'agent-runtime' : 'agent-harness'} data-harness={harness ?? undefined}>{name}</button>} />;
+  }
   return (
     <Tooltip label={label} side="bottom" align="start" delay={200} card={card}>
       <span className="nui-comment-author" tabIndex={0} role="img" aria-label={label}
         data-part={view ? 'agent-runtime' : 'agent-harness'} data-harness={harness ?? undefined} onClick={stop}>{name}</span>
     </Tooltip>
+  );
+}
+
+/** The same two-line credit on the Comments pane and on a waiting card, including the agent's runtime card. */
+export function CommentByline({ comment, me = '', locale, now, say, threadName, tapForDetails, meta, children }: {
+  comment: BylineAuthor; me?: string; locale: string; now: number; say: CommentController['say'];
+  threadName?: string | null; tapForDetails?: boolean; meta?: ReactNode; children?: ReactNode;
+}) {
+  const thread = comment.agent?.threadName || threadName;
+  const time = commentRelativeTime(comment.createdAt, locale, now);
+  return (
+    <div className="nui-comment-entry-head">
+      <CommentEntryAvatar comment={comment} me={me} />
+      <div className="nui-comment-who">
+        <div className="nui-comment-name"><CommentAuthorName say={say} comment={comment} tapForDetails={tapForDetails} /></div>
+        <div className="nui-comment-sub" data-part="author-line-2">
+          {thread ? <span className="nui-comment-agent-thread" data-part="agent-thread-name" title={thread}>{thread}</span> : null}
+          {time ? <span className="nui-comment-meta">{time}</span> : null}
+          {comment.editedAt ? <span className="nui-comment-edited">{say('edited')}</span> : null}
+          {meta}
+        </div>
+      </div>
+      {children}
+    </div>
   );
 }
 
@@ -1170,25 +1199,15 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
       && commentAskFollowed(thread, comment);
     return (
     <li key={comment.recordKey} className="nui-comment-entry" data-comment={comment.recordKey} data-root={isRoot ? '' : undefined}>
-      {/* Two lines beside the avatar: the name, then the agent's thread and the time in a quieter line. */}
-      <div className="nui-comment-entry-head">
-        <CommentEntryAvatar comment={comment} me={me} />
-        <div className="nui-comment-who">
-          <div className="nui-comment-name"><CommentAuthorName controller={controller} comment={comment} /></div>
-          <div className="nui-comment-sub" data-part="author-line-2">
-            {threadNameOf(comment) ? (
-              <span className="nui-comment-agent-thread" data-part="agent-thread-name" title={threadNameOf(comment)}>{threadNameOf(comment)}</span>
-            ) : null}
-            <span className="nui-comment-meta">{commentRelativeTime(comment.createdAt, locale, now)}</span>
-            <EditedMark controller={controller} comment={comment} />
-            {usageLimitHeldReply(snooze, comment) ? (
-              <span className="nui-usage-limit-held" data-part="held-until-reset">{controller.say('usageLimitHeldReply')}</span>
-            ) : null}
-            {markOn?.key === comment.recordKey && markOn.where === 'comment' ? readMark : null}
-          </div>
-        </div>
+      <CommentByline comment={comment} me={me} locale={locale} now={now} say={controller.say} threadName={threadNameOf(comment)}
+        meta={<>
+          {usageLimitHeldReply(snooze, comment) ? (
+            <span className="nui-usage-limit-held" data-part="held-until-reset">{controller.say('usageLimitHeldReply')}</span>
+          ) : null}
+          {markOn?.key === comment.recordKey && markOn.where === 'comment' ? readMark : null}
+        </>}>
         {isRoot ? null : replyMenu(comment)}
-      </div>
+      </CommentByline>
       {/* The words, the pictures and the question take the card's full width: nothing is indented under the avatar. */}
       <div className="nui-comment-entry-main">
         {isRoot && (root.example || resolved) ? (

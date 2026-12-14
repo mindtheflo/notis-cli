@@ -5,7 +5,7 @@ export * from './commentModel';
 export * from './commentWords';
 export * from './useComments';
 export {
-  CommentAgentSource, CommentPane, CommentPins, CommentToolBar, commentExcerpt, sendsOnEnter,
+  CommentAgentSource, CommentByline, CommentPane, CommentPins, CommentToolBar, commentExcerpt, sendsOnEnter,
   type CommentPaneProps, type CommentPinsProps, type CommentToolBarProps,
 } from './CommentPane';
 export {
