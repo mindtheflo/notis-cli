@@ -256,3 +256,17 @@ export type { AgentContextContent, AgentContextItem, ContextAttachment } from '.
 export { useAgentContext } from './hooks/useAgentContext';
 export { VIEW_PERIODS, isViewDate, isViewPeriod, resolveViewPeriod } from './viewPeriod';
 export { journalViewParams, tasksViewParams, tasksViewFilter } from './standardViewParams';
+
+export {
+  DRIVE_MAX_BYTES,
+  DriveError,
+  isDriveEnvFileName,
+  openDriveFile,
+  uploadDriveFile,
+} from './drive';
+export type {
+  DriveFileRecord,
+  DriveStorageLike,
+  DriveUploadOptions,
+  DriveUploadProgress,
+} from './drive';

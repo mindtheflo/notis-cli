@@ -20,8 +20,38 @@ function isGone(error) {
 
 function stateDir() { return join(process.env.NOTIS_HOME || join(homedir(), '.notis'), 'uploads'); }
 
-function stateFile(path, stat) {
-  const id = createHash('sha256').update(`${resolve(path)}\n${stat.size}\n${stat.mtimeMs}`).digest('hex').slice(0, 32);
+const FINGERPRINT_SLICE_BYTES = 64 * 1024;
+
+async function readChunk(handle, offset, length) {
+  const buf = Buffer.alloc(length);
+  let total = 0;
+  while (total < length) {
+    const { bytesRead } = await handle.read(buf, total, length - total, offset + total);
+    if (!bytesRead) break;
+    total += bytesRead;
+  }
+  return total === length ? buf : buf.subarray(0, total);
+}
+
+async function fileFingerprint(handle, size) {
+  const hash = createHash('sha256');
+  const headLen = Math.min(size, FINGERPRINT_SLICE_BYTES);
+  hash.update(await readChunk(handle, 0, headLen));
+  const midStart = Math.max(headLen, Math.floor((size - FINGERPRINT_SLICE_BYTES) / 2));
+  const midEnd = Math.min(size, midStart + FINGERPRINT_SLICE_BYTES);
+  if (midEnd > midStart) {
+    hash.update(await readChunk(handle, midStart, midEnd - midStart));
+  }
+  const tailStart = Math.max(midEnd, size - FINGERPRINT_SLICE_BYTES);
+  if (tailStart < size) {
+    hash.update(await readChunk(handle, tailStart, size - tailStart));
+  }
+  return hash.digest('hex').slice(0, 24);
+}
+
+function stateFile(path, stat, { spaceId = '', folder = '', fileName = '', fingerprint = '' } = {}) {
+  const key = [resolve(path), stat.size, stat.mtimeMs, fingerprint, spaceId || '', folder || '', fileName || ''].join('\n');
+  const id = createHash('sha256').update(key).digest('hex').slice(0, 32);
   return join(stateDir(), `${id}.json`);
 }
 
@@ -38,8 +68,8 @@ async function putPart(url, body, { signal, fetchImpl }) {
   }
 }
 
-/** Upload one local file to the signed-in person's drive. Resumes a cut upload of the same file. */
-export async function uploadDriveFileWithCliRuntime({ runtime, filePath, name, folder, contentType, signal, onProgress,
+/** Upload one local file to the signed-in person's drive (or a Space drive). Resumes a cut upload of the same file. */
+export async function uploadDriveFileWithCliRuntime({ runtime, filePath, name, folder, spaceId, contentType, signal, onProgress,
   request = httpRequest, fetchImpl = globalThis.fetch }) {
   if (!filePath) throw usageError('Choose a local file.');
   const fileName = name || basename(filePath);
@@ -49,7 +79,8 @@ export async function uploadDriveFileWithCliRuntime({ runtime, filePath, name, f
     const stat = await handle.stat();
     if (!stat.isFile() || stat.size < 1) throw usageError('Choose a regular, non-empty file.');
     if (stat.size > MAX_BYTES) throw usageError('One file can be up to 50 GB.');
-    const remembered = stateFile(filePath, stat);
+    const fingerprint = await fileFingerprint(handle, stat.size);
+    const remembered = stateFile(filePath, stat, { spaceId, folder, fileName, fingerprint });
     let uploadId = null;
     try { uploadId = JSON.parse(await readFile(remembered, 'utf8')).upload_id; } catch { /* new upload */ }
     let plan = null;
@@ -64,11 +95,23 @@ export async function uploadDriveFileWithCliRuntime({ runtime, filePath, name, f
     }
     if (!uploadId) {
       const started = (await request({ runtime, method: 'POST', path: '/files/uploads', signal,
-        body: { name: fileName, size: stat.size, ...(folder ? { folder } : {}), ...(contentType ? { content_type: contentType } : {}) } })).payload;
+        body: {
+          name: fileName,
+          size: stat.size,
+          ...(folder ? { folder } : {}),
+          ...(spaceId ? { space_id: spaceId } : {}),
+          ...(contentType ? { content_type: contentType } : {}),
+        } })).payload;
       uploadId = started?.upload?.id;
       if (!uploadId) throw usageError('The upload could not start. Try again.');
       await mkdir(stateDir(), { recursive: true });
-      await writeFile(remembered, JSON.stringify({ upload_id: uploadId, path: resolve(filePath) }), { mode: 0o600 });
+      await writeFile(remembered, JSON.stringify({
+        upload_id: uploadId,
+        path: resolve(filePath),
+        ...(spaceId ? { space_id: spaceId } : {}),
+        ...(folder ? { folder } : {}),
+        name: fileName,
+      }), { mode: 0o600 });
       plan = (await request({ runtime, method: 'POST', path: `/files/uploads/${uploadId}/parts`, body: { parts: [] }, signal })).payload;
     }
     const partSize = plan.part_size;
@@ -108,7 +151,108 @@ export async function uploadDriveFileWithCliRuntime({ runtime, filePath, name, f
   }
 }
 
-/** The signed-in person's files, newest first, and the storage they use. */
-export async function listDriveFilesWithCliRuntime({ runtime, signal, request = httpRequest }) {
-  return (await request({ runtime, method: 'GET', path: '/files', signal })).payload;
+/** Pull a public http(s) URL directly into the person's drive (or a Space drive) on the server. */
+export async function fetchUrlToDriveWithCliRuntime({ runtime, url, name, folder, spaceId, signal, request = httpRequest }) {
+  if (!url) throw usageError('Pass a URL to fetch.');
+  const payload = (await request({
+    runtime, method: 'POST', path: '/files/fetch', signal,
+    body: {
+      url,
+      ...(name ? { name } : {}),
+      ...(folder ? { folder } : {}),
+      ...(spaceId ? { space_id: spaceId } : {}),
+    },
+  })).payload;
+  return payload?.file || payload;
+}
+
+/** The signed-in person's files (or a Space's files), newest first, and storage used. */
+export async function listDriveFilesWithCliRuntime({ runtime, spaceId, folder, query, limit, signal, request = httpRequest }) {
+  const params = new URLSearchParams();
+  if (spaceId) params.set('space_id', spaceId);
+  if (folder) params.set('folder', folder);
+  if (query) params.set('q', query);
+  if (limit !== undefined && limit !== null) params.set('limit', String(limit));
+  const qs = params.toString();
+  return (await request({ runtime, method: 'GET', path: qs ? `/files?${qs}` : '/files', signal })).payload;
+}
+
+/** Download one file from the drive using a 5-minute authenticated open URL. */
+export async function downloadDriveFileWithCliRuntime({ runtime, fileId, outputPath, signal,
+  request = httpRequest, fetchImpl = globalThis.fetch }) {
+  if (!fileId) throw usageError('Pass a file id.');
+  const opened = (await request({ runtime, method: 'POST', path: `/files/${encodeURIComponent(fileId)}/open`, body: {}, signal })).payload;
+  const url = opened?.url;
+  if (!url) throw usageError('Could not open that file.');
+  const response = await fetchImpl(url, { method: 'GET', signal });
+  if (!response.ok) throw new Error(`Download failed (HTTP ${response.status}).`);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  const dest = resolve(outputPath || opened?.file?.name || `${fileId}.bin`);
+  await writeFile(dest, bytes);
+  return { file: opened.file, path: dest, size_bytes: bytes.length };
+}
+
+/** Move a drive file to the 30-day bin. */
+export async function deleteDriveFileWithCliRuntime({ runtime, fileId, signal, request = httpRequest }) {
+  if (!fileId) throw usageError('Pass a file id.');
+  return (await request({ runtime, method: 'DELETE', path: `/files/${encodeURIComponent(fileId)}`, signal })).payload;
+}
+
+/** Restore a file from the 30-day bin. */
+export async function restoreDriveFileWithCliRuntime({ runtime, fileId, signal, request = httpRequest }) {
+  if (!fileId) throw usageError('Pass a file id.');
+  return (await request({ runtime, method: 'POST', path: `/files/${encodeURIComponent(fileId)}/restore`, body: {}, signal })).payload;
+}
+
+/** Create a revocable share link (default 7 days) for a drive file. */
+export async function shareDriveFileWithCliRuntime({ runtime, fileId, expiryDays, signal, request = httpRequest }) {
+  if (!fileId) throw usageError('Pass a file id.');
+  return (await request({
+    runtime, method: 'POST', path: `/files/${encodeURIComponent(fileId)}/share`, signal,
+    body: expiryDays !== undefined ? { expiry_days: Number(expiryDays) } : {},
+  })).payload;
+}
+
+/** List active share links (metadata only, never raw tokens). */
+export async function listShareLinksWithCliRuntime({ runtime, fileId, spaceId, signal, request = httpRequest }) {
+  const params = new URLSearchParams();
+  if (fileId) params.set('file_id', fileId);
+  if (spaceId) params.set('space_id', spaceId);
+  const qs = params.toString();
+  return (await request({ runtime, method: 'GET', path: qs ? `/files/links?${qs}` : '/files/links', signal })).payload;
+}
+
+/** Revoke one share link by link id, or all links for a file id. */
+export async function revokeShareLinkWithCliRuntime({ runtime, linkId, fileId, signal, request = httpRequest }) {
+  if (linkId) {
+    return (await request({ runtime, method: 'POST', path: `/files/links/${encodeURIComponent(linkId)}/revoke`, body: {}, signal })).payload;
+  }
+  if (fileId) {
+    return (await request({ runtime, method: 'POST', path: `/files/${encodeURIComponent(fileId)}/revoke`, body: {}, signal })).payload;
+  }
+  throw usageError('Pass --link <link-id> or <file-id>.');
+}
+
+/** Show storage usage breakdown, plan allowance, Space breakdown, and estimated overage. */
+export async function getStorageUsageWithCliRuntime({ runtime, signal, request = httpRequest }) {
+  return (await request({ runtime, method: 'GET', path: '/files/usage', signal })).payload;
+}
+
+/** List files currently in the 30-day bin. */
+export async function listBinWithCliRuntime({ runtime, spaceId, signal, request = httpRequest }) {
+  const qs = spaceId ? `?space_id=${encodeURIComponent(spaceId)}` : '';
+  return (await request({ runtime, method: 'GET', path: `/files/bin${qs}`, signal })).payload;
+}
+
+/** Create a 24-hour public upload link targeting a folder or Space. */
+export async function createUploadLinkWithCliRuntime({ runtime, folder, spaceId, expiresHours, maxBytes, signal, request = httpRequest }) {
+  return (await request({
+    runtime, method: 'POST', path: '/files/upload-links', signal,
+    body: {
+      ...(folder ? { folder } : {}),
+      ...(spaceId ? { space_id: spaceId } : {}),
+      ...(expiresHours !== undefined ? { expires_hours: Number(expiresHours) } : {}),
+      ...(maxBytes !== undefined ? { max_bytes: Number(maxBytes) } : {}),
+    },
+  })).payload;
 }
