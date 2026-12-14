@@ -248,67 +248,73 @@ npm test
 `;
 }
 
+function firstSentence(text) {
+  return String(text || '').split(/(?<=\.)\s/)[0].trim();
+}
+
+// Operator-only and legacy commands stay in the README and `--help`, not in skill docs.
+const SKILL_DOC_SKIPPED = [/^spaces store review-/, /^spaces aliases /];
+
+// One line per command, or per command group with its subcommands.
+function renderCommandIndex(specs, groupSummaries = {}) {
+  const lines = [];
+  const groups = new Map();
+  for (const spec of specs) {
+    const path = spec.command_path.join(' ');
+    if (SKILL_DOC_SKIPPED.some((pattern) => pattern.test(path))) continue;
+    const group = spec.command_path.length > 2 ? spec.command_path.slice(0, 2).join(' ') : null;
+    if (group && groupSummaries[group]) {
+      if (!groups.has(group)) {
+        groups.set(group, []);
+        lines.push(group);
+      }
+      groups.get(group).push(spec.command_path.at(-1));
+    } else {
+      lines.push(`- \`notis ${path}\`: ${firstSentence(spec.summary)}`);
+    }
+  }
+  return lines
+    .map((line) => (groups.has(line)
+      ? `- \`notis ${line} <${groups.get(line).join('|')}>\`: ${groupSummaries[line]}`
+      : line))
+    .join('\n');
+}
+
+const SPACES_GROUPS = {
+  'spaces history': 'List, read, diff, restore, name or delete saved Space versions.',
+  'spaces grants': 'Inspect, create or revoke a Space\'s saved authorizations.',
+  'spaces store': 'Browse, check, install, update, publish, submit or unpublish Store listings.',
+  'spaces links': 'List or remove the databases, Skills, automations and records linked into a Space.',
+};
+
 function renderAppsSkillDoc() {
-  const spaceSpecs = specsFor('spaces');
-  const viewSpecs = specsFor('views');
-  const doctorSpec = COMMAND_SPECS.find((spec) => spec.command_path.join(' ') === 'doctor');
+  const specs = [...specsFor('spaces'), ...specsFor('views')];
+  return `# Notis CLI: Space commands
 
-  return `# Notis CLI: Space Development Workflow
+Build Notis Spaces locally with \`notis\` (\`${NPX_NOTIS}\` when it is not installed).
+The \`notis-spaces\` skill owns the workflow: \`spaces pull\` or \`init\`, then \`build\` and \`verify\` with
+fictional fixtures, then \`deploy\` (or \`preview\` and \`promote\`) within the user's authorization, then
+\`views render\` the live link. A read-only or no-deploy request stops at local artifacts; Store publication
+needs separate approval.
 
-When running outside the Notis container, use the \`notis\` CLI to build Notis Spaces locally. Space views are
-Vite + React source using \`@notis/sdk\`. The product \`notis-spaces\` skill and its release guide own the workflow;
-this file lists the commands generated from the CLI's own help.
+${renderCommandIndex(specs, SPACES_GROUPS)}
 
-Create and edit requests authorize delivery to the installed Space after checks; explicit read-only, preview-only
-or no-deploy requests stop at local artifacts without remote mutation. Store publication requires separate approval.
-
-## Core workflow
-
-1. \`spaces pull\` the exact existing Space (source, resource list, Skill folders and lock file), or \`spaces init\`
-   a new collection view.
-2. \`spaces build\` and \`spaces verify\` the selected source with fictional fixtures.
-3. \`spaces deploy\`, or \`spaces preview\` then \`spaces promote\`, within the user's authorization. Changed Skill
-   folders and resource links commit with the source release.
-4. Read back the published revision, then \`views find\` and \`views render\` its live view link.
-
-## Reports and HTML
-
-Every new page or report, self-contained or interactive, is an independent Space view. Standalone HTML pages are retired: \`notis files upload\` refuses an HTML file, and pages and reports saved before stay readable in Notis Notes. See the canonical product guidance for build, revision, native file and view-link rules.
-
-## Commands
-
-${[doctorSpec, ...spaceSpecs, ...viewSpecs].map(renderCommandBlock).join('\n').trimEnd()}
+Run \`notis spaces <cmd> --help\` for flags.
 `;
 }
 
 function renderDbSkillDoc() {
-  const doctorSpec = COMMAND_SPECS.find((spec) => spec.command_path.join(' ') === 'doctor');
+  return `# Notis CLI: database tools
 
-  return `# Notis CLI — Database Tool Workflow
+Run with \`notis tools exec <TOOL> --arguments '<json>'\` (\`${NPX_NOTIS}\` when \`notis\` is not installed; on the
+Cloud Computer keep the preinstalled \`notis\` and injected route).
 
-Use \`notis tools\` with the current authorized account. The Cloud Computer has a preinstalled \`notis\` and an injected route. Keep them unchanged. Locally, use \`${NPX_NOTIS} login\` only if authentication is missing.
+- \`LOCAL_NOTIS_DATABASE_LIST_DATABASES\`: list native databases, only when the target is unknown.
+- \`LOCAL_NOTIS_DATABASE_GET_DATABASE\`: read one database schema before filtering or writing.
+- \`LOCAL_NOTIS_DATABASE_QUERY\`: query rows, e.g. \`{"protocol":1,"target":{"space_id":"<id>","binding":"<binding>"},"input":{"mode":"rows","page_size":10}}\`.
+- \`LOCAL_NOTIS_DATABASE_UPSERT_DATABASE\`: create or change a schema; creation links it to a Space (\`links.add\`) and names its \`main_view\`.
 
-## Canonical database tools
-
-- \`LOCAL_NOTIS_DATABASE_LIST_DATABASES\` — list native databases.
-- \`LOCAL_NOTIS_DATABASE_GET_DATABASE\` — inspect one database schema.
-- \`LOCAL_NOTIS_DATABASE_QUERY\` — query native database documents.
-- \`LOCAL_NOTIS_DATABASE_UPSERT_DATABASE\` — create or update database schema. Creation links the database to at least one Space with \`links.add\` and names its main view in that Space with \`main_view\`.
-
-## Example reads
-
-List databases only if the target is unknown. Inspect the current schema before filtering or writing, and use its exact binding. Dry-run mutations before execution.
-
-\`\`\`bash
-npx --package @notis_ai/cli@latest -- notis tools exec LOCAL_NOTIS_DATABASE_GET_DATABASE --arguments '{"database_slug":"tasks"}'
-npx --package @notis_ai/cli@latest -- notis tools exec LOCAL_NOTIS_DATABASE_QUERY --arguments '{"protocol":1,"target":{"space_id":"<space id>","binding":"<binding id>"},"input":{"mode":"rows","page_size":10}}'
-\`\`\`
-
-A read by slug or bare \`database_id\` of a database used in Spaces runs through your main view of it and returns \`resolved_target\` (\`{space_id, binding}\`): reuse it for the next call and for every write, which never takes a bare ID.
-
-## Supporting command
-
-${renderCommandBlock(doctorSpec).trimEnd()}
+A read by slug or bare \`database_id\` returns \`resolved_target\` (\`{space_id, binding}\`): reuse it for later calls and every write.
 `;
 }
 

@@ -1,17 +1,11 @@
-## Native database access
+# Native database access
 
-Native Notis databases are accessed through the generic tool workflow, not a first-class database command group. Use these canonical tool names:
+Native databases go through `notis tools exec` with these tools (the `notis-query` skill owns the query grammar):
 
-- `LOCAL_NOTIS_DATABASE_LIST_DATABASES` -- list databases accessible to the current profile
-- `LOCAL_NOTIS_DATABASE_GET_DATABASE` -- inspect read-only metadata and schema detail
-- `LOCAL_NOTIS_DATABASE_QUERY` -- query documents from a database
-- `LOCAL_NOTIS_DATABASE_UPSERT_DATABASE` -- create or update a database schema. A new database is linked to a Space in the same call (`links.add`) and names its main view; change a database used in Spaces through protocol 1 with its exact Space binding target
-- `LOCAL_NOTIS_DATABASE_DELETE_DATABASE` -- permanently delete a database and all its rows by `database_id`. It is refused for every database a Space links (`database_linked_to_space`: move it instead; a database used only in one Space is deleted with that Space from the bin), for a legacy App database its App declares, and while another database relates to it or an automation is triggered by it; the error says what to remove first
+- `LOCAL_NOTIS_DATABASE_LIST_DATABASES`: find a database.
+- `LOCAL_NOTIS_DATABASE_GET_DATABASE`: schema and its Space binding.
+- `LOCAL_NOTIS_DATABASE_QUERY`: rows, counts, aggregates.
+- `LOCAL_NOTIS_DATABASE_UPSERT_DATABASE`: create (linked to a Space with `links.add`, naming `main_view`) or change a schema.
+- `LOCAL_NOTIS_DATABASE_DELETE_DATABASE`: permanent; refused for a database linked to a Space (`database_linked_to_space`: move it instead), and while a relation or automation depends on it.
 
-For an unknown target use `LOCAL_NOTIS_DATABASE_LIST_DATABASES`. For a known database, inspect its current schema and use its returned binding. Example reads for a Space view follow.
-
-```bash
-npx --package @notis_ai/cli@latest -- notis tools exec LOCAL_NOTIS_DATABASE_QUERY --arguments '{"protocol":1,"target":{"space_id":"<space id>","binding":"<binding id>"},"input":{"mode":"rows","page_size":1}}'
-```
-
-Most databases are used in Spaces. Such a database is read through one of its links: `GET_DATABASE` and `QUERY` with a bare `database_id` run through your main view and return `resolved_target` (its `{space_id, binding}`); without a main view a bare-id `QUERY` answers `database_in_spaces` with every link. Reuse that exact target with `protocol: 1`, always for writes. Every database lives in a Space; a `database_slug` resolves among every database you can reach, and a slug several of them share answers `database_slug_ambiguous` with each `database_id` and its Spaces.
+Every database lives in a Space. A bare `database_id` read runs through your main view and returns `resolved_target` (`{space_id, binding}`); reuse it with `protocol: 1`, always for writes. Without a main view the query answers `database_in_spaces` with every link; a shared slug answers `database_slug_ambiguous`.

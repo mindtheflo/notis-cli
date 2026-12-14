@@ -6,158 +6,46 @@ mcp_tool_patterns: ["LOCAL_NOTIS_GET_INTELLIGENCE_POLICY"]
 mcp_references: ["references/app-delivery.md", "references/tool-examples.md", "references/native-databases.md", "references/troubleshooting.md", "references/intelligence.md"]
 ---
 
-# Notis CLI Skill
+# Notis CLI
 
-Use this skill when the user wants work done through the Notis CLI.
+The CLI develops Notis Spaces locally and reaches native, connected-service or direct MCP tools the agent lacks.
 
-This skill covers two main CLI workflows:
+Examples use `notis ...` (preinstalled on the Cloud Computer); when it is missing, run `npx --package @notis_ai/cli@latest -- notis ...`. `@latest` is right for every account: the profile pins its release channel and the CLI hands off to the matching build (`notis doctor` shows it), so never pin a channel by hand.
 
-1. Developing Notis Spaces (views, their source and linked Skills) locally.
-2. Accessing Notis, Composio, and MCP tools through the CLI.
-## When to use this skill
+Hosted shells are pre-authenticated through `NOTIS_JWT`. Locally, `notis login` authorizes a browser grant when needed. Notis Desktop sign-in also authorizes the CLI, which refreshes the grant independently. The CLI bundles this `notis-cli` base skill and refreshes it under `~/.notis/skills/base/` on every launch.
 
-Activate this skill when:
+## Profiles
 
-- the user wants to init, pull, build, verify, preview, deploy or promote a Notis Space through the CLI
-- the current agent does not have the tool it needs in its direct tool list
-- the user wants direct MCP access through Notis
-- the user wants to use an integration-backed capability through Notis rather than a first-class local tool
-- the task mentions the `notis` CLI directly
+A profile is one account on one endpoint; switching never signs another out. Desktop creates and removes one per signed-in account; only the active profile's skills are linked into Claude Code, Codex and Cursor.
 
-On the Notis Cloud Computer (`/home/user`), use the preinstalled `notis ...`.
-It stays current and avoids parallel package installs. Elsewhere, or when that
-command is missing, use `npx --package @notis_ai/cli@latest -- notis ...`.
-Hosted shells are pre-authenticated through `NOTIS_JWT`. On a local machine
-`notis login` authorizes a browser grant when needed. Notis Desktop sign-in
-also authorizes the CLI, which refreshes the grant independently.
+- `notis profile list` / `notis profile use <name>` / `notis --profile <name> <command>` (one command) / `notis login --profile <name>` (add) / `notis logout [--all-profiles]`.
+- Check `notis whoami` when the account or endpoint is unclear; keep a session's injected route and credentials.
+- In a `./dev.sh` worktree the default is a `dev-*` profile on the local backend, alive only while `./dev.sh` runs (`dev_runtime_unavailable`); `notis --profile <name>` reaches a real account.
 
-`@latest` is correct for every account, including nightly ones. Each account reports the release channel it belongs to, `notis login` pins that on the profile, and a later run that finds itself on the wrong build hands the invocation to the right one before doing anything. Never substitute a channel by hand: pinning `@nightly` on a stable profile is how a machine ends up running a build its API does not expect. `notis doctor` reports the active channel, and `NOTIS_CLI_AUTO_CHANNEL=0` turns the hand-off off for a run.
+## Comments and agent identity
 
-The CLI bundles this `notis-cli` base skill and refreshes its canonical copy under `~/.notis/skills/base/` on every launch. It is independent of account-skill sync, feature flags, target selection, and cloud deletion.
-
-## Profiles: accounts and endpoints
-
-A profile is one account paired with one API endpoint. Profiles live side by side; switching between them never signs any of them out.
-
-Notis Desktop signs the CLI in for every account saved in the app, one profile each. `default` keeps its name; each added account gets a profile named after its email with `@` turned into `-` (for example `flo-mindtheflo.com`), and a nightly account adds `-nightly`. Switching accounts in Desktop never changes the active profile. Only the active profile's skills are linked into Claude Code, Codex and Cursor; every other account's skills sync into their own folder. Signing an account out of Desktop signs it out of the CLI on this computer and removes the profile and skills Desktop made for it. If that was the active profile, the CLI switches to the account Desktop opens next; with no other signed-in Desktop account it stays signed out. Profiles made with `notis login` are never removed or picked automatically.
-
-- `npx --package @notis_ai/cli@latest -- notis profile list`: every profile on this machine, with its endpoint, user, and whether it is signed in. The active one is marked.
-- `npx --package @notis_ai/cli@latest -- notis profile use <name>`: change which account subsequent commands run as, and link that account's skills into the agent folders straight away.
-- `npx --package @notis_ai/cli@latest -- notis --profile <name> <command>`: run a single command as another account without changing the active one.
-- `npx --package @notis_ai/cli@latest -- notis login --profile <name>`: add an account. The existing profiles keep their credentials.
-- `npx --package @notis_ai/cli@latest -- notis logout`: sign this computer out of the active profile only; the account stays signed in on other computers. Pass `--all-profiles` to clear every profile on this computer.
-
-If the account or endpoint is unclear or has changed, check `notis whoami` before acting on user data. Resolve a mismatch before proceeding. Keep a session's injected route and credentials intact.
-
-### Working against a local `./dev.sh` backend
-
-`./dev.sh` exposes its test account as a lease-backed profile (`dev-<workspace>-<hash>`) pointing at the local backend, and prints the name on startup. Its credential stays in that worktree and it is the automatic default there, so `notis ...` targets the local API and test user with no extra flags. It is not a stored account profile and cannot be selected outside the worktree.
-
-Two rules follow from the dev credential being scoped to that local backend:
-
-- A `dev-*` profile only exists while its `./dev.sh` lease is running. If it is stopped, the CLI fails with `dev_runtime_unavailable` instead of sending the test user's token to the live API.
-- To reach a real account from inside a worktree — including when the local backend is wedged — name a real profile explicitly: `notis --profile <name> ...`. That is the supported escape hatch.
-
-## Declare who you are before writing
-
-When you are an agent (Claude Code, Codex, a script) and not the person typing, name yourself so what you write is yours, not the person's: a comment then shows your name as its author, never counts as the person's comment and never wakes you up. Pick a fresh lowercase imaginary rock-band name of your own (lowercase letters and digits in at least two words joined by hyphens, 3 to 60 characters, such as `fred-and-the-machine`, shown as "Fred And The Machine"); every sub-agent picks its own, so the person sees which one wrote, and a harness or product name (`claude-code`, `codex`, `cursor-agent`, `notis-agent`, `t3-code`, `assistant`, `bot`...) is refused (`invalid_agent_identity`). Set it once per session with your own unique id and the name of the thread you work in:
-
-```bash
-export NOTIS_AGENT_NAME="fred-and-the-machine"   # your band name
-export NOTIS_AGENT_ID="<your session id>"        # your own unique id, such as your T3 thread or Codex session id
-export NOTIS_AGENT_THREAD_NAME="PR #3851"        # the thread you work in, shown after your name (80 characters at most)
-export NOTIS_AGENT_THREAD="<Notis thread id>"    # only when you work for one of the person's Notis threads
-```
-
-or pass `--agent-name`, `--agent-id`, `--agent-thread-name` and `--agent-thread` on a single command (a flag wins over its variable). Without `NOTIS_AGENT_ID` the CLI generates one id for each name the first time it is used on the computer and keeps sending it; the id is what makes your comments yours to edit or delete. Keep the exact same `NOTIS_AGENT_NAME` and `NOTIS_AGENT_ID` on every comment read/poll as well as every write: Notis stamps `read_at` (clearing `"<your name> has not read it yet"`) only when the reader matches the writer's identity, and changing either forks your identity across comments. The CLI also sends the harness that runs it (Claude Code, Codex, Cursor), detected from that harness's own variables, so your comments show its logo; `NOTIS_AGENT_HARNESS` overrides it. Name a Notis thread only when you work for one of the person's Notis threads: replies to your comments then wake that thread; anything else is kept as a label. Comments are being rolled out: where the person does not have them, `LOCAL_NOTIS_SPACE_COMMENT_THREADS` is not available. Where they are on, every comment written through the CLI needs the name, even one the person types: without it the write is refused (`agent_name_required`), and a name sent without an id is refused too (`agent_id_required`). Other writes with the person's own sign-in and no name are the person's. A name that breaks the rule is sent as written and the server refuses the call (`invalid_agent_identity`), reads included. A declaration names you; it never gives access to anything more. A primary agent writes directly. Only the legacy orchestrator delegates comment writes (`orchestrator_comments_refused`).
-
-Space comments are not database rows: read and write them only with `notis comments` or `LOCAL_NOTIS_SPACE_COMMENT_THREADS`, never with `LOCAL_NOTIS_DATABASE_QUERY` or an upsert. Follow the `notis-work-in-comment` base skill (`notis://docs/notis-work-in-comment`) for the full comment workflow (anchor modes, structured choices, closing settled questions, and reply discipline), and check `--get-schema` or `notis comments --help` for exact flags. Only people decide to archive comments. Authorized triage may relay their explicit choice.
-
-A comment thread you wrote in last is held by you: when the person replies or answers there, Notis wakes no agent of its own, so you own monitoring the Space:
-
-- **Cold read:** start with a whole-Space read across all statuses — `notis comments list --space <space-id> --status all` (or `LOCAL_NOTIS_SPACE_COMMENT_THREADS` `{"protocol":2,"operation":"list","space":"<space-id>","page":"all","status":"all"}`) — and save the returned `revision`. Passing `status: "all"` catches questions the person answered and marked Done (which the default `status: "open"` omits).
-- **Incremental polls:** poll the whole Space with `notis comments list --space <space-id> --since-revision <n>` (or `list` with `page: "all"` and `since_revision: <n>`), using your same `NOTIS_AGENT_NAME` + `NOTIS_AGENT_ID`. One call returns every new root comment, `@mention`, reply, answer, edit, and Done change across every status. Prefer it over `waiting` (which only lists questions waiting on the user and drops them the moment they answer) or single-thread `thread` reads (which miss new root comments and `@mentions`).
-- **Actionable signals:** act on any thread with a human-authored root or reply (`agent: null`) newer than your latest reply, or a question with `answer` set (`answered_at` newer than your latest reply, even when `status: "archived"`).
-- **Cadence:** check at the start of every turn, after long milestones, and before finishing; when waiting on user replies or answers in an active Space, keep an in-session background watcher/loop polling `since_revision` every 30–60 s so you wake as soon as they respond.
+Space comments and the agent identity they need (`NOTIS_AGENT_NAME`, `NOTIS_AGENT_ID`, `agent_name_required`) are owned by the `notis-work-in-comment` base skill (`notis://docs/notis-work-in-comment`).
 
 ## Finding missing capabilities
 
 Use the CLI to reach a native, MCP or connected-service capability missing
-from the current tool list. Reuse an exact known tool and complete schema.
-
-## User and repository policy takes precedence
-
-Default delivery below applies only when no more restrictive user or repository
-instruction exists. Explicit preview-only/no-deploy requests and standing requirements
-for explicit deployment consent override the default. Preserve that authority across
-local and cloud runs. For local-only work, build and run stub verification; do not
-create remote resources or deploy a Space. Use the CLI's documented
-build/verification harness. Store publication remains
-separately authorized.
+from the current tool list. Use first-class commands when they fit.
 
 ### Tool access workflow
 
-Use the command form for this environment. These examples use `notis`.
+- Unknown capability: `notis tools search "<task>" --timeout-ms 90000`, adding non-secret hints with `--known-fields "<key:value>"`. Use `notis tools toolkits` for an inventory.
+- Incomplete schema: `notis tools describe <tool>` or `notis tools exec <tool> --get-schema`.
+- Run: `notis tools exec <tool> --arguments '<json>'`; independent calls: `notis tools exec-parallel '<json-array>'`. Add `--dry-run` before destructive, bulk or publishing calls.
+- Unconnected toolkit: `notis tools link <toolkit>`; replace one with `--reconnect` (`--connection-id <id>` when several), passing credential JSON on stdin with `--credentials -`, never inline.
 
-- For an unknown capability, run `notis tools search "<task>" --timeout-ms 90000`.
-  Include `--known-fields "<key:value>"` for useful non-secret hints. Reserve
-  `notis tools toolkits` for an inventory or to resolve a namespace.
-- For an incomplete or ambiguous schema use `notis tools describe <tool-name>`
-  or `notis tools exec <tool-name> --get-schema`.
-- Run `notis tools exec <tool-name> --arguments '<json>'`. Validate mutations
-  and complex inputs first by adding `--dry-run`. Independent calls can use
-  `notis tools exec-parallel '<json-array>'`.
-- For an unconnected toolkit use `notis tools link <toolkit>`. When reconnecting
-  a credential-based account, provide the JSON on stdin through
-  `notis tools link <toolkit> --reconnect --credentials -`.
+Search once per capability and reuse names and schemas for the turn. Cold discovery can exceed 30 s, hence `--timeout-ms 90000`; after `network_timeout` retry the same command once. The CLI retries safe calls itself; recover a lost write receipt by repeating the same payload and request ID.
 
-### Discovery latency and caching
+## Policy and guides
 
-The discovery bridge may query several connected MCP servers on a cold run and
-can legitimately take longer than the CLI's general 30-second timeout. Always
-use `--timeout-ms 90000` for `tools toolkits`, `tools search`, `tools describe`,
-and schema-only discovery calls. If a discovery call returns `network_timeout`,
-retry that same command once with `--timeout-ms 90000`; do not start a new
-query, invent a tool name, or loop on the default 30-second command.
-The CLI itself retries dropped connections and gateway errors when repeating a
-call is safe, within that same budget, so never wrap a CLI call in your own
-retry loop ([details](references/troubleshooting.md)).
-
-Search once per missing capability. Keep the canonical names and complete
-schemas for the current turn. Repeat discovery only if the schema, account,
-authorization or task has changed.
-
-### Tool access rules
-
-- Use first-class commands when they fit and `notis tools` for other capabilities.
-- Keep the same request ID and payload when recovering a lost write receipt.
-  Confirm the actual effect before considering a different mutation.
-- Use `--reconnect` to replace an existing connection. If multiple accounts exist, select one with `--connection-id <id>`.
-- For API keys, basic auth, or other credential JSON, prefer `--credentials -` and pipe or redirect stdin. Avoid inline secrets because they can enter shell history and process listings.
-
-## Task guides
-
-Read only the guide needed for this task. Relative links resolve in the skill bundle.
-For hosted MCP, fetch the matching `notis://docs/notis-cli/references/<file>.md` URI
-with resources/read or the available Notis resource-fetch tool; the root resource
-also rewrites these links to their published URIs.
+User or repository instructions (preview only, no deploy, deployment consent) override default delivery; Store publication needs its own approval. Guides (hosted: `notis://docs/notis-cli/references/<file>.md`):
 
 - [Space delivery](references/app-delivery.md)
-- [Toolkit mental model](references/tool-examples.md)
+- [Toolkit examples](references/tool-examples.md)
 - [Native database access](references/native-databases.md)
-- [Supporting commands](references/troubleshooting.md)
-
-## Intelligence for skills and delegated work
-
-Skills request `low`, `medium`, or `high`, never a fixed model name. Discover the
-read-only `LOCAL_NOTIS_GET_INTELLIGENCE_POLICY` tool to obtain the shared `contract`
-and current mapping
-for `notis`, `codex`, or `claude_code` and the requested `level`. When selecting a model for a job, resolve model and
-reasoning effort together. Validate the selected options
-with the executing harness. Explicit invocation overrides win. A fixed-model
-harness may inherit and disclose that the level was not applied; an automated
-launcher needing an exact selection stops before side effects if policy is unavailable.
-Repository and installed skills consume that same response; neither needs a
-checkout-relative document. Record actual execution receipts, not the level name, as model provenance. Media
-engines remain separate capabilities selected by their tools. See
-[the intelligence contract](references/intelligence.md) for cross-environment details.
+- [Supporting commands and errors](references/troubleshooting.md)
+- [Intelligence levels](references/intelligence.md): skills request `low`, `medium` or `high`, resolved through `LOCAL_NOTIS_GET_INTELLIGENCE_POLICY`.

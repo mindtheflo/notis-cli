@@ -1,8 +1,6 @@
-# Structured native query grammar
+# Query grammar
 
-Discover and inspect `LOCAL_NOTIS_DATABASE_QUERY`; use its current input schema.
-For native Spaces use `protocol: 1`, the exact discovery `target`, and `input`.
-The native query lives directly inside `input`, without another request/query wrapper.
+`LOCAL_NOTIS_DATABASE_QUERY` takes `protocol: 1`, the exact discovered `target` and the query directly in `input`:
 
 ```json
 {
@@ -19,61 +17,23 @@ The native query lives directly inside `input`, without another request/query wr
 }
 ```
 
-Use the complete Space binding target returned by schema discovery. Every
-database lives in a Space: `LOCAL_NOTIS_DATABASE_GET_DATABASE` and a query with a
-bare `{"database_id": ...}` target run through your main view of it and return
-`resolved_target`; reuse that target next, and for every write (writes never take
-a bare ID). Without a main view the query answers `database_in_spaces` with its
-links. Never remove its record context or substitute
-another database/owner after a denial. `action_id`, when present, retains the
-saved action's narrower authority rather than granting direct Editor access.
+A bare `{"database_id": ...}` target runs through your main view and returns `resolved_target`; reuse it, and always for writes. Without a main view it answers `database_in_spaces`. After a denial, never switch database or owner.
 
 ## Fields and filters
 
-Choose one field reference: `{property_id}`, an unambiguous `{property}` label,
-or a supported `{column}` such as `record_key`, `id`, `title`, `created_at`,
-`updated_at`, `last_edited_time`, `content_type`, `file_type`. Current property
-names take precedence; use stable IDs when names are ambiguous.
+A field is `{property_id}`, an unambiguous `{property}` label, or a `{column}`: `record_key`, `id`, `title`, `created_at`, `updated_at`, `last_edited_time`, `content_type`, `file_type`. A condition is `{field, op, value}` (`is_empty` / `is_not_empty` omit `value`), grouped with nonempty `{and: [...]}` / `{or: [...]}`. Invalid conditions fail rather than widening the query.
 
-A condition is `{field, op, value}`. Empty checks (`is_empty`, `is_not_empty`)
-omit `value`. Combine with `{and: [conditions]}` or `{or: [conditions]}`; groups
-must be nonempty. Invalid conditions fail—they never become an unrestricted query.
+Operators: `equals` and `not_equals` everywhere except multi-select/relation; `in` for record identity and select/status (up to 100 options); `contains`, `not_contains`, `starts_with`, `ends_with` for text; `greater_than`, `less_than` and inclusive variants for numbers; `before`, `after`, `on_or_before`, `on_or_after` for ISO dates; `contains`, `does_not_contain` for multi-select and relations (by related record identity). Checkboxes take booleans; options take an ID or unambiguous label.
 
-| Type | Operators |
-| --- | --- |
-| Record identity | `equals`, `not_equals`, `in` |
-| Text/title/URL | `equals`, `not_equals`, `contains`, `not_contains`, `starts_with`, `ends_with`, empty checks |
-| Number | `equals`, `not_equals`, `greater_than`, `less_than`, inclusive variants, empty checks |
-| Checkbox | `equals`, `not_equals` with real booleans |
-| Select/status | `equals`, `not_equals`, `in` (any of up to 100 options), empty checks; use a current option ID or unambiguous label |
-| Multi-select/relation | `contains`, `does_not_contain`, empty checks |
-| Date | `equals`, `before`, `after`, `on_or_before`, `on_or_after`, empty checks; use ISO dates/timestamps |
+## Pages and projection
 
-A relation filter uses the related record identity returned by its native read,
-not a guessed title. Do not encode a relation as a scalar text equality. Avoid
-assuming every application uses the same status labels or Inbox semantics.
+`page_size` 1–500; follow the returned continuation until done. Results are `rows` with `record_key`, revision and schema metadata. Multi-select and relation fields cannot be sorted. Keep `include_content: false` for lists; `properties: [{"property": "Status"}, ...]` returns only those fields. Archived rows need `include_archived: true`. A missing page is not a zero count.
 
-## Pagination and projection
+## Other modes
 
-Use bounded pages (1–500) and the returned continuation/offset until complete.
-Native row results expose `rows`, stable `record_key`, revision and schema
-metadata; do not assume the older `documents` result shape. Sorts use
-`{field, direction: 'asc'|'desc'}`. Multi-select/relation fields cannot be sorted.
+- `count`: same filter, returns the count.
+- `aggregate`: `aggregate: {op: 'sum'|'avg'|'min'|'max', field}` over a number field.
+- `search`: `search: {text, fields: [...]}`, structured text search (not semantic memory).
+- `document_body`: `{mode: 'document_body', record_key}` returns one body as Markdown with revisions.
 
-Use `include_content: false` for lists. Include bodies only when needed.
-Add `properties: [{"property": "Status"}, ...]` to return only those fields (the title column only when the title property is listed); a public Site action fixes it in its request so visitors never receive internal fields.
-Archived rows are excluded unless `include_archived: true`; binned/inaccessible
-rows remain excluded by authority. Do not turn a missing page into a zero count.
-
-## Count, aggregate and search
-
-- `mode: 'count'` applies the same authorized filter and returns its count.
-- `mode: 'aggregate'` adds `aggregate: {op: 'sum'|'avg'|'min'|'max', field}` over
-  a numeric field. It is computed within the same native scope.
-- `mode: 'search'` adds `search: {text, fields: [field, ...]}` over supported text
-  fields; this is structured native search, not semantic memory retrieval.
-- For one current body, use `input: {mode: 'document_body', record_key}` with the
-  exact body-capable target. The response includes Markdown and current revisions.
-
-For visual dashboards or a link's selected params, resolve/render the view rather
-than guessing that an independent query recreates its presentation or period.
+For a dashboard or a link's selected params, render the view rather than recreating it with a query.

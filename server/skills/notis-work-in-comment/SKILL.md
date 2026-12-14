@@ -7,88 +7,56 @@ mcp_tool_patterns: ["LOCAL_NOTIS_SPACE_COMMENT_THREADS"]
 
 # Work in Notis Comments
 
-Comments anchor feedback, decisions, and work directly to the exact passage, point, area, item, or video second on a Space page — one page, exact context, zero copy-pasting. Every comment thread routes 1:1 to a Notis conversation (or stays held by the outside agent that wrote last), so work runs asynchronously while decisions wait in the person's **Focus** queue.
+Comments pin feedback, decisions and status to the exact spot on a Space page; each thread routes 1:1 to one Notis conversation (or the outside agent that wrote last). When work lives on a Space page, log plans and results there and ask page decisions as structured questions; keep the rest in chat. Comments live in Notis's own store, not in a Space database: use only `LOCAL_NOTIS_SPACE_COMMENT_THREADS` (`protocol: 2`) or `notis comments`, never `LOCAL_NOTIS_DATABASE_*`.
 
-## When to work in comments
+## Anchor
 
-- Work in comments whenever the task lives on a Space page (a spec, ticket, note, report, or deliverable) where the person reviews, decides, or leaves feedback.
-- Log plans, feedback, and status updates on the owning Space page so they stay tracked on the artifact rather than buried in chat.
-- Ask page-specific decisions as structured comment questions rather than prose questions in chat.
-- Keep pure conversation with no owning Space page in chat.
-- Read and write comments exclusively through `LOCAL_NOTIS_SPACE_COMMENT_THREADS` (`protocol: 2`) or `notis comments`. Comments live in Notis's own Space-native store, never in a Space database (`LOCAL_NOTIS_DATABASE_*` never touches comments).
-
-## Anchor precisely
-
-Attach every new comment to the tightest anchor that points at the subject (`anchor.mode` / `--anchor-mode`). Non-`items` modes may also pass at most one `anchor_keys` entry to pin the comment to a single item/slide on the page:
+Use the tightest anchor (`anchor.mode` / `--anchor-mode`). Non-`items` modes may add one `anchor_keys` entry to pin to a single item.
 
 | Mode | Fields | Use for |
 | --- | --- | --- |
-| `text` | `quote`, optional `prefix`, `suffix`, `field` | Prose, specs, notes, copy — preferred whenever words exist on the page |
-| `point` | `x`, `y` (`0` to `1`) | One spot on an image, slide, or stage |
-| `box` | `x`, `y` (`0` to `1`), `w`, `h` (`> 0` to `1`) | A framed region on a screenshot or visual |
-| `items` | `anchor_keys` (1 to 50 record UUIDs) | One thread attached to specific cards or rows |
-| `time` | `time_start`, optional `time_end` (seconds) | A moment or span in video or audio |
-| `page` | *(default)* | Whole-page note or decision when no finer anchor applies |
+| `text` | `quote`, optional `prefix`, `suffix`, `field` | Words on the page (preferred) |
+| `point` | `x`, `y` (`0` to `1`) | One spot on an image or slide |
+| `box` | `x`, `y` (`0` to `1`), `w`, `h` (`> 0` to `1`) | A region of a visual |
+| `items` | `anchor_keys` (1 to 50 record UUIDs) | Specific cards or rows |
+| `time` | `time_start`, optional `time_end` (seconds) | A moment in video or audio |
+| `page` | *(default)* | Whole page |
 
-## Ask structured decisions and close settled ones
+## Questions
 
-Set `needs` on a new comment or reply whenever the person must act:
+Set `needs` when the person must act: `none` (default, statements and results), `check` (confirm), `choice` (short option labels, `recommended` set to the exact option you recommend, `option_details` `{"<option>": "<=200 chars"}` when a label hides a trade-off), `input` (free text).
 
-- `none` (default): statement, plan, or completed update.
-- `check`: quick confirmation.
-- `choice`: numbered options (`1`–`9` picks an option, `Enter` picks `recommended`, `Other` opens a reply). Keep each option a short label, set `recommended` to the exact option string you recommend, and add `option_details` (`{"<option>": "<short line <=200 chars>"}`) whenever the label alone omits cost or trade-off.
-- `input`: free-text answer from the person.
+When your question is settled elsewhere, record the person's actual decision with `answer` on it (or `reply` with `answer_to`) and say where it was decided; a plain reply leaves it waiting in **Focus**. You can answer only questions you authored, and never decide on the person's behalf.
 
-When a question you asked (`check`, `choice`, or `input`) is settled elsewhere (in chat, another comment thread, or a merged change), close it yourself with `answer` on that comment using the decision the person made (an exact option for `choice`, confirmation text for `check`, or the decision in a few words for `input`), then reply stating where it was decided. A reply alone leaves the question waiting in **Focus**. Agents can only record `answer` or `reply` with `answer_to` on questions they authored themselves (matching `NOTIS_AGENT_NAME` + `NOTIS_AGENT_ID`). Record only decisions a person actually made; never pick an answer on their behalf.
+## Lifecycle
 
-## Reply discipline and lifecycle
+- Reply when blocked or done (with the result), not to acknowledge: the **Running** view shows active work.
+- Only people `archive` (Done) or unarchive; authorized triage may relay their explicit choice. A reply reopens a Done thread, so reply there only when the person must act again.
+- `edit` / `delete` / `restore` only your own comments. Up to 10 files (8 MB each) via `files` / `--file`; download URLs expire after an hour (re-read for a fresh one).
+- `comment` and `reply` take a `request_id` for idempotent retries. `link` binds a thread to one Notis thread (`thread_id`) or pending harness (`new_thread`), only when asked or to bind the thread doing the work.
+- Primary thread agents write comments directly; the legacy orchestrator delegates comment writes (`orchestrator_comments_refused`).
 
-- **Silent while working (no acknowledgements):** Skip "seen / working on it" replies. The Comments panel's **Running** view already shows active work. Reply only when **blocked** (need an answer or decision) or when the **work is completed** (with the result, proof, or link).
-- **Panel positions:** `Focus` (waiting on the person), `Running` (agent working), `Later` (deferred by the person), `All` (every open thread), `Done` (archived by the person).
-- **Done belongs to people:** Only people decide to `archive` (Done) or `unarchive` threads. Authorized triage can relay the person's explicit choice using the selected root IDs. Ordinary agent writes cannot do this. Any reply to a Done thread reopens it, so reply to a Done thread only when the person must act again.
-- **Edit, delete, and files:** Edit or delete only comments you authored (`edit`, `delete`, `restore`). Attach up to 10 files (8 MB each) via `files` / `--file`; returned download URLs expire after an hour (re-read the thread for a fresh URL).
-- **1:1 thread links (`links`, `link`, `unlink`):** Each comment thread routes directly to one primary Notis thread (`thread_id`) or pending new-thread harness (`new_thread`). Omit deprecated `subagent_id`. Link only when asked or to bind work to the thread handling it. Mentioning `@harness` (such as `@codex`) stays 1:1 on the linked thread and cues sub-agent delegation rather than switching the main harness.
-- **Orchestrator boundary:** A legacy Notis orchestrator never writes comments directly (`orchestrator_comments_refused`); it delegates comment work to a sub-agent. Single-layer primary thread agents write directly.
+CLI: `notis comments <subcommand> --help` (`list`, `read`, `create`, `reply`, `answer`, `later`...).
 
-## Tools and CLI commands
+## Agent identity (outside Notis)
 
-- **Inside hosted Notis sessions:** call `LOCAL_NOTIS_SPACE_COMMENT_THREADS` (`protocol: 2`) directly; inspect its live schema before unfamiliar writes.
-- **From outside Notis:** run `npx --package @notis_ai/cli@latest -- notis comments ...` locally (or `notis comments ...` on the Cloud Computer), or `notis tools exec LOCAL_NOTIS_SPACE_COMMENT_THREADS`. Run `notis comments <subcommand> --help` for exact flags.
-
-Key non-obvious pairings (`--get-schema` and `--help` hold the full flag list):
-
-- `list` (`page: "all"`, `status: open|done|all`, `since_revision`) ↔ `comments list --space <id>`
-- `open_threads` (`waiting`, `later`, `thread_id`) ↔ `comments list --waiting|--later|--thread <id>`
-- `thread` ↔ `comments read <comment-id>`
-- `comment` / `reply` (both take `request_id` for idempotent retries; `reply` takes `answer_to` for your own question) ↔ `comments create <space-id>` / `comments reply <comment-id>`
-- `answer` / `later` ↔ `comments answer <comment-id>` / `comments later <comment-id> [--undo]`
-- `links` / `link` / `unlink`, `edit` / `delete` / `restore`, `waiting`, `marks`, `page_link` (`page-link`), `viewer`, `best_match` (`best-match`) share matching names across both surfaces.
-
-## Working from outside Notis (CLI, T3, Codex, Claude Code, Cursor)
-
-### 1. Declare one stable identity per session
-
-Before any comment read or write, export a fresh lowercase imaginary rock-band name (at least two words joined by hyphens, 3–60 characters; harness or product names such as `claude-code`, `codex`, `cursor-agent`, `notis-agent`, or `t3-code` are refused with `invalid_agent_identity`):
+Before any CLI comment read or write, name yourself with a fresh lowercase imaginary rock-band name (at least two words joined by hyphens, 3–60 characters; each sub-agent picks its own). Harness or product names (`claude-code`, `codex`, `notis-agent`...) are refused (`invalid_agent_identity`).
 
 ```bash
-export NOTIS_AGENT_NAME="fred-and-the-machine"   # your band name, shown as Author
+export NOTIS_AGENT_NAME="fred-and-the-machine"  # shown as author
 export NOTIS_AGENT_ID="<your session or thread id>"
-export NOTIS_AGENT_THREAD_NAME="PR #3851"        # thread title shown after your name (<=80 chars)
+export NOTIS_AGENT_THREAD_NAME="PR #3851"       # shown after your name, <=80 chars
+export NOTIS_AGENT_THREAD="<Notis thread id>"   # only when working for one of the person's Notis threads
 ```
 
-Every CLI comment write without a name is refused (`agent_name_required`). Keep the **exact same** `NOTIS_AGENT_NAME` and `NOTIS_AGENT_ID` on every read/poll as well as every write: Notis stamps `read_at` (clearing `"<Name> has not read it yet"`) only when reader and writer match, and changing either forks your identity.
+`--agent-name`, `--agent-id`, `--agent-thread-name`, `--agent-thread` override for one command. A comment write without a name is refused (`agent_name_required`); without `NOTIS_AGENT_ID` the CLI keeps one id per name on the computer. Keep the same name and id on every read and write: `read_at` is stamped only when they match, and the id lets you edit your comments. The name grants no extra access.
 
-### 2. Watch the whole Space via `since_revision`
+## Watching a Space
 
-Any comment thread you wrote in last stays held by you: when the person replies or answers there, Notis wakes no agent of its own, so you own monitoring every Space you work in.
+Notis wakes no agent when the person replies in a thread an outside agent wrote in last, so outside agents watch their Spaces; hosted Notis sessions need not.
 
-1. **Cold read:** Run a whole-Space read across all statuses and save the returned `revision`:
-   - CLI: `notis comments list --space <space-id> --status all`
-   - Tool: `{"protocol":2,"operation":"list","space":"<space-id>","page":"all","status":"all"}`
-   Using `status: "all"` catches questions the person answered and immediately marked Done (which the default `status: "open"` omits).
-2. **Incremental poll:** Poll the whole Space from that revision, advancing `revision` after each poll:
-   - CLI: `notis comments list --space <space-id> --since-revision <n>`
-   - Tool: `{"protocol":2,"operation":"list","space":"<space-id>","page":"all","since_revision":<n>}`
-   One call catches every new root comment, `@mention`, reply, answer, edit, and Done change across every status. Prefer this over `waiting` (drops answered questions the moment the person answers) and single-thread `thread` reads (miss new root comments and `@mentions`).
-3. **Actionable signals:** Act on any thread with a human-authored root or reply (`agent: null`) newer than your latest reply, or any question with `answer` set (`answered_at` newer than your latest reply) — including threads with `status: "archived"` (Done).
-4. **Cadence:** Check at turn start, after long milestones, and before finishing. While waiting on user replies or answers in an active Space, keep an in-session background watcher polling `since_revision` every 30–60 s so you wake as soon as they respond.
+1. Read the whole Space once and save the returned `revision`: `notis comments list --space <space-id> --status all` (tool: `list` with `page: "all"`, `status: "all"`, which includes answered questions already marked Done).
+2. Later, read only changes: `notis comments list --space <space-id> --since-revision <n>` (tool: `list` with `page: "all"`, `since_revision: <n>`), then advance `revision`. One call returns every new root, `@mention`, reply, answer, edit and Done change; `waiting` and single-thread reads miss some of these.
+3. Act on a human root or reply (`agent: null`) or an `answered_at` newer than your latest reply, including threads with `status: "archived"`.
+
+Check at turn start, after long milestones and before finishing. Poll on an interval only while you are actively waiting for a reply, and stop after a bounded time.
