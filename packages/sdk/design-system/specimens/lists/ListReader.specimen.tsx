@@ -471,11 +471,12 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'open-as-menu',
-      label: 'Open as menu: side, center or full page',
+      label: 'Open as menu on desktop, record actions on a phone',
       height: TALL,
       render: (ctx) => <TicketsDemo ctx={ctx} id="open-as-menu" initialOpen="NB-418" />,
       interact: async (root) => {
-        await clickIn(root, '.nui-lr-bar [data-part="mode"]');
+        const bar = await waitFor(root, '.nui-lr-bar');
+        await clickIn(bar, bar.hasAttribute('data-phone') ? '[data-part="more"]' : '[data-part="mode"]');
         await waitForMenu(root);
         await settle(4);
       },
@@ -682,7 +683,8 @@ export const specimen = defineSpecimen({
       height: TALL,
       render: (ctx) => <KeptOpenDemo ctx={ctx} />,
       interact: async (root) => {
-        await clickIn(root, '.nui-lr-bar [data-part="close"]');
+        const bar = await waitFor(root, '.nui-lr-bar');
+        await clickIn(bar, bar.hasAttribute('data-phone') ? '[data-part="back"]' : '[data-part="close"]');
         await waitFor(root, '.nui-toast');
         await settle(4);
       },
