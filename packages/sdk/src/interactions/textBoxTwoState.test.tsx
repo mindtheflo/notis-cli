@@ -169,7 +169,11 @@ test('the height follows every change: a change of state, what the box holds gro
     // The To pill (or a file) adds a line while it moves, shown at 60: the new move starts at 60, never at 44 or 92.
     shown = 60;
     natural = 116;
+    resized(42);
     resized(44);
+    assert.equal(moves[0].cancelled, false, 'a resize notification cannot change the measured layout during delivery');
+    await later(12);
+    assert.equal(moves.length, 2, 'coalesce both notifications in one frame');
     assert.equal(moves[0].cancelled, true);
     assert.deepEqual({ from: moves[1].from, to: moves[1].to }, { from: 60, to: 116 }, 'from the height on screen');
     assert.equal(moves[1].duration, TEXT_BOX_STATE_MS, 'a new end takes the whole time');
@@ -177,6 +181,8 @@ test('the height follows every change: a change of state, what the box holds gro
     moves[1].finish();
     natural = 140;
     resized(68);
+    assert.equal(moves.length, 2, 'no synchronous animation from ResizeObserver');
+    await later(12);
     assert.equal(moves.length, 3, 'a change of what it holds moves');
     assert.deepEqual({ from: moves[2].from, to: moves[2].to }, { from: 116, to: 140 });
     // A render or an observer call with nothing changed does not move it.
@@ -192,6 +198,10 @@ test('the height follows every change: a change of state, what the box holds gro
     resized(part);
     assert.equal(moves.length, moved, 'a width change alone leaves the move alone');
     assert.equal(moves[moved - 1].cancelled, false);
+    resized(84);
+    await act(async () => { root.render(<Box state="rest" key="replacement" />); });
+    await later(12);
+    assert.equal(moves.length, moved, 'a queued entry from a detached box cannot animate its replacement');
   } finally {
     await act(async () => { root.unmount(); });
     mount.remove();

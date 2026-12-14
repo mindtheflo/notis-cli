@@ -8,6 +8,9 @@ import type { ReaderAction } from './ListReader';
  */
 type Register = (items: readonly ReaderAction[]) => () => void;
 
+// Scoped to the reader drawing the page. A different or retained reader can still be open in the same window.
+export const PhoneReaderContext = createContext(false);
+
 export const ReaderMenuContext = createContext<Register | null>(null);
 
 /** Adds `items` to the More menu of the reader this node renders in, while mounted. Pass a memoized array, or null. */

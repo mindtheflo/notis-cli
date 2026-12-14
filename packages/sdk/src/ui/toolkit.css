@@ -135,7 +135,8 @@
   .nui-lr-list[data-scrolled] > .nui-lr-large-title { max-height: 0; padding-block: 0; opacity: 0; }
   /* Doubled classes: these sit before the base reader rules, which would otherwise win. */
   .nui-lr-bar.nui-lr-bar { height: 52px; padding: 0 4px; }
-  .nui-lr-bar :is([data-part="prev"], [data-part="next"]) { display: none; }
+  /* The phone bar navigates by swiping. Wider readers and center peek still need their arrows. */
+  .nui-lr-bar[data-phone] :is([data-part="prev"], [data-part="next"]) { display: none; }
   .nui-lr-bar[data-slide] [data-part="close"] { display: none; }
   .nui-lr-bar :is(.nui-om-btn, .nui-lr-act, .nui-lr-back) { min-width: 44px; height: 44px; justify-content: center; font-size: 20px; border-radius: 22px; }
   .nui-lr-bar .nui-lr-act > .nui-icon, .nui-lr-bar .nui-lr-back .nui-icon { font-size: 20px; }
@@ -144,10 +145,9 @@
 }
 @media (prefers-reduced-motion: reduce) { .nui-lr-large-title { transition: none; } }
 /* A touch phone has no keyboard cursor to show: the row a finger last touched (a tap's focus, a held menu that closed)
-   is not lit and shows no "…" unless it is open, held or selected (same phone query as PHONE_TOUCH_QUERY). */
+   is not lit unless it is open, held or selected. */
 @media (pointer: coarse) and (max-width: 699px), (pointer: coarse) and (max-height: 499px) {
   .nui-lr-list div.nui-row[data-cursor]:not([data-open]):not([data-held]):not([data-selected]) { background: transparent; }
-  .nui-lr-list div.nui-row[data-cursor]:not([data-open]):not([data-held]) .nui-row-more:not([aria-expanded="true"]) { opacity: 0; }
 }
 
 /* Swipe actions (touch, rowSwipe.ts): the row slides left over its trailing buttons, which hang off its right edge and
@@ -258,7 +258,7 @@ div.nui-row:has(> .nui-row-main[data-wrap]) .nui-row-more, div.nui-row[data-wrap
 .nui-row-more:hover { background: hsl(var(--foreground) / .06); color: hsl(var(--foreground)); }
 .nui-row-more:focus-visible { opacity: 1; }
 .nui-row:hover .nui-row-more, .nui-row[data-cursor] .nui-row-more, .nui-row-more[aria-expanded="true"] { opacity: 1; }
-/* A touch screen has no hover: the More button shows at rest. Hidden until hover, iOS spends the first tap revealing it
+/* A touch screen has no hover. Where a tile, tablet or draggable row retains More, show it at rest. Hidden until hover, iOS spends the first tap revealing it
  * (its hover emulation) and only the second tap opens the menu (LAY-048). */
 @media (hover: none) { .nui-row-more { opacity: 1; } }
 /* A pending or disabled row keeps the slot so its trail lines up with the rows around it. */
@@ -349,6 +349,24 @@ tr.nui-row[data-cursor], tr.nui-row[data-open], tr.nui-row[data-selected] { box-
 .nui-lr-check[data-reserved] { visibility: hidden; }
 @media (hover: none) { .nui-lr-check[data-state="none"] { visibility: hidden; } }
 [data-touch] .nui-lr-check[data-state="none"] { visibility: hidden; }
+/* Touch phones (PHONE_TOUCH_QUERY) have no hover strip. Until selection starts, give that space
+   to the title and tabs. A real icon, the selected checkboxes and the toolbar actions keep their places. */
+@media (pointer: coarse) and (max-width: 699px), (pointer: coarse) and (max-height: 499px) {
+  .nui-lr-check:is([data-reserved], [data-state="none"]) { display: none; }
+  .nui-lr-toolbar:has(> .nui-lr-check[data-state="none"]:first-child + .nui-lr-toolbar-spacer:last-child) { display: none; }
+  .nui-lr-check:not([data-reserved]) { position: relative; margin-inline: 10px 14px; }
+  .nui-lr-check::before { content: ""; position: absolute; inset: -14px; }
+  .nui-lr:not([data-has-selection]) div.nui-row > .nui-row-lead:not(:has(.nui-row-icon)) { display: none; }
+  .nui-lr-list div.nui-row { min-height: 52px; gap: 8px; padding-block: 8px; -webkit-touch-callout: none; }
+  .nui-lr-list div.nui-row > .nui-row-main > .nui-row-title { font-size: 16px; line-height: 22px; }
+  .nui-lr-list div.nui-row :is(.nui-row-meta, .nui-row-trail) { font-size: 13px; line-height: 18px; }
+  .nui-lr:not([data-density="compact"]) div.nui-row > .nui-row-main > .nui-row-title:not([data-lines]) {
+    display: -webkit-box; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+  }
+  .nui-lr-list div.nui-row > .nui-row-trail > .nui-row-more { width: 44px; height: 44px; margin: -4px -4px -4px 0; font-size: 20px; }
+  .nui-lr[data-density="compact"] div.nui-row { min-height: 44px; padding-block: 4px; }
+  .nui-lr-list div.nui-row:has(> .nui-row-main[data-wrap]) { padding-block: 10px; }
+}
 .nui-lr-tools { display: inline-flex; flex-shrink: 0; align-items: center; gap: 4px; }
 .nui-lr-info { display: flex; flex-wrap: wrap; flex-shrink: 0; align-items: center; gap: 6px 8px; min-height: 44px; padding: 6px 12px 6px 16px; box-sizing: border-box; font-size: 13px; line-height: 18px; color: hsl(var(--muted-foreground)); background: hsl(var(--foreground) / .03); }
 .nui-lr-sub-label { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; }
@@ -396,6 +414,10 @@ tr.nui-row[data-cursor], tr.nui-row[data-open], tr.nui-row[data-selected] { box-
 .nui-lr-back[data-phone]:hover { background: none; }
 .nui-lr-back[data-phone] .nui-icon { font-size: 24px; flex-shrink: 0; }
 .nui-lr-back[data-phone] .nui-lr-back-label { display: inline; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container nui-lr-reader (max-width: 359px) {
+  .nui-lr-back[data-phone] .nui-lr-back-label { display: none; }
+  .nui-lr-back[data-phone] { justify-content: center; padding: 0; }
+}
 .nui-lr-bar[data-phone] .nui-lr-label { visibility: visible; text-align: center; font-size: 16px; font-weight: 600; color: hsl(var(--foreground)); }
 .nui-lr-bar[data-phone] > :last-child:not(.nui-lr-label) { justify-self: end; }
 .nui-lr-bar[data-phone] [data-part="more"] { width: 44px; height: 44px; }
@@ -447,6 +469,13 @@ tr.nui-row[data-cursor], tr.nui-row[data-open], tr.nui-row[data-selected] { box-
 /* "more not loaded" after the count: the last thing to go when the pill is too narrow. */
 .nui-sb-note { font-weight: 400; opacity: .75; }
 .nui-selbar[data-fit="nonote"] .nui-sb-note { display: none; }
+/* Keep the phone pill and its 44px targets inside the list's existing 64px bottom clearance. */
+@media (pointer: coarse) and (max-width: 699px), (pointer: coarse) and (max-height: 499px) {
+  .nui-lr-list .nui-selbar { bottom: 10px; padding: 2px 3px 2px 16px; font-size: 14px; }
+  .nui-lr-list .nui-sb-btn { justify-content: center; min-width: 44px; height: 44px; }
+  .nui-lr-list .nui-sb-btn > :is(.nui-sb-icon, .nui-sb-x) { font-size: 18px; }
+  .nui-lr-list .nui-selbar:has(.nui-sb-btn:nth-child(6)) .nui-sb-btn { min-width: 32px; }
+}
 
 /* == section: toast (A2) == */
 .nui-toast-wrap { position: absolute; left: 0; right: 0; bottom: max(18px, calc(var(--nui-fab-safe-bottom, var(--notis-fab-safe-bottom, 0px)) + 12px)); z-index: 8; display: flex; justify-content: center; padding-inline: 12px; pointer-events: none; }

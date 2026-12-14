@@ -23,7 +23,7 @@ import {
 } from './ListReader';
 import { Row, RowMore, STAR_WORDS, StarMark, StatusIcon, formatReaderAgo, formatRowAgo, formatRowTime, statusGroup } from './Row';
 import { IDLE_ROW_STATE } from './rowState';
-import { useReaderMenuItems } from './readerMenu';
+import { PhoneReaderContext, useReaderMenuItems } from './readerMenu';
 import { chooseFit } from './SelectionBar';
 import { EMPTY_SELECTION, rangeBetween, selectionReducer } from './useSelection';
 import { READER_EDGE_PX, READER_SWIPE_PX, readerSwipe, swipeOwnedByContent } from './readerSwipe';
@@ -1099,6 +1099,30 @@ test('phone record page (2894fa3c): one bar, Back naming the list, the title and
   } finally {
     win.matchMedia = before;
   }
+});
+
+test('the document host sees only its own reader switch between phone and desktop bars', async () => {
+  const win = dom.window as unknown as { matchMedia?: (query: string) => unknown };
+  const before = win.matchMedia;
+  const listeners = new Set<() => void>();
+  let narrow = true;
+  win.matchMedia = (query: string) => ({
+    get matches() { return query === PHONE_WIDTH && narrow; }, media: query,
+    addEventListener(_type: string, listener: () => void) { if (query === PHONE_WIDTH) listeners.add(listener); },
+    removeEventListener(_type: string, listener: () => void) { listeners.delete(listener); },
+  });
+  const read = (id: string) => <PhoneReaderContext.Consumer>{(phone) => <div id={id}>{String(phone)}</div>}</PhoneReaderContext.Consumer>;
+  try {
+    await mount(<>{read('outside')}{list({ reader: () => read('inside') })}</>);
+    await click(q('[data-nui-item="a"]')!);
+    assert.equal(q('#inside')?.textContent, 'true');
+    assert.equal(q('#outside')?.textContent, 'false');
+    narrow = false;
+    await act(async () => { for (const listener of listeners) listener(); });
+    assert.equal(q('#inside')?.textContent, 'false');
+    assert.ok(q('.nui-lr-bar [data-part="prev"]'));
+    assert.ok(q('.nui-lr-bar [data-part="next"]'));
+  } finally { win.matchMedia = before; }
 });
 
 test('phone record ⋯: a bar action with its own id that forwards a list action (same key) is listed once', async () => {
@@ -3321,4 +3345,50 @@ test('Row: iconSize sizes the lead for a picture; keepLabels holds the labels wh
   assert.match(rule('.nui-row-labels[data-keep]'), /flex: 0 0 auto;/);
   assert.match(rule('.nui-row-lead[data-size] > .nui-row-icon > :where(img, picture, video)'), /object-fit: cover;/,
     'a sized lead crops its picture square');
+});
+
+test('Back restores the phone list position when the host insets briefly shrink behind a record', async () => {
+  const win = dom.window as unknown as { matchMedia?: (query: string) => unknown };
+  const before = win.matchMedia;
+  win.matchMedia = (query: string) => ({ matches: query === PHONE_WIDTH, media: query, addEventListener() {}, removeEventListener() {} });
+  try {
+    await mount(list({ readerLabel: (ticket) => ticket.title }));
+    const rows = q('.nui-lr-scroll')!;
+    rows.scrollTop = 473;
+    await click(q('[data-nui-item="c"]')!);
+    assert.ok(q('.nui-lr-bar[data-phone]'));
+    // The safe area and the bottom dock temporarily stop padding the list behind the reader.
+    rows.scrollTop = 331;
+    await click(q('.nui-lr-bar [data-part="back"]')!);
+    assert.equal(rows.scrollTop, 473);
+  } finally { win.matchMedia = before; }
+});
+
+test('a full phone reader remembers the list before display:none makes scrollTop read zero', async () => {
+  const win = dom.window as unknown as { matchMedia?: (query: string) => unknown };
+  const before = win.matchMedia;
+  win.matchMedia = (query: string) => ({ matches: query === PHONE_WIDTH, media: query, addEventListener() {}, removeEventListener() {} });
+  try {
+    const render = await mount(list({ openAs: 'full' }));
+    const rows = q('.nui-lr-scroll')!;
+    let top = 470;
+    Object.defineProperty(rows, 'scrollTop', {
+      get: () => rows.closest('.nui-lr[data-mode="full"][data-reader-open]') ? 0 : top,
+      set: (value: number) => { top = value; },
+    });
+    await click(q('[data-nui-item="c"]')!);
+    assert.equal(rows.scrollTop, 0);
+    top = 0;
+    await click(q('.nui-lr-bar [data-part="back"]')!);
+    assert.equal(rows.scrollTop, 470);
+    // A controlled selection can come from route history without a row click.
+    await render(list({ openAs: 'full', open: null }));
+    rows.scrollTop = 218;
+    rows.dispatchEvent(new dom.window.Event('scroll'));
+    await render(list({ openAs: 'full', open: 'a' }));
+    assert.equal(rows.scrollTop, 0);
+    top = 0;
+    await render(list({ openAs: 'full', open: null }));
+    assert.equal(rows.scrollTop, 218);
+  } finally { win.matchMedia = before; }
 });

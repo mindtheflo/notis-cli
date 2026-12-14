@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useIsoLayoutEffect } from '../util';
 
 /** A phone's width (toolkit.css uses the same query): the comment bar leaves its card, a record opens as its own page. */
 export const PHONE_WIDTH = '(max-width: 480px)';
@@ -32,7 +33,7 @@ let recordPages = 0;
 
 /** Marks `<html>` with PHONE_RECORD_PAGE_ATTRIBUTE while `on`; several open record pages share the mark. */
 export function usePhoneRecordPage(on: boolean): void {
-  useEffect(() => {
+  useIsoLayoutEffect(() => {
     if (!on || typeof document === 'undefined') return undefined;
     recordPages += 1;
     document.documentElement.setAttribute(PHONE_RECORD_PAGE_ATTRIBUTE, '');

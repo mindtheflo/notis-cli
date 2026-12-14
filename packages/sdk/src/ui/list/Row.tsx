@@ -82,7 +82,8 @@ export interface RowProps {
   state?: RowState;
   /**
    * 2: a long title (a memory, a note) wraps onto a second line before it ends in an ellipsis; the row then aligns to
-   * its top, with the trail on the first title line. Default 1.
+   * its top, with the trail on the first title line. Default 1, except comfortable touch phone lists where a
+   * long title may take two lines. Pass 1 to keep a single line on phones too.
    */
   wrap?: 1 | 2;
   /** Only on a Row drawn on its own; inside a list the list's row element carries the classes. */
@@ -378,7 +379,7 @@ export function Row({
       )}
       <span className="nui-row-main" data-wrap={wrap === 2 ? 2 : undefined}>
         <span className="nui-row-title" id={onPress && !inList ? titleId : undefined}
-          data-lines={wrap === 2 ? 2 : undefined}>{title}</span>
+          data-lines={wrap}>{title}</span>
         {(hasMeta || ordered.length > 0) && (
           <span className="nui-row-meta">
             {hasMeta && <span className="nui-row-meta-start">{meta}</span>}

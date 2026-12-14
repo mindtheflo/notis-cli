@@ -49,7 +49,7 @@ export interface UseRowSwipeOptions {
   enabled: boolean;
 }
 
-function haptic(): void {
+export function rowHaptic(): void {
   try {
     (window as Window & { notisNative?: { haptics?: { impact?: (style?: string) => unknown } } })
       .notisNative?.haptics?.impact?.('light');
@@ -194,7 +194,7 @@ export function useRowSwipe({ box, buttonsFor, onFullSwipe, enabled }: UseRowSwi
       let offset = Math.max(0, g.base - dx);
       if (offset > fullAt) offset = fullAt + (offset - fullAt) * OVERDRAG;
       const full = offset >= fullAt;
-      if (full !== g.wasFull) { g.wasFull = full; haptic(); }
+      if (full !== g.wasFull) { g.wasFull = full; rowHaptic(); }
       g.offset = offset;
       setState({ id: g.id, offset, dragging: true, full, width: offset });
     };

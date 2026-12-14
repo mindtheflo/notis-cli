@@ -159,6 +159,126 @@ function pointer(target: Element, type: string, x = 40, y = 10) {
   target.dispatchEvent(event);
 }
 
+async function tap(id: string) {
+  const title = row(id).querySelector<HTMLElement>('.nui-row-title')!;
+  await act(async () => { pointer(title, 'pointerdown'); pointer(title, 'pointerup'); title.click(); });
+}
+
+test('holding a row starts selection and subsequent taps toggle whole rows until the last one is cleared', async () => {
+  const runs: string[] = [];
+  await mount(setup(runs, { selectable: true, holdAction: 'select' }));
+  await act(async () => { pointer(row('a'), 'pointerdown'); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 550)); });
+  // WebKit can end a hold without a synthetic click. The next tap must still count.
+  await act(async () => { pointer(row('a'), 'pointerup'); });
+  assert.equal(row('a').getAttribute('aria-selected'), 'true');
+  await tap('b');
+  assert.equal(row('b').getAttribute('aria-selected'), 'true');
+  assert.equal(row('a').getAttribute('aria-selected'), 'true');
+  await tap('a');
+  await tap('b');
+  assert.deepEqual(runs, []);
+  assert.equal(doc.querySelector('[data-has-selection]'), null);
+  await tap('a');
+  assert.deepEqual(runs, ['open:a']);
+});
+
+async function hold(id: string) {
+  const title = row(id).querySelector<HTMLElement>('.nui-row-title')!;
+  await act(async () => { pointer(title, 'pointerdown'); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 550)); });
+  await act(async () => { pointer(title, 'pointerup'); title.click(); });
+}
+
+test('phone rows have no dots, one hold selects and a mouse still opens during selection', async () => {
+  const runs: string[] = [];
+  await mount(setup(runs, { selectable: true, holdAction: 'select' }));
+  assert.ok(!doc.querySelector('.nui-row-more'), 'no visible More button or reserved slot');
+  await hold('a');
+  assert.equal(row('a').getAttribute('aria-selected'), 'true');
+  assert.ok(!doc.querySelector('[role="menu"]'));
+  assert.ok(!doc.querySelector('.nui-row-more'), 'no visible More button or reserved slot');
+  await swipe(row('a'), 310, 5);
+  assert.deepEqual(runs, [], 'selecting disarms swipe actions');
+  await tap('b');
+  assert.equal(row('b').getAttribute('aria-selected'), 'true');
+  await act(async () => {
+    row('a').dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
+    row('a').click();
+  });
+  assert.deepEqual(runs, ['open:a']);
+  assert.equal(doc.querySelector('[data-has-selection]'), null);
+});
+
+test('a selected row keeps its own actions on a second hold, with no row dots', async () => {
+  const runs: string[] = [];
+  await mount(setup(runs, { selectable: true, holdAction: 'select' }));
+  await hold('b');
+  await hold('b');
+  const menu = [...doc.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  const resume = menu.find((entry) => entry.textContent?.trim() === 'Resume');
+  assert.ok(resume);
+  assert.ok(menu.some((entry) => entry.textContent?.trim() === 'Deselect'));
+  assert.ok(!menu.some((entry) => entry.textContent?.trim() === 'Pause'));
+  assert.deepEqual(runs, []);
+  await act(async () => { resume.click(); });
+  assert.deepEqual(runs, ['resume:b']);
+});
+
+test('a single hold replaces the visible More button and includes Select on a normal phone list', async () => {
+  const runs: string[] = [];
+  await mount(setup(runs, { selectable: true }));
+  assert.ok(!doc.querySelector('.nui-row-more'), 'no visible More button or reserved slot');
+  await hold('b');
+  const menu = [...doc.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  assert.ok(menu.some(entry => entry.textContent?.trim() === 'Resume'));
+  assert.ok(!menu.some(entry => entry.textContent?.trim() === 'Pause'));
+  const select = menu.find(entry => entry.textContent?.trim() === 'Select');
+  assert.ok(select);
+  await act(async () => { select.click(); });
+  assert.equal(row('b').getAttribute('aria-selected'), 'true');
+  await tap('a');
+  assert.equal(row('a').getAttribute('aria-selected'), 'true');
+  assert.deepEqual(runs, []);
+});
+
+test('a nonselectable phone row opens its actions on hold and keeps keyboard and assistive access', async () => {
+  const runs: string[] = [];
+  await mount(setup(runs, { selectable: false }));
+  await hold('a');
+  assert.ok(row('a').hasAttribute('data-held'));
+  assert.ok(!doc.querySelector('.nui-row-more'), 'no visible More button or reserved slot');
+  assert.deepEqual(runs, []);
+  await mount(setup(runs, { selectable: true }));
+  await act(async () => {
+    row('a').dispatchEvent(new dom.window.KeyboardEvent('keydown', { bubbles: true, key: 'F10', shiftKey: true }));
+  });
+  assert.ok(row('a').hasAttribute('data-held'));
+  await mount(setup(runs, { selectable: true }));
+  await act(async () => { row('b').querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!.click(); });
+  assert.ok(row('b').hasAttribute('data-held'));
+  assert.deepEqual(runs, []);
+});
+
+test('a scroll, cancellation, disabled row or nested control cannot start a phone selection', async () => {
+  const runs: string[] = [];
+  await mount(setup(runs, { selectable: true, isDisabled: item => item.id === 'b',
+    row: item => <Row title={item.title} trailing={<button type="button" onClick={() => runs.push('button')}>Play</button>} /> }));
+  await act(async () => {
+    pointer(row('a'), 'pointerdown');
+    pointer(row('a'), 'pointermove', 40, 26);
+    pointer(row('a'), 'pointerup');
+    pointer(row('a'), 'pointerdown');
+    pointer(row('a'), 'pointercancel');
+  });
+  const button = row('a').querySelector<HTMLButtonElement>('.nui-row-trail button')!;
+  await act(async () => { pointer(button, 'pointerdown'); await new Promise((resolve) => setTimeout(resolve, 550)); });
+  await act(async () => { pointer(button, 'pointerup'); button.click(); });
+  await hold('b');
+  assert.ok(!doc.querySelector('[data-has-selection], [role="menu"]'));
+  assert.deepEqual(runs, ['button']);
+});
+
 test('press and hold opens the row menu with Select; the next tap still opens a row', async () => {
   const runs: string[] = [];
   await mount(setup(runs, { holdAction: 'menu', selectable: true }));
@@ -204,6 +324,7 @@ test('with a mouse or on a wider screen rows never swipe', async () => {
   phone = false;
   try {
     await mount(setup(runs));
+    assert.ok(row('a').querySelector('button.nui-row-more'), 'desktop keeps its action button');
     await swipe(row('a'), 300, 100);
     assert.equal(row('a').hasAttribute('data-swiped'), false);
   } finally { phone = true; }

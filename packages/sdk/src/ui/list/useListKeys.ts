@@ -12,6 +12,7 @@
  *   item's reader (`focusStaysOnMove`); from a filter or a tab it goes to the row, so Enter opens the row.
  * - Mod+press toggles on pointer down and swallows the click; Shift+click selects a range; a plain click clears
  *   the selection and opens; Space on the row toggles; press and hold on touch toggles (500 ms, 10 px).
+ *   While selecting, a tap toggles another row. The next tap after the last deselection opens again.
  * - Clicks on a control inside the row (button, link, field) are left to the control.
  *
  * Put `data-notis-engine-list` on the list container (role listbox): the engine then keeps its keys working while
@@ -54,6 +55,8 @@ export interface UseListKeysOptions {
   containerRef: RefObject<HTMLElement | null>;
   /** Multi-select: X, Shift+J/K, Mod+A, Mod/Shift-click, Space and press and hold. */
   selection?: Selection | null;
+  /** Phone lists: during selection, a finger tap toggles the row instead of opening it. */
+  tapToSelect?: boolean;
   /** The open item: J/K then open the next item too. */
   openId?: string | null;
   /** Keys off (a background view). Default true. */
@@ -93,6 +96,7 @@ export interface RowDomProps {
   onFocus(event: ReactFocusEvent<HTMLElement>): void;
   onPointerDown(event: ReactPointerEvent<HTMLElement>): void;
   onPointerMove(event: ReactPointerEvent<HTMLElement>): void;
+  onContextMenu(event: ReactMouseEvent<HTMLElement>): void;
   onPointerUp(event: ReactPointerEvent<HTMLElement>): void;
   onPointerCancel(event: ReactPointerEvent<HTMLElement>): void;
 }
@@ -179,6 +183,8 @@ export function useListKeys(options: UseListKeysOptions): { getRowProps(id: stri
   const pendingFocus = useRef<string | null>(null);
   const suppressClick = useRef(false);
   const longPressed = useRef(false);
+  // Safari can synthesize a plain MouseEvent for a tap. Remember which row the finger pressed.
+  const touchRow = useRef<string | null>(null);
   const press = useRef<{ id: string; x: number; y: number; timer: ReturnType<typeof setTimeout> } | null>(null);
   const cancelPress = useCallback(() => {
     if (press.current) clearTimeout(press.current.timer);
@@ -369,6 +375,8 @@ export function useListKeys(options: UseListKeysOptions): { getRowProps(id: stri
         event.stopPropagation();
       },
       onClick: (event) => {
+        const tapped = touchRow.current === id;
+        touchRow.current = null;
         if (suppressClick.current) { suppressClick.current = false; return; }
         if (event.defaultPrevented || isInteractiveTarget(event)) return;
         const { selection: sel, setCursor, onOpen } = latest.current;
@@ -379,6 +387,11 @@ export function useListKeys(options: UseListKeysOptions): { getRowProps(id: stri
           return;
         }
         if (isMod(event)) return;
+        if (tapped && latest.current.tapToSelect && sel?.count) {
+          sel.toggle(id);
+          setCursor(id);
+          return;
+        }
         if (sel) { sel.clear(); sel.activate(id); }
         setCursor(id);
         onOpen(id);
@@ -397,8 +410,13 @@ export function useListKeys(options: UseListKeysOptions): { getRowProps(id: stri
         if (latest.current.cursor !== id) latest.current.setCursor(id);
       },
       onPointerDown: (event) => {
+        if (event.isPrimary === false) { cancelPress(); return; }
         // A press and hold that ended without a click (a browser that sends none after it) must not eat this one.
-        if (event.pointerType === 'touch') longPressed.current = false;
+        if (longPressed.current) {
+          longPressed.current = false;
+          suppressClick.current = false;
+        }
+        touchRow.current = event.pointerType === 'touch' ? id : null;
         if ((!latest.current.selection && !latest.current.onHold) || event.pointerType !== 'touch' || event.button !== 0
           || isInteractiveTarget(event)) return;
         cancelPress();
@@ -407,6 +425,7 @@ export function useListKeys(options: UseListKeysOptions): { getRowProps(id: stri
           id, x: event.clientX, y: event.clientY,
           timer: setTimeout(() => {
             press.current = null;
+            if (!row.isConnected || latest.current.enabled === false || !latest.current.ids.includes(id)) return;
             const { selection: sel, setCursor, onHold } = latest.current;
             if (onHold) {
               // No cursor: on a phone it would stay lit (and show its "…") after the menu closes.
@@ -427,8 +446,11 @@ export function useListKeys(options: UseListKeysOptions): { getRowProps(id: stri
         if (start && (Math.abs(event.clientX - start.x) > LONG_PRESS_TOLERANCE_PX
           || Math.abs(event.clientY - start.y) > LONG_PRESS_TOLERANCE_PX)) cancelPress();
       },
+      onContextMenu: (event) => {
+        if (latest.current.onHold && touchRow.current === id && !isInteractiveTarget(event)) event.preventDefault();
+      },
       onPointerUp: () => cancelPress(),
-      onPointerCancel: () => cancelPress(),
+      onPointerCancel: () => { touchRow.current = null; cancelPress(); },
     };
   };
 

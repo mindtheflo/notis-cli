@@ -62,7 +62,7 @@ export function useHeightFollowsState(holder: RefObject<HTMLElement | null>, sta
   surfaceOf?: (holder: HTMLElement) => HTMLElement | null): void {
   const last = useRef<{ state: string | null; height: number } | null>(null);
   const moving = useRef<{ animation: Animation; to: number; endsAt: number } | null>(null);
-  const observed = useRef<{ observer: ResizeObserver; parts: Element[] } | null>(null);
+  const observed = useRef<{ stop: () => void; parts: Element[] } | null>(null);
   const stateNow = useRef(state);
   stateNow.current = state;
   const pick = useRef(surfaceOf);
@@ -103,7 +103,7 @@ export function useHeightFollowsState(holder: RefObject<HTMLElement | null>, sta
     // One state only (the Desktop overlay, a computer's quick box): nothing is read from the page.
     if (!state) {
       last.current = null;
-      observed.current?.observer.disconnect();
+      observed.current?.stop();
       observed.current = null;
       return;
     }
@@ -121,11 +121,21 @@ export function useHeightFollowsState(holder: RefObject<HTMLElement | null>, sta
     const parts = Array.from(surface.children);
     const watched = observed.current;
     if (watched && watched.parts.length === parts.length && watched.parts.every((part, index) => part === parts[index])) return;
-    watched?.observer.disconnect();
+    watched?.stop();
     // Only a part's height counts: a part only wider or narrower (the padding moving between the two states) leaves
     // the move alone, so it is never restarted frame after frame.
     const heights = new WeakMap<Element, number>();
     parts.forEach((part) => heights.set(part, part.getBoundingClientRect().height));
+    // A height animation changes the space available to the chat above. Starting it during
+    // observer delivery causes a second layout in WebKit. Coalesce changes before the next paint.
+    let pending: number | null = null;
+    const measure = () => {
+      pending = null;
+      const now = surfaceNow();
+      if (now !== surface || !stateNow.current || !last.current) return;
+      if (!moving.current && Math.abs(now.getBoundingClientRect().height - last.current.height) < 1) return;
+      follow(now, true);
+    };
     const observer = new ResizeObserver((entries) => {
       let grew = false;
       for (const entry of entries) {
@@ -134,19 +144,19 @@ export function useHeightFollowsState(holder: RefObject<HTMLElement | null>, sta
         heights.set(entry.target, height);
         if (before === undefined || Math.abs(before - height) >= 1) grew = true;
       }
-      if (!grew) return;
-      const now = surfaceNow();
-      if (!now || !stateNow.current || !last.current) return;
-      const natural = moving.current ? null : now.getBoundingClientRect().height;
-      if (natural !== null && Math.abs(natural - last.current.height) < 1) return;
-      follow(now, true);
+      if (grew && pending === null) pending = requestAnimationFrame(measure);
     });
     parts.forEach((part) => observer.observe(part));
-    observed.current = { observer, parts };
+    observed.current = { parts, stop() {
+      observer.disconnect();
+      if (pending !== null) cancelAnimationFrame(pending);
+    } };
   });
   useEffect(() => () => {
-    observed.current?.observer.disconnect();
+    observed.current?.stop();
+    observed.current = null;
     moving.current?.animation.cancel();
+    moving.current = null;
   }, []);
 }
 
