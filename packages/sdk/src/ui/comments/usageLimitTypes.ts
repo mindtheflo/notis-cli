@@ -33,7 +33,7 @@ export interface UsageLimitFallbackCandidate {
 
 /** A thread snoozed on a usage limit. */
 export interface UsageLimitSnooze {
-  status: 'snoozed';
+  status: 'snoozed' | 'resuming';
   provider: string;
   harness: string;
   /** "Claude Code", "Codex", "Antigravity". */
@@ -122,14 +122,15 @@ function fallbackCandidateOf(row: Record<string, unknown>): UsageLimitFallbackCa
 export function usageLimitSnoozeOf(value: unknown): UsageLimitSnooze | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const row = value as Record<string, unknown>;
-  if (row.status !== 'snoozed' || row.active === false) return null;
+  const status = row.status === 'snoozed' || row.status === 'resuming' ? row.status : null;
+  if (!status || row.active === false) return null;
   const text = (field: unknown) => (typeof field === 'string' ? field : '');
   const queued = Array.isArray(row.queued_messages)
     ? row.queued_messages.map(queuedMessageOf).filter((item): item is UsageLimitQueuedMessage => item !== null)
     : undefined;
   const count = typeof row.queued_count === 'number' && Number.isFinite(row.queued_count) ? Math.max(0, Math.floor(row.queued_count)) : (queued?.length ?? 0);
   return {
-    status: 'snoozed',
+    status,
     provider: text(row.provider),
     harness: text(row.harness),
     engine_label: text(row.engine_label) || text(row.harness) || text(row.provider),

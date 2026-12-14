@@ -104,24 +104,77 @@ export function usageLimitHeldReply(snooze: UsageLimitSnooze | null | undefined,
   return Number.isFinite(since) && Number.isFinite(at) && at >= since;
 }
 
-/** One action at a time: the pressed one shows as pending, a refusal says so in place. */
-function useUsageLimitRun(run: UsageLimitRun | null) {
-  const [pending, setPending] = useState<UsageLimitAction | null>(null);
-  const [failed, setFailed] = useState(false);
+const activeUsageLimitActions = new Map<string, UsageLimitAction>();
+const activeUsageLimitListeners = new Set<() => void>();
+const notifyUsageLimitLock = () => { activeUsageLimitListeners.forEach(fn => fn()); };
+const subscribeUsageLimitLock = (fn: () => void) => {
+  activeUsageLimitListeners.add(fn);
+  return () => { activeUsageLimitListeners.delete(fn); };
+};
+
+function usageLimitLockKey(
+  snooze: Pick<UsageLimitSnooze, 'thread_id' | 'snoozed_at' | 'comment_root_ids'>,
+): string | null {
+  const tid = typeof snooze.thread_id === 'string' ? snooze.thread_id.trim() : '';
+  const at = typeof snooze.snoozed_at === 'string' ? snooze.snoozed_at.trim() : '';
+  if (tid) return `thread::${tid}::${at}`;
+  const roots = Array.isArray(snooze.comment_root_ids) && snooze.comment_root_ids.length > 0
+    ? [...snooze.comment_root_ids].sort().join(',')
+    : '';
+  if (!at && !roots) return null;
+  return `roots::${roots}::${at}`;
+}
+
+/** One action at a time per snooze across strip and reply note: the pressed one shows as pending, a refusal says so in place. */
+function useUsageLimitRun(run: UsageLimitRun | null, lockKey: string | null) {
+  const [localPendingState, setLocalPendingState] = useState<{ key: string | null; action: UsageLimitAction } | null>(null);
+  const [sharedPending, setSharedPending] = useState<UsageLimitAction | null>(
+    () => (lockKey ? (activeUsageLimitActions.get(lockKey) ?? null) : null),
+  );
+  const [failedState, setFailedState] = useState<{ key: string | null; value: boolean }>({ key: lockKey, value: false });
   const live = useRef(true);
+  const currentKeyRef = useRef(lockKey);
+  currentKeyRef.current = lockKey;
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  useEffect(() => {
+    setFailedState(prev => (prev.key === lockKey ? prev : { key: lockKey, value: false }));
+    if (!lockKey) {
+      setSharedPending(null);
+      return undefined;
+    }
+    const sync = () => { setSharedPending(activeUsageLimitActions.get(lockKey) ?? null); };
+    sync();
+    return subscribeUsageLimitLock(sync);
+  }, [lockKey]);
+  const localPending = localPendingState && localPendingState.key === lockKey ? localPendingState.action : null;
+  const failed = failedState.key === lockKey && failedState.value;
+  const pending = sharedPending ?? localPending;
   const press = async (action: UsageLimitAction, autoResume?: boolean): Promise<boolean> => {
-    if (!run || pending) return false;
-    setPending(action);
-    setFailed(false);
+    if (!run) return false;
+    const capturedKey = lockKey;
+    if (capturedKey ? activeUsageLimitActions.has(capturedKey) : Boolean(localPending)) return false;
+    if (capturedKey) {
+      activeUsageLimitActions.set(capturedKey, action);
+      notifyUsageLimitLock();
+    }
+    setLocalPendingState({ key: capturedKey, action });
+    setFailedState({ key: capturedKey, value: false });
     try {
       await run(action, autoResume);
       return true;
     } catch {
-      if (live.current) setFailed(true);
+      if (live.current && currentKeyRef.current === capturedKey) {
+        setFailedState({ key: capturedKey, value: true });
+      }
       return false;
     } finally {
-      if (live.current) setPending(null);
+      if (capturedKey && activeUsageLimitActions.get(capturedKey) === action) {
+        activeUsageLimitActions.delete(capturedKey);
+        notifyUsageLimitLock();
+      }
+      if (live.current) {
+        setLocalPendingState(prev => (prev && prev.key === capturedKey ? null : prev));
+      }
     }
   };
   return { pending, failed, press };
@@ -163,17 +216,28 @@ export interface UsageLimitStripProps {
 
 /** The amber strip on a snoozed comment thread's card. */
 export function UsageLimitStrip({ snooze, say, locale, run, now, timeLocale, timeZone }: UsageLimitStripProps) {
-  const { pending, failed, press } = useUsageLimitRun(run);
+  const lockKey = usageLimitLockKey(snooze);
+  const { pending, failed, press } = useUsageLimitRun(run, lockKey);
   // Resume at reset moves at once; the next read of the marks says what the server kept.
   const [autoResume, setAutoResume] = useState(snooze.auto_resume);
-  useEffect(() => { setAutoResume(snooze.auto_resume); }, [snooze.auto_resume]);
+  const lockKeyRef = useRef(lockKey);
+  lockKeyRef.current = lockKey;
+  const snoozeAutoResumeRef = useRef(snooze.auto_resume);
+  snoozeAutoResumeRef.current = snooze.auto_resume;
+  useEffect(() => { setAutoResume(snooze.auto_resume); }, [lockKey, snooze.auto_resume]);
   const headline = usageLimitHeadline(say, snooze, locale, { now, timeLocale, timeZone });
   const hint = snooze.can_switch_to_auto ? usageLimitSwitchHint(say, snooze) : null;
-  const busy = (action: UsageLimitAction) => (pending === action ? 'true' : undefined);
+  const resuming = snooze.status === 'resuming';
+  const locked = Boolean(pending) || resuming;
+  const busy = (action: UsageLimitAction) => (pending === action || (resuming && action === 'resume_now') ? 'true' : undefined);
   const toggle = async () => {
+    if (locked) return;
+    const capturedKey = lockKey;
     const next = !autoResume;
     setAutoResume(next);
-    if (!await press('toggle_auto_resume', next)) setAutoResume(!next);
+    if (!await press('toggle_auto_resume', next)) {
+      if (lockKeyRef.current === capturedKey) setAutoResume(snoozeAutoResumeRef.current);
+    }
   };
   const switchLabel = say('usageLimitSwitchAuto');
   return (
@@ -189,18 +253,18 @@ export function UsageLimitStrip({ snooze, say, locale, run, now, timeLocale, tim
       </p>
       {run ? (
         <div className="nui-usage-limit-actions" data-part="usage-limit-actions">
-          <Button size="sm" data-action="resume_now" aria-busy={busy('resume_now')} disabled={Boolean(pending)}
+          <Button size="sm" data-action="resume_now" aria-busy={busy('resume_now')} disabled={locked}
             onClick={() => void press('resume_now')}>{say('usageLimitResumeNow')}</Button>
           <Button size="sm" pressed={autoResume} data-action="toggle_auto_resume" aria-busy={busy('toggle_auto_resume')}
-            disabled={Boolean(pending)} onClick={() => void toggle()}>{say('usageLimitAutoResume')}</Button>
+            disabled={locked} onClick={() => void toggle()}>{say('usageLimitAutoResume')}</Button>
           {snooze.can_switch_to_auto ? (
             <Tooltip label={hint ?? switchLabel} disabled={!hint}>
               <Button size="sm" data-action="switch_to_auto" data-hint={hint ?? undefined} aria-busy={busy('switch_to_auto')}
-                aria-label={hint ? `${switchLabel}, ${hint}` : undefined} disabled={Boolean(pending)}
+                aria-label={hint ? `${switchLabel}, ${hint}` : undefined} disabled={locked}
                 onClick={() => void press('switch_to_auto')}>{switchLabel}</Button>
             </Tooltip>
           ) : null}
-          <Button size="sm" variant="ghost" data-action="cancel" aria-busy={busy('cancel')} disabled={Boolean(pending)}
+          <Button size="sm" variant="ghost" data-action="cancel" aria-busy={busy('cancel')} disabled={locked}
             onClick={() => void press('cancel')}>{say('usageLimitStop')}</Button>
         </div>
       ) : null}
@@ -225,7 +289,8 @@ export interface UsageLimitReplyNoteProps {
 
 /** Above a snoozed thread's reply box: the reply waits for the reset, or Resume now. */
 export function UsageLimitReplyNote({ snooze, say, locale, run, now, timeLocale, timeZone }: UsageLimitReplyNoteProps) {
-  const { pending, failed, press } = useUsageLimitRun(run);
+  const { pending, failed, press } = useUsageLimitRun(run, usageLimitLockKey(snooze));
+  const resuming = snooze.status === 'resuming';
   const time = formatUsageLimitReset(snooze.reset_at, locale, { now, timeLocale, timeZone });
   const sentence = time ? say('usageLimitReplyWaitsAt', { engine: snooze.engine_label, time })
     : say('usageLimitReplyWaits', { engine: snooze.engine_label });
@@ -235,8 +300,8 @@ export function UsageLimitReplyNote({ snooze, say, locale, run, now, timeLocale,
     <p className="nui-usage-limit-reply" data-part="usage-limit-reply" onClick={stop} onKeyDown={stop}>
       {before}
       {run ? (
-        <button type="button" className="nui-usage-limit-link" data-action="resume_now" aria-busy={pending ? 'true' : undefined}
-          disabled={Boolean(pending)} onClick={() => void press('resume_now')}>{resume}</button>
+        <button type="button" className="nui-usage-limit-link" data-action="resume_now" aria-busy={pending === 'resume_now' || resuming ? 'true' : undefined}
+          disabled={Boolean(pending) || resuming} onClick={() => void press('resume_now')}>{resume}</button>
       ) : resume}
       {after}
       {failed ? <span role="alert">{` ${say('usageLimitFailed')}`}</span> : null}

@@ -199,6 +199,90 @@ test('the reply box line of a snoozed thread says the reply waits, with Resume n
   assert.equal(frAt.querySelector('[data-part="usage-limit-reply"]')!.textContent, 'Ta réponse attend le retour de Claude Code à 14:20, ou Reprendre maintenant.');
 });
 
+test('when server snooze status is resuming, strip and reply note lock actions and mark Resume now busy', async () => {
+  const resuming = { ...SNOOZE, status: 'resuming' as const };
+  const strip = await mount(<UsageLimitStrip snooze={resuming} say={sayIn('en')} locale="en" run={async () => undefined} {...TIME} />);
+  assert.equal(action(strip, 'resume_now')!.getAttribute('aria-busy'), 'true');
+  for (const name of ['resume_now', 'toggle_auto_resume', 'switch_to_auto', 'cancel'] as const) {
+    assert.equal(action(strip, name)!.disabled, true, `${name} stays disabled while resuming`);
+  }
+  const note = await mount(<UsageLimitReplyNote snooze={resuming} say={sayIn('en')} locale="en" run={async () => undefined} {...TIME} />);
+  const link = note.querySelector<HTMLButtonElement>('[data-action="resume_now"]')!;
+  assert.equal(link.disabled, true);
+  assert.equal(link.getAttribute('aria-busy'), 'true');
+});
+
+test('UsageLimitStrip and UsageLimitReplyNote share one in-flight action lock per snooze', async () => {
+  const dispatched: UsageLimitAction[] = [];
+  let finish: (() => void) | null = null;
+  const run: UsageLimitRun = (name) => {
+    dispatched.push(name);
+    return new Promise<void>((resolve) => { finish = resolve; });
+  };
+  const shared = { ...SNOOZE, thread_id: 'thread-shared-lock', comment_root_ids: ['root-shared-1'] };
+  const host = await mount(
+    <>
+      <UsageLimitStrip snooze={shared} say={sayIn('en')} locale="en" run={run} {...TIME} />
+      <UsageLimitReplyNote snooze={shared} say={sayIn('en')} locale="en" run={run} {...TIME} />
+    </>,
+  );
+  const stopBtn = host.querySelector<HTMLButtonElement>('[data-part="usage-limit-actions"] [data-action="cancel"]')!;
+  const replyResumeBtn = host.querySelector<HTMLButtonElement>('[data-part="usage-limit-reply"] [data-action="resume_now"]')!;
+  assert.equal(replyResumeBtn.disabled, false);
+
+  await click(stopBtn);
+  assert.deepEqual(dispatched, ['cancel']);
+  assert.equal(replyResumeBtn.disabled, true, 'reply note Resume now must lock while strip Stop is in flight');
+  assert.equal(replyResumeBtn.getAttribute('aria-busy'), null, 'reply note must not show resume_now busy during cancel');
+
+  // Even a direct click while locked must not dispatch a second concurrent action.
+  await click(replyResumeBtn);
+  assert.deepEqual(dispatched, ['cancel']);
+
+  await act(async () => { finish!(); });
+  assert.equal(replyResumeBtn.disabled, false, 'reply note unlocks once Stop settles');
+
+  // Adding another comment root to the same snoozed thread must NOT break the shared lock.
+  const grown = { ...shared, comment_root_ids: ['root-shared-1', 'root-shared-2'] };
+  await click(stopBtn);
+  assert.deepEqual(dispatched, ['cancel', 'cancel']);
+  await act(async () => {
+    root!.render(
+      <>
+        <UsageLimitStrip snooze={grown} say={sayIn('en')} locale="en" run={run} {...TIME} />
+        <UsageLimitReplyNote snooze={grown} say={sayIn('en')} locale="en" run={run} {...TIME} />
+      </>,
+    );
+  });
+  const grownReplyBtn = host.querySelector<HTMLButtonElement>('[data-part="usage-limit-reply"] [data-action="resume_now"]')!;
+  assert.equal(grownReplyBtn.disabled, true, 'added comment root must preserve shared in-flight lock');
+  await click(grownReplyBtn);
+  assert.deepEqual(dispatched, ['cancel', 'cancel']);
+  await act(async () => { finish!(); });
+  assert.equal(grownReplyBtn.disabled, false);
+});
+
+test('a rejected toggle from an older snooze does not corrupt a newer snooze instance', async () => {
+  let rejectOld: ((err: Error) => void) | null = null;
+  const run: UsageLimitRun = () => new Promise<void>((_resolve, reject) => { rejectOld = reject; });
+  const s1 = { ...SNOOZE, thread_id: 'thread-iso', snoozed_at: '2026-12-13T10:00:00Z', auto_resume: false };
+  const s2 = { ...SNOOZE, thread_id: 'thread-iso', snoozed_at: '2026-12-13T11:00:00Z', auto_resume: true };
+  const host = await mount(<UsageLimitStrip snooze={s1} say={sayIn('en')} locale="en" run={run} {...TIME} />);
+  await click(action(host, 'toggle_auto_resume')!);
+  assert.equal(action(host, 'toggle_auto_resume')!.getAttribute('aria-pressed'), 'true');
+  // A fresh snooze instance replaces s1 before s1's toggle rejects.
+  await act(async () => {
+    root!.render(<UsageLimitStrip snooze={s2} say={sayIn('en')} locale="en" run={run} {...TIME} />);
+  });
+  assert.equal(action(host, 'toggle_auto_resume')!.getAttribute('aria-pressed'), 'true');
+  assert.equal(action(host, 'toggle_auto_resume')!.disabled, false, 'new snooze must not inherit old snooze lock');
+  await act(async () => { rejectOld!(new Error('old snooze gone')); });
+  assert.equal(action(host, 'toggle_auto_resume')!.getAttribute('aria-pressed'), 'true',
+    'rejected toggle from s1 must not flip s2 auto_resume to false');
+  assert.equal(host.querySelector('[data-part="usage-limit-error"]'), null,
+    'rejected toggle from s1 must not display an alert on s2');
+});
+
 test('Held until reset: the person\'s replies the server holds, by id or words, else those written since the snooze', () => {
   const reply = (over: Partial<CommentRecord>) => ({ recordKey: 'c9', body: 'Also fix the footer', createdAt: '2026-12-13T10:05:00Z',
     agent: null, status: 'Open', ...over }) as unknown as CommentRecord;
@@ -224,6 +308,7 @@ test('a snooze read off the wire: tolerant of missing fields, null for anything 
   assert.equal(bare.reset_at, null);
   assert.equal(bare.quota_kind, 'unknown');
   assert.equal(usageLimitSnoozeOf({ ...SNOOZE, queued_count: -3 })!.queued_count, 0);
+  assert.equal(usageLimitSnoozeOf({ status: 'resuming', harness: 'codex' })!.status, 'resuming');
 });
 
 test('the switch hint reads the flat fallback fields the server writes (build_usage_limit_snooze_payload)', () => {
