@@ -367,3 +367,37 @@ test('desktop: menus and popovers carry no phone attribute and draw no veil', as
     assert.equal(shadow.querySelector('[data-nui-phone-veil]'), null, kind);
   }
 });
+
+test('a phone menu is the Portal\'s one iOS 26 menu: name first, glyph trailing, 22px glass card, 16px highlight, 8px group band', () => {
+  // The card and the held-row menu share the Portal's menu radius and Liquid Glass rim (globals.css --notis-glass-rim).
+  assert.match(toolkitCss, /\.nui-menu\[data-nui-phone="menu"\] \{[^}]*padding: 6px; border-radius: var\(--notis-menu-radius, 22px\);/);
+  assert.match(toolkitCss, /\.nui-menu\[data-nui-phone="menu"\] \{[^}]*box-shadow: inset 0 1px 0 hsl\(0 0% 100% \/ \.55\), inset 0 0 0 \.5px hsl\(0 0% 0% \/ \.06\)/);
+  assert.match(toolkitCss, /\.nui-menu\[data-nui-lift\] \{[^}]*padding: 6px; border-radius: var\(--notis-menu-radius, 22px\);/);
+  assert.doesNotMatch(toolkitCss, /\.nui-menu\[data-nui-lift\] \.nui-menu-item \{/, 'the held menu\'s rows are the phone card\'s, not their own');
+  // The name first and whatever icon the item was given at the trailing edge; only a check leads, a caret ends.
+  assert.match(toolkitCss, /\.nui-menu\[data-nui-phone\] \.nui-menu-item > \.nui-menu-label \{ order: 1; flex: 1; \}/);
+  assert.match(toolkitCss, /\.nui-menu\[data-nui-phone\] \.nui-menu-item > :not\(\.nui-menu-label, \.nui-menu-keys, \.nui-menu-check, \.nui-menu-caret\) \{ order: 2; margin-left: auto; flex-shrink: 0; \}/);
+  assert.match(toolkitCss, /\.nui-menu\[data-nui-phone\] \.nui-menu-item > \.nui-menu-check \{ order: 0; margin-left: 0; \}/);
+  assert.match(toolkitCss, /\.nui-menu\[data-nui-phone\] \.nui-menu-item \{ border-radius: 16px; \}/);
+  assert.match(toolkitCss, /\.nui-menu\[data-nui-phone\] \.nui-menu-sep \{ height: 8px; margin: 6px -6px; border: 0; background: hsl\(var\(--foreground\) \/ \.06\); \}/);
+  // The blurred list behind a held row keeps its colours: a green unread bar never smears neon down the edge.
+  assert.match(toolkitCss, /\.nui-lift-pane \{[^}]*backdrop-filter: blur\(14px\) saturate\(1\);/);
+  assert.match(toolkitCss, /:is\(\.dark, \[data-notis-theme="dark"\]\) \.nui-lift-pane, :host\(\[data-notis-theme="dark"\]\) \.nui-lift-pane \{ background: rgb\(0 0 0 \/ \.4\); \}/);
+});
+
+test('on a touch screen a row tag\'s x keeps its look and takes a 32px finger target', () => {
+  assert.match(toolkitCss, /@media \(pointer: coarse\) \{ \.nui-row-tag-x \{ position: relative; \} \.nui-row-tag-x::after \{ content: ""; position: absolute; inset: -7px; \} \}/);
+  // The tags clip their overflow, so they keep room for that area inside their own box (4px above and below a 24px tag,
+  // 6px past the last x, 8px between tags and wrapped lines): no x's area is clipped or overlaps a neighbour's.
+  const tags = toolkitCss.match(/@media \(pointer: coarse\) \{\n {2}\.nui-row-tags:has\(\.nui-row-tag-x\) \{[^}]*\}/)?.[0] ?? '';
+  assert.match(tags, /gap: 8px;/);
+  assert.match(tags, /padding-top: 4px; padding-right: 6px; padding-bottom: 4px;/);
+  assert.match(tags, /margin-top: -4px; margin-bottom: -4px;/);
+  assert.doesNotMatch(tags, /padding-left|padding: /, 'the wrapped line keeps its 32px indent');
+});
+
+test('a phone menu sheet keeps its 6px side padding (only its top and bottom are set again)', () => {
+  assert.match(toolkitCss, /\.nui-menu\[data-nui-phone="sheet"\] \{ padding-left: 6px; padding-right: 6px; \}/);
+  assert.doesNotMatch(toolkitCss, /\.nui-menu\[data-nui-phone="sheet"\] \{ max-height:[^}]*padding: 6px 0;/);
+  assert.match(toolkitCss, /\.nui-menu\[data-nui-phone="sheet"\] \{ max-height:[^}]*padding-top: 6px; padding-bottom: 6px; \}/);
+});
