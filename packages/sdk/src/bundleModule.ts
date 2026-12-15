@@ -32,8 +32,7 @@ const REACT_DATA_SHIMS: Record<string, string> = {
   'react-dom/client': `data:text/javascript,${encodeURIComponent(REACT_DOM_CLIENT_SHIM_CODE)}`,
 };
 
-const REACT_SIDE_EFFECT_IMPORT = /\bimport\s*(["'])(react-dom\/client|react-dom|react\/jsx-dev-runtime|react\/jsx-runtime|react)\1;?/g;
-const REACT_FROM_IMPORT = /\bfrom\s*(["'])(react-dom\/client|react-dom|react\/jsx-dev-runtime|react\/jsx-runtime|react)\1/g;
+const REACT_IMPORT = /\b(import|from)\s*(["'])(react-dom\/client|react-dom|react\/jsx-dev-runtime|react\/jsx-runtime|react)\2;?/g;
 
 function canCreateBlobUrl(): boolean {
   return typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && typeof Blob !== 'undefined';
@@ -185,14 +184,12 @@ export function rewriteBundleImports(
 export function rewriteReactImports(source: string, options: RewriteBundleImportsOptions = {}): string {
   if (!source.includes('react')) return source;
   const preferBlob = Boolean(options.preferBlobShims);
-  // Two single-pass regexes replace all five React specifiers (side-effect imports and `from` clauses).
-  return source
-    .replace(REACT_SIDE_EFFECT_IMPORT, (_match, _quote: string, specifier: string) => (
-      `import "${getReactShimUrl(specifier, preferBlob)}";`
-    ))
-    .replace(REACT_FROM_IMPORT, (_match, _quote: string, specifier: string) => (
-      `from "${getReactShimUrl(specifier, preferBlob)}"`
-    ));
+  // Single pass replaces both side-effect imports and `from` clauses across all five React specifiers.
+  return source.replace(REACT_IMPORT, (match, keyword: string, _quote: string, specifier: string) => {
+    const url = getReactShimUrl(specifier, preferBlob);
+    if (keyword === 'import') return `import "${url}";`;
+    return match.endsWith(';') ? `from "${url}";` : `from "${url}"`;
+  });
 }
 
 export function resolveBundleRouteExport(
