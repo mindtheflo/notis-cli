@@ -130,9 +130,10 @@ function focusItem(panel: HTMLElement | null, which: 'first' | 'last' | 'next' |
   next?.focus({ preventScroll: false });
 }
 
-function MenuPanel({ open, anchor, side, align, label, className, tree, onKeyDownExtra, children, layerRoot, id, sub = false,
+function MenuPanel({ open, closing = false, onExited, anchor, side, align, label, className, tree, onKeyDownExtra, children, layerRoot, id, sub = false,
   onVeilPress }: {
-  open: boolean; anchor: React.RefObject<HTMLElement | null>; side: Side; align: Align; label?: Words | string;
+  open: boolean; closing?: boolean; onExited?: () => void;
+  anchor: React.RefObject<HTMLElement | null>; side: Side; align: Align; label?: Words | string;
   className?: string; tree: MenuTree; onKeyDownExtra?: (event: ReactKeyboardEvent<HTMLDivElement>) => boolean;
   children: ReactNode; layerRoot: HTMLElement | null; id: string; sub?: boolean;
   /** On a phone, a press on the veil or scrim behind the panel: closes this panel only. */
@@ -147,12 +148,35 @@ function MenuPanel({ open, anchor, side, align, label, className, tree, onKeyDow
   // while it is open, so an option turning on or a list loading never swaps a card for a sheet under the finger.
   const [content, setContent] = useState<{ items: number; hasField: boolean } | null>(null);
   const lifted = tree.lift && !sub;
+  const present = open || closing;
+  const exited = useLatest(onExited);
+  useIsoLayoutEffect(() => {
+    if (!closing) return;
+    const panel = panelRef.current;
+    if (!panel?.animate || panel.ownerDocument.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      exited.current?.();
+      return;
+    }
+    // Fade the panes individually. Opacity on their parent makes it a backdrop root
+    // and cuts the blur off immediately. Implicit starting frames also handle a quick tap during entry.
+    const timing = { duration: 190, easing: 'ease-out', fill: 'forwards' } as const;
+    const card = panel.animate([{ opacity: 0, transform: 'scale(.85)' }], timing);
+    const panes = Array.from(veilRef.current?.children ?? [], pane => pane.animate([{ opacity: 0 }], timing));
+    let active = true;
+    const finish = () => { if (active) exited.current?.(); };
+    void card.finished.then(finish, finish);
+    return () => {
+      active = false;
+      card.cancel();
+      for (const pane of panes) pane.cancel();
+    };
+  }, [closing, exited]);
   const presentation = lifted ? 'menu' : menuPresentation(tree.phone, { ...(content ?? { items: 0, hasField: false }), sub });
-  const hole = useLiftWindow(anchor, open && !!layerRoot && lifted, onVeilPress);
+  const hole = useLiftWindow(anchor, present && !!layerRoot && lifted, onVeilPress);
   const lift = lifted && hole ? liftPlacement(hole, anchor.current?.ownerDocument.defaultView?.innerHeight ?? 0) : null;
-  const { style: floatingStyle, side: placedSide } = useFloatingStyle(open && !!layerRoot && presentation !== 'sheet', anchor,
+  const { style: floatingStyle, side: placedSide } = useFloatingStyle(present && !!layerRoot && presentation !== 'sheet', anchor,
     panelRef, { side: lift?.side ?? side, align, offset: lifted ? 10 : side === 'right' || side === 'left' ? 2 : 4 });
-  const frame = usePhoneFrame(panelRef, open && !!layerRoot && presentation !== null, presentation === 'sheet');
+  const frame = usePhoneFrame(panelRef, present && !!layerRoot && presentation !== null, presentation === 'sheet');
   const style = { ...phonePanelStyle(presentation, floatingStyle, placedSide, align), ...frame.panel,
     ...(lift ? { maxHeight: lift.maxHeight } : {}) };
   useIsoLayoutEffect(() => {
@@ -183,7 +207,7 @@ function MenuPanel({ open, anchor, side, align, label, className, tree, onKeyDow
   const panelContext = useMemo<PanelContextValue>(() => ({ tree, openSub, setOpenSub, panel: () => panelRef.current }),
     [tree, openSub]);
 
-  if (!open || !layerRoot) return null;
+  if (!present || !layerRoot) return null;
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing) return;
@@ -239,7 +263,7 @@ function MenuPanel({ open, anchor, side, align, label, className, tree, onKeyDow
     <>
       {presentation ? (
         <div ref={veilRef} className="nui-phone-veil" data-nui-phone-veil={lifted ? 'lift' : presentation}
-          aria-hidden="true" style={frame.veil}>
+          aria-hidden="true" inert={closing || undefined} style={frame.veil}>
           {lifted && hole ? <LiftVeil hole={hole} /> : null}
         </div>
       ) : null}
@@ -254,7 +278,8 @@ function MenuPanel({ open, anchor, side, align, label, className, tree, onKeyDow
             tabIndex={-1}
             data-notis-escape-owned=""
             data-notis-floating=""
-            data-state="open"
+            inert={closing || undefined}
+            data-state={closing ? 'closing' : 'open'}
             data-side={placedSide}
             data-nui-phone={presentation ?? undefined}
             data-nui-lift={flag(lifted)}
@@ -512,7 +537,12 @@ function useMenuAccelerators({ id, enabled, children, open, target }: {
 function MenuRoot({ trigger, anchor, children, align = 'start', side = 'bottom', label, open: controlledOpen,
   onOpenChange, className, accelerators = true, lift: liftProp = false }: MenuProps) {
   const [uncontrolled, setUncontrolled] = useState(false);
-  const open = controlledOpen ?? uncontrolled;
+  const requested = controlledOpen ?? uncontrolled;
+  // A held row can own the lifetime of the whole Menu (it renders <Menu open> until
+  // onOpenChange). Release it after the visual exit. Also retain a controlled true → false.
+  const [dismissing, setDismissing] = useState(false);
+  const [retained, setRetained] = useState(false);
+  const open = requested && !dismissing;
   const triggerRef = useRef<HTMLElement | null>(null);
   const pinned = usePinnedLayerRoot();
   const [layerRoot, setLayerRoot] = useState<HTMLElement | null>(null);
@@ -521,18 +551,34 @@ function MenuRoot({ trigger, anchor, children, align = 'start', side = 'bottom',
   const latest = useLatest({ onOpenChange, controlled: controlledOpen !== undefined });
   const panels = useRef(new Set<HTMLElement>()).current;
   const lift = liftProp && !trigger;
+  const closing = lift && retained && !open;
+  useIsoLayoutEffect(() => {
+    if (lift && open && layerRoot) setRetained(true);
+    else if (!lift) setRetained(false);
+  }, [lift, open, layerRoot]);
   const phoneWidth = usePhoneLatch(open);
   const phone = phoneWidth || lift;
   if (!trigger) triggerRef.current = resolveAnchor(anchor);
   useMenuAccelerators({
-    id, enabled: accelerators, children, open,
+    id, enabled: accelerators, children, open: open || closing,
     target: () => (trigger ? triggerRef.current : resolveAnchor(anchor)),
   });
 
   const setOpen = useCallback((next: boolean) => {
+    if (!next && lift && retained) {
+      setDismissing(true);
+      return;
+    }
     if (!latest.current.controlled) setUncontrolled(next);
     latest.current.onOpenChange?.(next);
-  }, [latest]);
+  }, [latest, lift, retained]);
+  const onExited = () => {
+    setRetained(false);
+    setDismissing(false);
+    if (!dismissing || !requested) return;
+    if (!latest.current.controlled) setUncontrolled(false);
+    latest.current.onOpenChange?.(false);
+  };
 
   const tree = useMemo<MenuTree>(() => ({
     isOpen: open,
@@ -595,7 +641,7 @@ function MenuRoot({ trigger, anchor, children, align = 'start', side = 'bottom',
   return (
     <TreeContext.Provider value={tree}>
       {triggerNode}
-      <MenuPanel open={open} anchor={triggerRef} side={side} align={align} label={label} className={className}
+      <MenuPanel open={open} closing={closing} onExited={onExited} anchor={triggerRef} side={side} align={align} label={label} className={className}
         tree={tree} layerRoot={layerRoot} id={id} onVeilPress={() => tree.close()}>
         {children}
       </MenuPanel>

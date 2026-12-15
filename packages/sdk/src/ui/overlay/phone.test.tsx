@@ -401,3 +401,47 @@ test('a phone menu sheet keeps its 6px side padding (only its top and bottom are
   assert.doesNotMatch(toolkitCss, /\.nui-menu\[data-nui-phone="sheet"\] \{ max-height:[^}]*padding: 6px 0;/);
   assert.match(toolkitCss, /\.nui-menu\[data-nui-phone="sheet"\] \{ max-height:[^}]*padding-top: 6px; padding-bottom: 6px; \}/);
 });
+
+test('a lifted menu goes inert, fades each pane, and releases the held row after the card exits', async () => {
+  viewport('phone');
+  let finish!: () => void;
+  const finished = new Promise<void>(resolve => { finish = resolve; });
+  const proto = dom.window.HTMLElement.prototype;
+  const previous = proto.animate;
+  const targets: HTMLElement[] = [];
+  proto.animate = function (_, timing) {
+    targets.push(this);
+    assert.equal((timing as KeyframeAnimationOptions).duration, 190);
+    return { finished, cancel() {} } as unknown as Animation;
+  };
+  let released = 0;
+  function Held() {
+    const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+    const [held, setHeld] = useState(true);
+    return <>
+      <button ref={setAnchor} id="held">Row</button>
+      {anchor && held && <Menu anchor={anchor} open lift onOpenChange={() => { released++; setHeld(false); }}>
+        <Menu.Item>Choose</Menu.Item>
+      </Menu>}
+    </>;
+  }
+  try {
+    const { shadow } = await mountInShadow(<Held />);
+    const anchor = shadow.getElementById('held')!;
+    const menu = menuOf(shadow)!;
+    await click(menu.querySelector('button')!);
+    assert.equal(menu.dataset.state, 'closing');
+    assert.ok(menu.hasAttribute('inert'));
+    assert.ok(shadow.querySelector('.nui-phone-veil')?.hasAttribute('inert'));
+    assert.equal(targets.filter(el => el.classList.contains('nui-lift-pane')).length, 4);
+    assert.equal(released, 0);
+    await act(async () => finish());
+    assert.equal(released, 1);
+    assert.equal(menuOf(shadow), null);
+    assert.equal(anchor.hasAttribute('data-nui-lifted'), false);
+  } finally {
+    proto.animate = previous;
+    if (root) await act(async () => root!.unmount());
+    root = null;
+  }
+});

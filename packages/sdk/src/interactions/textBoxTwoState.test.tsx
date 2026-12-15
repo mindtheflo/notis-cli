@@ -242,6 +242,20 @@ test('the height follows every change: a change of state, what the box holds gro
     await later(12);
     assert.equal(moves.length, beforeReduced, 'reduced motion goes straight to the new height');
     reduceMotion = false;
+    // Focus can arrive before the keyboard announcement. Catch that in-flight
+    // animation as well as observer and state changes while the dock is moving.
+    natural = 120;
+    act(() => { root.render(<Box state="rest" />); });
+    const beforeRide = moves.length;
+    doc.documentElement.setAttribute('data-keyboard-riding', '');
+    doc.dispatchEvent(new dom.window.Event('notis-keyboard-ride'));
+    assert.equal(moves.at(-1)?.cancelled, true);
+    natural = 165;
+    act(() => { root.render(<Box state="open" />); });
+    resized(95);
+    await later(12);
+    assert.equal(moves.length, beforeRide, 'the viewport alone moves the composer');
+    doc.documentElement.removeAttribute('data-keyboard-riding');
     // While it moves, a part that is only wider or narrower (the padding moving between the states) never restarts it.
     natural = 92;
     await act(async () => { root.render(<Box state="rest" />); });

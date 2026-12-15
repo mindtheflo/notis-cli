@@ -92,6 +92,7 @@ export function useHeightFollowsState(holder: RefObject<HTMLElement | null>, sta
     const height = before ? surface.getBoundingClientRect().height : shown;
     const from = before ? shown : last.current?.height;
     last.current = { state: stateNow.current, height };
+    if (surface.ownerDocument.documentElement.hasAttribute('data-keyboard-riding')) return;
     if (!animate || from === undefined || Math.abs(from - height) < 1) return;
     if (typeof surface.animate !== 'function' || view?.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     // The same end as the move it replaces keeps that move's time left; a new end takes the whole time.
@@ -100,7 +101,15 @@ export function useHeightFollowsState(holder: RefObject<HTMLElement | null>, sta
     const animation = surface.animate([{ height: `${from}px`, overflow: 'hidden' }, { height: `${height}px`, overflow: 'hidden' }],
       { duration, easing: 'ease-out' });
     moving.current = { animation, to: height, endsAt: now() + duration };
-    const done = () => { if (moving.current?.animation === animation) moving.current = null; };
+    // A native announcement can arrive after focus already started opening the box.
+    const stopForKeyboard = () => {
+      if (moving.current?.animation === animation) animation.cancel();
+    };
+    surface.ownerDocument.addEventListener('notis-keyboard-ride', stopForKeyboard, { once: true });
+    const done = () => {
+      surface.ownerDocument.removeEventListener('notis-keyboard-ride', stopForKeyboard);
+      if (moving.current?.animation === animation) moving.current = null;
+    };
     animation.onfinish = done;
     animation.oncancel = done;
   }, []);
