@@ -74,6 +74,11 @@ database holding more than the Site shows.
 navigate like pages (folders, chapters); records that keep coming (leads,
 tickets, logs) belong in the view through `shows`.
 
+Sidebar options on `collection` (none affect pinned record Sites):
+- `where`: fixed native filter narrowing which records appear in the sidebar.
+- `groupBy`: property name or `{ property, groups?, param?, ungroupedLabel? }` on one `select` or `status` property to organize sidebar rows into folders. Clicking a folder with `group.params` (or `groupBy.param`) opens the root view with those params; declared `groups` stay visible when empty, while automatic schema folders appear when they have matching rows.
+- `openChildSpace: true`: promotes any record that owns exactly one child Space into a single 1-level sidebar row that opens that child Space directly instead of nesting it under the record.
+
 ## Write the view
 
 A list beside a reader is one `ListReader`:

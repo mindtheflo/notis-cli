@@ -4,7 +4,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { appFilesDigest, buildArtifact, collectSourceFiles, freezeSourceWorkspace, prepareAppRelease, prepareSelectedBuild, saveSelectedBuild, syncSpaceSdk } from './app-platform.js';
 import { validateProjectBoundary, validateProjectDesign, validateSourceDesign } from './app-boundary-validator.js';
 import { checkStoreShips, collectSelectedSpaceSource, loadSelectedSpace, storeManifest } from './space-source.js';
-import { viewManifestFields } from './space-view-manifest.js';
+import { collectionSidebarManifest, viewManifestFields } from './space-view-manifest.js';
 import { editorsOnlySummary, manifestActions, manifestResources } from './space-audience.js';
 import { usageError } from './errors.js';
 import { assertSourceRoot } from './source-root.js';
@@ -23,9 +23,10 @@ export function requireSpaceIcon(manifest, key) {
 export function generateSpaceManifest(selection) {
   const definition = selection.definition;
   const editorsOnly = editorsOnlySummary(definition);
-  // A record Site pins the entire wire collection. A sidebar preference must
-  // never change that pin, even on an already published Site.
-  const { where, ...collection } = definition.collection || {};
+  // A record Site pins the entire wire collection. Sidebar preferences (`where`,
+  // `groupBy`, `openChildSpace`) must never change that pin, even on an already published Site.
+  const { where, groupBy, openChildSpace, ...collection } = definition.collection || {};
+  const collectionSidebar = collectionSidebarManifest({ groupBy, openChildSpace });
   return { schema: 'notis-space/v1', kind: selection.entry ? 'presentation' : 'container', local_key: selection.key,
     name: definition.name, description: definition.description || '', icon: definition.icon || '', accent: definition.accent || null,
     // Editor-only markers never ride on the copied items: the one editors_only key below carries them.
@@ -49,6 +50,7 @@ export function generateSpaceManifest(selection) {
     ...(definition.store ? { store: storeManifest(definition.store) } : {}),
     readable_context: definition.readableContext || '', collection: definition.collection ? collection : null,
     ...(where !== undefined ? { collection_where: where } : {}),
+    ...(collectionSidebar !== undefined ? { collection_sidebar: collectionSidebar } : {}),
     // V4 declarations are mandatory for every presentation; the wire schema stays v1.
     ...viewManifestFields(definition, { entry: selection.entry, resources: definition.resources || {} }),
     ...(selection.entry ? { presentation: { export_name: 'SpaceView' }, bundle: { js: 'bundle/app.js', css: 'bundle/app.css' } } : {}),

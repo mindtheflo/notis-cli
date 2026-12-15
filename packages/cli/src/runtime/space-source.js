@@ -6,7 +6,7 @@ import { collectSourceFiles, loadAppConfig } from './app-platform.js';
 import { usageError } from './errors.js';
 import { CLOUD_COMPUTER_ROOT, isCloudComputerPath } from './cloud-computer-root.js';
 import { fixtureImageEntries } from './space-test-server.js';
-import { VIEW_DEFINITION_FIELDS, validateCollectionWhere, viewManifestFields } from './space-view-manifest.js';
+import { VIEW_DEFINITION_FIELDS, validateCollectionSidebar, validateCollectionWhere, viewManifestFields } from './space-view-manifest.js';
 import { editorOnlyColumns, editorsOnlyFlag, withoutMarker } from './space-audience.js';
 import { functionHandlerPaths, validateSpaceFunctions } from './space-functions.js';
 
@@ -330,7 +330,7 @@ export async function loadSelectedSpace(projectDir, selectedKey) {
   validateSpaceFunctions(definition, { entry });
   if (definition.store != null) validateStoreShips(definition.store, selectedKey);
   if (definition.collection) {
-    const unknown = Object.keys(definition.collection).filter(field => !['database', 'titleProperty', 'parentProperty', 'allowCreate', 'where'].includes(field));
+    const unknown = Object.keys(definition.collection).filter(field => !['database', 'titleProperty', 'parentProperty', 'allowCreate', 'where', 'groupBy', 'openChildSpace'].includes(field));
     if (unknown.length || resources[definition.collection.database]?.kind !== 'database' || !definition.collection.titleProperty) {
       throw usageError('A collection needs a declared database binding and title property.');
     }
@@ -354,6 +354,12 @@ export async function loadSelectedSpace(projectDir, selectedKey) {
   }
   // V4 view manifest (path, params, shows, memory, chrome, markdown); required with specVersion 2.
   viewManifestFields(definition, { entry, resources });
+  if (definition.collection && (definition.collection.groupBy !== undefined || definition.collection.openChildSpace !== undefined)) {
+    validateCollectionSidebar(definition.collection, {
+      params: definition.params || {},
+      resource: resources[definition.collection.database] || null,
+    });
+  }
   const markdown = definition.markdown ? resolveDefinitionPath(definition.markdown) : null;
   const fixturePath = definition.verificationFixtures ? resolveDefinitionPath(definition.verificationFixtures) : null;
   // Each function's handler module, by function name: built into functions/index.js, never into the page bundle.

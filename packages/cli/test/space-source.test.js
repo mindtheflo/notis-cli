@@ -746,3 +746,96 @@ test('collection.where validates fixed native filters and emits them in manifest
     }
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('collection.groupBy and openChildSpace emit manifest.collection_sidebar without changing manifest.collection', async () => {
+  const { generateSpaceManifest } = await import('../src/runtime/space-platform.js');
+  const root = fixture();
+  const config = (extra = '', params = `stage: { type: 'enum', description: 'Stage filter', values: ['specing', 'building', 'later', 'shipped'] }`) =>
+    `export default {
+      name: 'Specs',
+      description: 'Specs board',
+      path: 'specs',
+      entry: 'view.tsx',
+      memory: { markdown: false, attachments: false, screenshot: false, snapshots: [] },
+      params: { ${params} },
+      resources: { roadmap: { kind: 'database', key: 'roadmap' } },
+      collection: { database: 'roadmap', titleProperty: 'Name'${extra ? `, ${extra}` : ''} },
+    };`;
+  try {
+    writeFileSync(join(root, 'spaces/a/view.tsx'), 'export default function View() { return null; }\n');
+    writeFileSync(join(root, 'spaces/a/space.config.ts'), config());
+    const ordinary = generateSpaceManifest(await loadSelectedSpace(root, 'a'));
+    assert.equal('collection_sidebar' in ordinary, false);
+
+    // String shorthand for groupBy
+    writeFileSync(join(root, 'spaces/a/space.config.ts'), config(`groupBy: 'Status', openChildSpace: true`));
+    const shorthand = generateSpaceManifest(await loadSelectedSpace(root, 'a'));
+    assert.deepEqual(shorthand.collection, { database: 'roadmap', titleProperty: 'Name' });
+    assert.deepEqual(shorthand.collection_sidebar, { group_by: { property: 'Status' }, open_child_space: true });
+    assert.deepEqual(shorthand, { ...ordinary, collection_sidebar: shorthand.collection_sidebar }, 'Site pin stays identical');
+
+    // Explicit groups with param, icon, values, ungroupedLabel
+    writeFileSync(join(root, 'spaces/a/space.config.ts'), config(`
+      openChildSpace: true,
+      groupBy: {
+        property: 'Status',
+        param: 'stage',
+        ungroupedLabel: 'Other',
+        groups: [
+          { key: 'specing', label: "Spec'ing", icon: 'phosphor:pencil-ruler', values: ["Spec'ing", 'Ready'] },
+          { key: 'building', label: 'Building', icon: 'phosphor:hammer', values: ['Building', 'On Nightly'], params: { stage: 'building' } },
+        ],
+      }
+    `));
+    const explicit = generateSpaceManifest(await loadSelectedSpace(root, 'a'));
+    assert.deepEqual(explicit.collection, { database: 'roadmap', titleProperty: 'Name' });
+    assert.deepEqual(explicit.collection_sidebar, {
+      group_by: {
+        property: 'Status',
+        param: 'stage',
+        ungrouped_label: 'Other',
+        groups: [
+          { key: 'specing', label: "Spec'ing", icon: 'phosphor:pencil-ruler', values: ["Spec'ing", 'Ready'] },
+          { key: 'building', label: 'Building', icon: 'phosphor:hammer', values: ['Building', 'On Nightly'], params: { stage: 'building' } },
+        ],
+      },
+      open_child_space: true,
+    });
+
+    for (const [bad, pattern] of [
+      [`openChildSpace: 'yes'`, /openChildSpace must be true or false/],
+      [`groupBy: ''`, /select or status property/],
+      [`groupBy: { property: 'Status', extra: 1 }`, /unsupported fields/],
+      [`groupBy: { property: 'Status', param: 'missing' }`, /must name a param declared/],
+      [`groupBy: { property: 'Status', groups: [] }`, /list 1 to 50/],
+      [`groupBy: { property: 'Status', groups: [{ key: 'BadKey' }] }`, /lowercase key/],
+      [`groupBy: { property: 'Status', groups: [{ key: '__ungrouped__' }] }`, /lowercase key/],
+      [`groupBy: { property: 'Status', groups: [{ key: 'a' }, { key: 'a' }] }`, /duplicate group key/],
+      [`groupBy: { property: 'Status', groups: [{ key: 'a', icon: 'not-phosphor' }] }`, /Phosphor icon/],
+      [`groupBy: { property: 'Status', groups: [{ key: 'a', values: ['Building', 'building'] }] }`, /distinct option names/],
+      [`groupBy: { property: 'Status', param: 'stage', groups: [{ key: 'unknown_stage' }] }`, /not a valid value for param/],
+      [`groupBy: { property: 'Status', groups: [{ key: 'a', params: { stage: 'bad' } }] }`, /invalid value for param/],
+      [`groupBy: { property: 'Status', groups: [{ key: 'a', params: { missing: 'x' } }] }`, /not a declared param/],
+    ]) {
+      writeFileSync(join(root, 'spaces/a/space.config.ts'), config(bad));
+      await assert.rejects(loadSelectedSpace(root, 'a'), pattern, bad);
+    }
+
+    // Folder links must supply every required view param without a default (Finding #5).
+    const reqParams = `stage: { type: 'enum', description: 'Stage', values: ['specing', 'building'] }, tenant: { type: 'text', description: 'Tenant', required: true }`;
+    for (const [bad, pattern] of [
+      [`groupBy: { property: 'Status', param: 'stage' }`, /missing required view param|must also supply required view param/],
+      [`groupBy: { property: 'Status', param: 'stage', groups: [{ key: 'specing' }] }`, /missing required view param/],
+      [`groupBy: { property: 'Status', groups: [{ key: 'specing', params: { stage: 'specing' } }] }`, /missing required view param/],
+    ]) {
+      writeFileSync(join(root, 'spaces/a/space.config.ts'), config(bad, reqParams));
+      await assert.rejects(loadSelectedSpace(root, 'a'), pattern, bad);
+    }
+    writeFileSync(join(root, 'spaces/a/space.config.ts'), config(
+      `groupBy: { property: 'Status', groups: [{ key: 'specing', params: { stage: 'specing', tenant: 'acme' } }] }`,
+      reqParams,
+    ));
+    const complete = generateSpaceManifest(await loadSelectedSpace(root, 'a'));
+    assert.deepEqual(complete.collection_sidebar.group_by.groups[0].params, { stage: 'specing', tenant: 'acme' });
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

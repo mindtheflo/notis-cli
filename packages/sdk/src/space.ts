@@ -1170,8 +1170,10 @@ export interface SpaceDefinition {
    * Lists the database's records as sidebar rows under this Space. Only for a short list people navigate
    * like pages (folders, chapters); a database that keeps growing belongs in the view's `shows` instead.
    * Optional `where` narrows which records appear in the sidebar (fixed native filter values only, no params).
+   * Optional `groupBy` organizes sidebar records into folders derived from one `select` or `status` property.
+   * Optional `openChildSpace` opens a record's single child Space directly as a 1-level sidebar row.
    */
-  collection?: { database: string; titleProperty: string; parentProperty?: string; allowCreate?: boolean; where?: NativeFilter };
+  collection?: SpaceCollection;
   /**
    * What ships to the Store when this Space is published as a root (truths SPC-150 to SPC-152). Declared on the root's
    * own definition; publishing is refused until it is.
@@ -1181,6 +1183,60 @@ export interface SpaceDefinition {
   sourceIncludes?: string[];
   /** Explicit synthetic action cases for offline render verification. */
   verificationFixtures?: string;
+}
+
+/** One sidebar folder declared under `collection.groupBy.groups`. */
+export interface SpaceCollectionGroup {
+  /** Stable lowercase slug for this folder (`[a-z0-9][a-z0-9_-]{0,63}`). */
+  key: string;
+  /** Display label in the sidebar; defaults to `key` when omitted. */
+  label?: string;
+  /** Optional Phosphor icon (`'phosphor:<kebab-name>'`) shown on the folder row. */
+  icon?: string;
+  /**
+   * Select/status option names (or option IDs) grouped under this folder. When omitted, matches the single option
+   * whose label or ID equals `key` (case-insensitively).
+   */
+  values?: string[];
+  /**
+   * View params applied when clicking this folder row (keys must be declared in `params`).
+   * When omitted and `groupBy.param` is declared, defaults to `{ [groupBy.param]: key }`.
+   */
+  params?: Record<string, string | number | boolean>;
+}
+
+/** Organizes a collection's sidebar rows into folders derived from one `select` or `status` property. */
+export interface SpaceCollectionGroupBy {
+  /** Property key or display name of a `select` or `status` property on the collection database. */
+  property: string;
+  /**
+   * Explicit ordered sidebar folders (stay visible even when empty). When omitted, one folder per non-empty option
+   * in the property's schema order is shown.
+   */
+  groups?: SpaceCollectionGroup[];
+  /**
+   * Optional declared view param name set to each folder's `key` when that folder is clicked (unless the group
+   * declares its own `params`).
+   */
+  param?: string;
+  /** Label for records whose property is empty or matches no explicit group. */
+  ungroupedLabel?: string;
+}
+
+/** Collection declaration for sidebar record rows under a Space. */
+export interface SpaceCollection {
+  database: string;
+  titleProperty: string;
+  parentProperty?: string;
+  allowCreate?: boolean;
+  where?: NativeFilter;
+  /** Group sidebar rows into folders derived from one `select` or `status` property. */
+  groupBy?: string | SpaceCollectionGroupBy;
+  /**
+   * When true, a collection record that owns exactly one child Space opens that child Space directly as a single
+   * sidebar row instead of nesting the child Space underneath the record row.
+   */
+  openChildSpace?: boolean;
 }
 
 /**

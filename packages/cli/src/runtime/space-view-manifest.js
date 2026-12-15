@@ -347,6 +347,159 @@ export function validateCollectionWhere(filter) {
   }, where);
 }
 
+const SIDEBAR_GROUP_KEY = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const PHOSPHOR_ICON = /^phosphor:[a-z0-9]+(-[a-z0-9]+)*$/;
+const MAX_SIDEBAR_GROUPS = 50;
+const MAX_SIDEBAR_GROUP_VALUES = 100;
+const MAX_SIDEBAR_GROUP_PARAMS = 10;
+
+/**
+ * Canonical manifest shape for `manifest.collection_sidebar`, kept outside `manifest.collection`
+ * so record Site pins never change when sidebar presentation preferences change.
+ */
+export function collectionSidebarManifest(collection) {
+  if (!plain(collection)) return undefined;
+  const hasGroupBy = collection.groupBy !== undefined;
+  const hasOpenChildSpace = collection.openChildSpace !== undefined;
+  if (!hasGroupBy && !hasOpenChildSpace) return undefined;
+  const out = {};
+  if (hasGroupBy) {
+    const raw = typeof collection.groupBy === 'string' ? { property: collection.groupBy } : collection.groupBy;
+    const groupBy = { property: raw.property };
+    if (raw.param !== undefined) groupBy.param = raw.param;
+    if (raw.ungroupedLabel !== undefined) groupBy.ungrouped_label = raw.ungroupedLabel;
+    if (raw.groups !== undefined) {
+      groupBy.groups = raw.groups.map(group => ({
+        key: group.key,
+        ...(group.label !== undefined ? { label: group.label } : {}),
+        ...(group.icon !== undefined ? { icon: group.icon } : {}),
+        ...(group.values !== undefined ? { values: [...group.values] } : {}),
+        ...(group.params !== undefined ? { params: { ...group.params } } : {}),
+      }));
+    }
+    out.group_by = groupBy;
+  }
+  if (hasOpenChildSpace) out.open_child_space = collection.openChildSpace;
+  return out;
+}
+
+/**
+ * Validates `collection.groupBy` and `collection.openChildSpace` against the view's declared params
+ * (and against a created database schema when present). Mirrors server/lib/space_view_manifest.py.
+ */
+export function validateCollectionSidebar(collection, { params = {}, resource = null } = {}) {
+  if (!plain(collection)) return;
+  if (collection.openChildSpace !== undefined && typeof collection.openChildSpace !== 'boolean') {
+    throw usageError('collection.openChildSpace must be true or false.');
+  }
+  if (collection.groupBy === undefined) return;
+  const where = 'collection.groupBy';
+  let groupBy;
+  if (typeof collection.groupBy === 'string') {
+    if (!text(collection.groupBy, 200)) throw usageError(`${where}: name a select or status property of the collection database.`);
+    groupBy = { property: collection.groupBy };
+  } else {
+    if (!plain(collection.groupBy)) {
+      throw usageError(`${where}: pass a property name or { property, groups?, param?, ungroupedLabel? }.`);
+    }
+    const extra = Object.keys(collection.groupBy).filter(field => !['property', 'groups', 'param', 'ungroupedLabel'].includes(field));
+    if (extra.length) {
+      throw usageError(`${where}: unsupported fields ${extra.join(', ')}. Use property, groups, param and ungroupedLabel.`);
+    }
+    if (!text(collection.groupBy.property, 200)) {
+      throw usageError(`${where}.property: name a select or status property of the collection database.`);
+    }
+    groupBy = collection.groupBy;
+  }
+  if (resource?.create?.schema) {
+    const schema = resource.create.schema;
+    const isId = plain(schema?.properties) && Object.hasOwn(schema.properties, groupBy.property);
+    const kind = createdPropertyKind(resource, isId ? { property_id: groupBy.property } : { property: groupBy.property }, where);
+    if (kind !== undefined && kind !== 'select') {
+      throw usageError(`${where}: "${groupBy.property}" must be a select or status property.`);
+    }
+  }
+  if (groupBy.ungroupedLabel !== undefined && !text(groupBy.ungroupedLabel, 100)) {
+    throw usageError(`${where}.ungroupedLabel: use 1 to 100 characters.`);
+  }
+  const requiredWithoutDefault = Object.entries(params)
+    .filter(([, decl]) => plain(decl) && decl.required === true && !('default' in decl))
+    .map(([name]) => name);
+  if (groupBy.param !== undefined) {
+    if (typeof groupBy.param !== 'string' || !Object.hasOwn(params, groupBy.param)) {
+      throw usageError(`${where}.param: "${groupBy.param}" must name a param declared in this view's params.`);
+    }
+    if (!['enum', 'text'].includes(params[groupBy.param]?.type)) {
+      throw usageError(`${where}.param: "${groupBy.param}" must be an enum or text param.`);
+    }
+  }
+  if (groupBy.groups === undefined) {
+    if (groupBy.param !== undefined) {
+      const missing = requiredWithoutDefault.filter(name => name !== groupBy.param).sort();
+      if (missing.length) {
+        throw usageError(`${where}.param: folder links must also supply required view param(s) without a default: ${missing.join(', ')}.`);
+      }
+    }
+    return;
+  }
+  if (!Array.isArray(groupBy.groups) || !groupBy.groups.length || groupBy.groups.length > MAX_SIDEBAR_GROUPS) {
+    throw usageError(`${where}.groups: list 1 to ${MAX_SIDEBAR_GROUPS} sidebar folder groups.`);
+  }
+  const seenKeys = new Set();
+  for (const group of groupBy.groups) {
+    if (!plain(group)) throw usageError(`${where}.groups: each group is { key, label?, icon?, values?, params? }.`);
+    const extra = Object.keys(group).filter(field => !['key', 'label', 'icon', 'values', 'params'].includes(field));
+    if (extra.length) {
+      throw usageError(`${where}.groups: unsupported fields ${extra.join(', ')}. Use key, label, icon, values and params.`);
+    }
+    if (typeof group.key !== 'string' || !SIDEBAR_GROUP_KEY.test(group.key) || group.key === '__ungrouped__') {
+      throw usageError(`${where}.groups: each group needs a lowercase key matching [a-z0-9][a-z0-9_-]{0,63}.`);
+    }
+    if (seenKeys.has(group.key)) throw usageError(`${where}.groups: duplicate group key "${group.key}".`);
+    seenKeys.add(group.key);
+    const label = `${where}.groups.${group.key}`;
+    if (group.label !== undefined && !text(group.label, 100)) {
+      throw usageError(`${label}.label: use 1 to 100 characters.`);
+    }
+    if (group.icon !== undefined && (typeof group.icon !== 'string' || !PHOSPHOR_ICON.test(group.icon))) {
+      throw usageError(`${label}.icon: use a Phosphor icon such as "phosphor:folder".`);
+    }
+    if (group.values !== undefined) {
+      if (!Array.isArray(group.values) || !group.values.length || group.values.length > MAX_SIDEBAR_GROUP_VALUES
+        || group.values.some(value => !text(value, 200))
+        || new Set(group.values.map(fold)).size !== group.values.length) {
+        throw usageError(`${label}.values: list 1 to ${MAX_SIDEBAR_GROUP_VALUES} distinct option names or IDs.`);
+      }
+    }
+    if (group.params !== undefined) {
+      if (!plain(group.params) || !Object.keys(group.params).length || Object.keys(group.params).length > MAX_SIDEBAR_GROUP_PARAMS) {
+        throw usageError(`${label}.params: map 1 to ${MAX_SIDEBAR_GROUP_PARAMS} declared view params to scalar values.`);
+      }
+      for (const [paramName, paramValue] of Object.entries(group.params)) {
+        if (!Object.hasOwn(params, paramName)) {
+          throw usageError(`${label}.params: "${paramName}" is not a declared param of this view.`);
+        }
+        if (!(typeof paramValue === 'string' || typeof paramValue === 'boolean' || (typeof paramValue === 'number' && Number.isFinite(paramValue)))
+          || !viewParamValue(params[paramName], paramValue)) {
+          throw usageError(`${label}.params.${paramName}: invalid value for param "${paramName}".`);
+        }
+      }
+      const missing = requiredWithoutDefault.filter(name => !Object.hasOwn(group.params, name)).sort();
+      if (missing.length) {
+        throw usageError(`${label}.params: missing required view param(s) without a default: ${missing.join(', ')}.`);
+      }
+    } else if (groupBy.param !== undefined) {
+      if (!viewParamValue(params[groupBy.param], group.key)) {
+        throw usageError(`${label}: group key "${group.key}" is not a valid value for param "${groupBy.param}".`);
+      }
+      const missing = requiredWithoutDefault.filter(name => name !== groupBy.param).sort();
+      if (missing.length) {
+        throw usageError(`${label}: folder link is missing required view param(s) without a default: ${missing.join(', ')}.`);
+      }
+    }
+  }
+}
+
 function validateShows(name, declaration, params, resources, collection) {
   const where = `shows.${name}`;
   if (!NAME.test(name)) throw usageError(`Shows names are camelCase words; "${name}" is not available.`);
