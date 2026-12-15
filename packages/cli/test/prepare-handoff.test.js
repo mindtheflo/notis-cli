@@ -18,9 +18,10 @@ const verifierFiles = ['release-artifact.js', 'release-intent.js', 'release-chan
 function prepareSource(nativeScript, { verifier = source => source } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'notis-handoff-adapter-'));
   const bundle = validBundle(true);
-  const pkg = { ...bundle.packageManifest, type: 'module', files: ['bin', 'config'],
+  const pkg = { ...bundle.packageManifest, type: 'module', files: ['bin', 'config', 'src'],
     scripts: { build: 'node -e "process.exit(0)"' } };
   for (const sub of ['scripts', 'bin', 'config', 'tmp']) mkdirSync(join(dir, sub));
+  mkdirSync(join(dir, 'src/runtime'), { recursive: true });
   writeFileSync(join(dir, 'package.json'), JSON.stringify(pkg));
   // Match a cloud temp root inside a CommonJS project; the smoke must still
   // create its own install boundary below this ancestor.
@@ -33,6 +34,13 @@ function prepareSource(nativeScript, { verifier = source => source } = {}) {
   }
   writeFileSync(join(dir, 'config/notis_app_boundary_rules.json'), '{}');
   writeFileSync(join(dir, 'bin/check-runtime.js'), '');
+  // The handoff fixture runs offline. Supply the renderer interface that the
+  // native package smoke imports after installing the fixture tarball.
+  writeFileSync(join(dir, 'src/runtime/space-verification.js'), `
+    export async function loadSpaceVerificationRenderer() {
+      return { renderView() {}, compileEmbed() {} };
+    }
+  `);
   writeFileSync(join(dir, 'bin/notis.js'), `if(process.env.GITHUB_TOKEN || process.env.NODE_AUTH_TOKEN)throw Error('Credential leak'); console.log(process.argv.includes('--version') ? '${pkg.version}' : 'fixture help');`);
   const result = spawnSync(process.execPath, [join(root, 'packages/cli/scripts/prepare-handoff.js')], { cwd: dir,
     encoding: 'utf8', env: { ...process.env, GITHUB_TOKEN: 'must-not-enter-native-smoke', NODE_AUTH_TOKEN: 'must-not-enter-native-smoke',

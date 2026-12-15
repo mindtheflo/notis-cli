@@ -154,7 +154,7 @@ export function MultiSelectActionBar({
   /** Remembers where focus is now, unless it is already in the bar, nowhere (the page body) or in a passing popover or
    * menu (the Later menu's field): those close with the selection, so the place from before them is kept. */
   const rememberFocus = (candidate: EventTarget | null) => {
-    if (candidate instanceof HTMLElement && candidate !== document.body && !barRef.current?.contains(candidate)
+    if (candidate instanceof HTMLElement && candidate.localName !== 'body' && !barRef.current?.contains(candidate)
       && !candidate.closest('[role="dialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper]')) {
       focusBeforeBar.current = candidate;
     }
