@@ -4,8 +4,8 @@
  * and focus returns on close.
  */
 
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { fillWords } from '../../words';
 import { ESCAPE_PRIORITY } from '../engine/core';
@@ -81,6 +81,7 @@ function ImageViewerPanel({ images, initialIndex = 0, onClose, actions, onNotice
   const [copied, setCopied] = useState(false);
   const dragStart = useRef({ x: 0, y: 0, tx: 0, ty: 0 });
   const dragged = useRef(false);
+  const finger = useRef<number | null>(null);
   const closeRef = useLatest(onClose);
   const current = images[clampIndex(index, images.length)];
   const zoom = IMAGE_VIEWER_ZOOM_LEVELS[zoomIndex] ?? 1;
@@ -88,12 +89,25 @@ function ImageViewerPanel({ images, initialIndex = 0, onClose, actions, onNotice
 
   const zoomIn = useCallback(() => setZoomIndex((i) => Math.min(i + 1, IMAGE_VIEWER_ZOOM_LEVELS.length - 1)), []);
   const zoomOut = useCallback(() => setZoomIndex((i) => Math.max(i - 1, 0)), []);
-  const resetZoom = useCallback(() => { setZoomIndex(DEFAULT_ZOOM_INDEX); setTranslate({ x: 0, y: 0 }); }, []);
+  const resetZoom = useCallback(() => {
+    finger.current = null;
+    setDragging(false);
+    setZoomIndex(DEFAULT_ZOOM_INDEX);
+    setTranslate(value => value.x || value.y ? { x: 0, y: 0 } : value);
+  }, []);
   const previous = useCallback(() => setIndex((i) => clampIndex(i - 1, images.length)), [images.length]);
   const next = useCallback(() => setIndex((i) => clampIndex(i + 1, images.length)), [images.length]);
 
   useEffect(() => { setIndex((i) => clampIndex(i, images.length)); }, [images.length]);
-  useEffect(() => { resetZoom(); setCopied(false); }, [index, resetZoom]);
+  // A refresh can replace the photo without moving its slot. Fit it before the next paint.
+  useLayoutEffect(() => { resetZoom(); setCopied(false); }, [index, current?.src, resetZoom]);
+  // Returning to fit ends touch panning. A photo must not stay displaced when it can no longer be dragged.
+  useEffect(() => {
+    if (zoom > 1) return;
+    finger.current = null;
+    setDragging(false);
+    setTranslate(value => value.x || value.y ? { x: 0, y: 0 } : value);
+  }, [zoom]);
   useEffect(() => {
     if (!copied) return undefined;
     const timer = setTimeout(() => setCopied(false), COPIED_MS);
@@ -184,6 +198,24 @@ function ImageViewerPanel({ images, initialIndex = 0, onClose, actions, onNotice
     setTranslate({ x: dragStart.current.tx + dx, y: dragStart.current.ty + dy });
   };
   const stopDrag = () => setDragging(false);
+
+  // Mouse drags keep their existing behavior. Capture only the finger panning a magnified photo.
+  const touchStart = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const target = event.target as Element;
+    if (event.pointerType !== 'touch' || !event.isPrimary || target.closest('button')) return;
+    dragged.current = false;
+    if (zoom <= 1) return;
+    // Keep the click on the picture. Capturing on the backdrop would turn a tap into a dismissal.
+    event.preventDefault();
+    finger.current = event.pointerId;
+    try { target.setPointerCapture(event.pointerId); } catch { /* detached target */ }
+    onMouseDown(event);
+  };
+  const touchEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (finger.current !== event.pointerId) return;
+    finger.current = null;
+    stopDrag();
+  };
   const onWheel = (event: ReactWheelEvent) => {
     if (event.deltaY < 0) zoomIn();
     else if (event.deltaY > 0) zoomOut();
@@ -208,6 +240,13 @@ function ImageViewerPanel({ images, initialIndex = 0, onClose, actions, onNotice
     >
       <div
         className={cx('nui-viewer-stage', dragging && 'nui-viewer-dragging')}
+        data-no-swipe=""
+        data-no-swipe-back=""
+        onPointerDown={touchStart}
+        onPointerMove={(event) => { if (finger.current === event.pointerId) onMouseMove(event); }}
+        onPointerUp={touchEnd}
+        onPointerCancel={touchEnd}
+        onLostPointerCapture={touchEnd}
         onMouseDown={onMouseDown}
         onMouseMove={onMouseMove}
         onWheel={onWheel}
@@ -270,7 +309,7 @@ function ImageViewerPanel({ images, initialIndex = 0, onClose, actions, onNotice
           <Icon name={copied ? 'check' : 'link'} />
         </button>
         <span className="nui-viewer-sep" aria-hidden="true" />
-        <button type="button" className="nui-viewer-btn" onClick={onClose}
+        <button type="button" className="nui-viewer-btn nui-viewer-close" onClick={onClose}
           title={t(GALLERY_WORDS.closeHint)} aria-label={t(GALLERY_WORDS.close)}>
           <Icon name="x" />
         </button>

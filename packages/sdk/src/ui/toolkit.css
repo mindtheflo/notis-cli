@@ -1989,6 +1989,22 @@ button.nui-comment-agent:hover { background: hsl(var(--muted)); color: hsl(var(-
 .nui-viewer-zoom { min-width: 60px; font-variant-numeric: tabular-nums; }
 .nui-viewer-count { min-width: 52px; text-align: center; font-size: 13px; color: rgb(255 255 255 / .8); font-variant-numeric: tabular-nums; }
 .nui-viewer-sep { width: 1px; height: 24px; margin: 0 8px; background: rgb(255 255 255 / .2); }
+/* Leave the bottom row for image actions. The counter and Close have room above the picture
+   even at 320px with a host share action and a translated Fit label. */
+@media (max-width: 575px) {
+  .nui-viewer {
+    --viewer-top: max(8px, var(--notis-safe-area-top, env(safe-area-inset-top, 0px)));
+    padding-top: calc(var(--viewer-top) + 52px);
+  }
+  .nui-viewer-stage { flex-basis: 0; touch-action: pinch-zoom; }
+  .nui-viewer-image { max-height: 100%; }
+  .nui-viewer-bar { flex-wrap: wrap; gap: 2px; padding: 8px 6px max(8px, var(--notis-safe-area-bottom, env(safe-area-inset-bottom, 0px))); }
+  .nui-viewer-btn { min-width: 44px; min-height: 44px; flex-shrink: 0; border-radius: 100px; }
+  .nui-viewer-zoom { min-width: 60px; }
+  .nui-viewer-count { position: absolute; top: var(--viewer-top); left: 50%; transform: translateX(-50%); line-height: 44px; }
+  .nui-viewer-close { position: absolute; top: var(--viewer-top); right: 12px; background: rgb(255 255 255 / .12); }
+  .nui-viewer-sep { display: none; }
+}
 
 /* Unified comments (SPC-113 to SPC-133): filter, New comment, routing lines, edit and delete states, tool bar. */
 .nui-comment-new-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }

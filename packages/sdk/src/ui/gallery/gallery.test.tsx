@@ -361,3 +361,65 @@ test('ImageViewer: the image fits the viewport by default; minus key and zoom bu
     delete (dom.window.navigator as { clipboard?: unknown }).clipboard;
   }
 });
+
+test('ImageViewer: replacing the picture at the same index resets its zoom and pan', async () => {
+  let replace!: (src: string) => void;
+  function Gallery() {
+    const [src, setSrc] = useState(twoImages[0]!.src);
+    replace = setSrc;
+    return <ImageViewer images={[{ src }]} onClose={() => {}} />;
+  }
+  await mount(<Gallery />);
+  const stage = doc.querySelector<HTMLElement>('.nui-viewer-stage')!;
+  const image = () => doc.querySelector<HTMLImageElement>('.nui-viewer-image')!;
+  await press('+');
+  await mouse(stage, 'mousedown', 10, 40);
+  await mouse(stage, 'mousemove', 60, 10);
+  assert.equal(image().style.transform, 'translate(50px, -30px) scale(1.25)');
+  await act(() => replace(twoImages[1]!.src));
+  assert.equal(image().src, twoImages[1]!.src);
+  await mouse(stage, 'mousemove', 80, 20);
+  assert.equal(image().style.transform, 'translate(0px, 0px) scale(1)', 'the old drag ends with the old picture');
+  assert.equal(doc.querySelector('.nui-viewer-zoom')?.textContent, 'Fit');
+});
+
+test('ImageViewer: a finger can pan a zoomed photo without closing it, then navigation resets it', async () => {
+  let closed = 0;
+  await mount(<ImageViewer images={twoImages} onClose={() => { closed += 1; }}
+    actions={() => <button className="nui-viewer-btn">Partager</button>} />, 'fr');
+  const stage = doc.querySelector<HTMLElement>('.nui-viewer-stage')!;
+  const image = doc.querySelector<HTMLElement>('.nui-viewer-image')!;
+  const captured: number[] = [];
+  assert.ok(image.closest('[data-no-swipe][data-no-swipe-back]'), 'the viewer owns the pan');
+  image.setPointerCapture = id => { captured.push(id); };
+  const finger = async (type: string, x: number, id = 4) => act(async () => {
+    const event = new dom.window.MouseEvent(type, { bubbles: true, clientX: x, clientY: 23, cancelable: true });
+    Object.defineProperties(event, { pointerType: { value: 'touch' }, pointerId: { value: id }, isPrimary: { value: true } });
+    image.dispatchEvent(event);
+  });
+  await press('+');
+  await finger('pointerdown', 130);
+  assert.deepEqual(captured, [4], 'a tap on the picture must not be retargeted to the backdrop');
+  await finger('pointermove', 100, 8);
+  assert.match(image.style.transform, /translate\(0px, 0px\)/, 'a different finger cannot move the picture');
+  await finger('pointermove', 105);
+  await finger('pointercancel', 105);
+  await finger('pointermove', 40);
+  assert.match(image.style.transform, /translate\(-25px, 0px\)/, 'cancellation releases the drag');
+  await mouse(stage, 'click');
+  assert.equal(closed, 0);
+  await press('-');
+  assert.match(image.style.transform, /translate\(0px, 0px\) scale\(1\)/, 'returning to fit recentres the photo');
+  await press('+');
+  await finger('pointerdown', 100);
+  await finger('pointermove', 140);
+  await finger('pointerup', 140);
+  await mouse(stage, 'click');
+  assert.equal(closed, 0, 'a completed touch pan cannot close the viewer');
+  assert.match(image.style.transform, /translate\(40px, 0px\)/);
+  await act(async () => { doc.querySelector<HTMLButtonElement>('.nui-viewer-next')!.click(); });
+  assert.match(image.style.transform, /translate\(0px, 0px\) scale\(1\)/);
+  assert.equal(doc.querySelector('.nui-viewer-count')?.textContent, '2 / 2');
+  await act(async () => { doc.querySelector<HTMLButtonElement>('.nui-viewer-close')!.click(); });
+  assert.equal(closed, 1);
+});
