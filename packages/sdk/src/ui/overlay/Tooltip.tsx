@@ -29,9 +29,13 @@ export interface TooltipProps {
    * trigger (aria-describedby), so give the trigger an accessible name that says the same in words.
    */
   card?: ReactNode;
+  /** A dedicated details button can also toggle its card by touch or click. */
+  toggleOnClick?: boolean;
+  /** Keeps the tooltip this far from the viewport edges, and a card no wider than the viewport less twice that. Default 8. */
+  margin?: number;
 }
 
-export function Tooltip({ label, keys, side = 'top', align = 'center', delay = 500, children, disabled, card }: TooltipProps) {
+export function Tooltip({ label, keys, side = 'top', align = 'center', delay = 500, children, disabled, card, toggleOnClick, margin }: TooltipProps) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLElement | null>(null);
@@ -39,7 +43,8 @@ export function Tooltip({ label, keys, side = 'top', align = 'center', delay = 5
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pinned = usePinnedLayerRoot();
   const id = useStableId('nui-tip');
-  const { style } = useFloatingStyle(open, anchorRef, tipRef, { side, align, offset: 6 });
+  const { style } = useFloatingStyle(open, anchorRef, tipRef, { side, align, offset: 6, margin });
+  const cardStyle = margin == null ? style : { ...style, maxWidth: `min(320px, calc(100vw - ${margin * 2}px))` };
 
   const clear = () => { if (timer.current) { clearTimeout(timer.current); timer.current = null; } };
   const show = (now: boolean) => {
@@ -55,20 +60,27 @@ export function Tooltip({ label, keys, side = 'top', align = 'center', delay = 5
   useEffect(() => {
     if (!open || typeof document === 'undefined') return;
     const onKey = () => hide();
+    const onPress = (event: PointerEvent) => {
+      if (toggleOnClick && anchorRef.current && event.composedPath().includes(anchorRef.current)) return;
+      hide();
+    };
     document.addEventListener('keydown', onKey, true);
-    document.addEventListener('pointerdown', onKey, true);
+    document.addEventListener('pointerdown', onPress, true);
     return () => {
       document.removeEventListener('keydown', onKey, true);
-      document.removeEventListener('pointerdown', onKey, true);
+      document.removeEventListener('pointerdown', onPress, true);
     };
-  }, [open]);
+  }, [open, toggleOnClick]);
 
   const layerRoot = open ? (pinned ?? findLayerRoot(anchorRef.current)) : null;
   const trigger = cloneTrigger(children, {
     ref: (node: HTMLElement | null) => { anchorRef.current = node; },
     'aria-describedby': open ? id : undefined,
     onPointerEnter: (event: React.PointerEvent) => { if (event.pointerType !== 'touch') show(false); },
-    onPointerLeave: hide,
+    onPointerLeave: (event: React.PointerEvent) => {
+      if (!toggleOnClick || event.pointerType !== 'touch') hide();
+    },
+    ...(toggleOnClick ? { onClick: () => open ? hide() : show(true), 'aria-expanded': open } : {}),
     onFocus: (event: React.FocusEvent) => {
       const target = event.target as HTMLElement;
       // Keyboard focus only (a click focuses too).
@@ -84,7 +96,7 @@ export function Tooltip({ label, keys, side = 'top', align = 'center', delay = 5
       {trigger}
       {open && layerRoot ? createPortal(
         card != null ? (
-          <div ref={tipRef} id={id} role="tooltip" className="nui-tip nui-tip-card" style={style}>{card}</div>
+          <div ref={tipRef} id={id} role="tooltip" className="nui-tip nui-tip-card" style={cardStyle}>{card}</div>
         ) : (
           <KeycapSurface on="tooltip">
             <div ref={tipRef} id={id} role="tooltip" className="nui-tip" style={style}>

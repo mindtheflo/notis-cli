@@ -231,6 +231,23 @@ export const COMMENT_WORDS = Object.freeze({
   goesToNewHarness: w('a new {harness} thread', 'une nouvelle conversation {harness}'),
   // SPC-535, SPC-536: a comment thread an agent outside Notis holds (it declared itself on a Notis CLI call). A reply
   // stays with it: Notis wakes nobody, and the agent reads it when it checks.
+  externalAuthor: w('External', 'Externe'),
+  reportedRuntime: w('Reported by the agent', 'Indiqué par l’agent'),
+  agentSession: w('Session · {name}', 'Session · {name}'),
+  agentRunsOn: w('Runs on {provider} via {surface}', 'Sur {provider} via {surface}'),
+  managedAuthor: w('Notis', 'Notis'),
+  notisCloud: w('Notis Cloud', 'Notis Cloud'),
+  attrPlace: w('Place', 'Lieu'),
+  attrHarness: w('Harness', 'Moteur'),
+  attrThread: w('Thread', 'Fil'),
+  attrSettings: w('Settings', 'Réglages'),
+  attrSession: w('Session', 'Session'),
+  attrModel: w('Model', 'Modèle'),
+  attrIntelligence: w('Intelligence', 'Intelligence'),
+  attrSpeed: w('Speed', 'Vitesse'),
+  // After the name of a person who is not signed in (a public viewer).
+  guestAuthor: w('Guest', 'Invité'),
+  agentDetails: w('Run details', 'Détails'),
   outsideNotis: w('outside Notis', 'hors de Notis'),
   outsideAgentTitle: w('{name} works outside Notis and reads replies when it checks',
     '{name} travaille hors de Notis et lit les réponses quand il les consulte'),

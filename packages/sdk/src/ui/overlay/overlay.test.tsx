@@ -9,6 +9,7 @@ import { FieldText } from '../fields';
 import { Menu } from './Menu';
 import { Popover } from './Popover';
 import { fixedOrigin } from './floating';
+import { place } from './position';
 import { LAYER_ROOT_ATTRIBUTE, findLayerRoot } from './layerRoot';
 
 const doc = dom.window.document;
@@ -413,4 +414,14 @@ test('fixedOrigin: the screen corner, or the box of an ancestor that holds fixed
   slide.style.setProperty('container-type', 'inline-size');
   assert.deepEqual(fixedOrigin(menu), { x: 0, y: 0 }, 'a container type leaves the screen origin');
   slide.style.removeProperty('container-type');
+});
+
+test('place keeps a card the given margin from both viewport edges', () => {
+  const viewport = { width: 390, height: 800 };
+  const anchor = { top: 100, bottom: 118, left: 300, right: 330, width: 30, height: 18 };
+  const right = place(anchor, { width: 260, height: 160 }, { side: 'bottom', align: 'start', offset: 6, margin: 12, viewport });
+  assert.equal(right.left, 390 - 12 - 260);
+  const left = place({ ...anchor, left: 2, right: 32 }, { width: 260, height: 160 }, { side: 'bottom', align: 'start', margin: 12, viewport });
+  assert.equal(left.left, 12);
+  assert.equal(place(anchor, { width: 260, height: 160 }, { side: 'bottom', align: 'start', viewport }).left, 390 - 8 - 260);
 });

@@ -230,3 +230,249 @@ test('the program takes --agent-thread-name as a global flag', () => {
   program.parseOptions(['--agent-name', 'john-trash', '--agent-thread-name', 'PR #3851']);
   assert.equal(program.opts().agentThreadName, 'PR #3851');
 });
+
+test('runtime headers carry a bounded report, separate from the durable identity', () => {
+  const agentIdentity = readAgentIdentity({}, {
+    NOTIS_AGENT_NAME: 'velvet-turbines', NOTIS_AGENT_ID: 'one',
+    NOTIS_AGENT_MODEL: 'model x', NOTIS_AGENT_INTELLIGENCE: 'high',
+    NOTIS_AGENT_EFFORT: ' medium ', NOTIS_AGENT_SPEED: 'normal',
+  });
+  const result = agentIdentityHeaders({ agentIdentity });
+  assert.equal(result[AGENT_ID_HEADER], 'one');
+  assert.equal(result['X-Notis-Agent-Model'], 'model%20x');
+  assert.equal(result['X-Notis-Agent-Effort'], 'medium');
+  assert.equal(result['X-Notis-Agent-Intelligence'], 'high');
+  assert.equal(result['X-Notis-Agent-Speed'], 'normal');
+  assert.equal(agentIdentityHeaders({ agentIdentity: { ...agentIdentity, model: 'x'.repeat(97) } })['X-Notis-Agent-Model'], undefined);
+  assert.equal(readAgentIdentity({}, { NOTIS_AGENT_EFFORT: 'high' }), null);
+});
+
+test('self-declaration headers carry provider, place, and custom logoUrl', () => {
+  const agentIdentity = readAgentIdentity({}, {
+    NOTIS_AGENT_NAME: 'velvet-turbines',
+    NOTIS_AGENT_ID: 'session-42',
+    NOTIS_AGENT_PROVIDER: 'openclaw',
+    NOTIS_AGENT_PLACE: 'Studio Mac · worktree/auth',
+    NOTIS_AGENT_LOGO_URL: 'https://acme.example/logo.png',
+  });
+  const headers = agentIdentityHeaders({ agentIdentity });
+  assert.equal(headers['X-Notis-Agent-Provider'], 'openclaw');
+  assert.equal(decodeURIComponent(headers['X-Notis-Agent-Place']), 'Studio Mac · worktree/auth');
+  assert.equal(decodeURIComponent(headers['X-Notis-Agent-Logo-Url']), 'https://acme.example/logo.png');
+});
+
+test('CLI OAuth authorize URL carries self-declared agent parameters from flags or env vars', async () => {
+  const { buildAuthorizeUrl, cliAgentParams } = await import('../src/runtime/oauth.js');
+  assert.deepEqual(cliAgentParams({}), {});
+  const env = {
+    NOTIS_AGENT_NAME: 'velvet-turbines',
+    NOTIS_AGENT_PROVIDER: 'codex',
+    NOTIS_AGENT_PLACE: 'Studio Mac · CLI',
+    NOTIS_AGENT_LOGO_URL: 'https://acme.example/logo.png',
+  };
+  assert.deepEqual(cliAgentParams(env), {
+    agent_name: 'velvet-turbines',
+    agent_provider: 'codex',
+    agent_place: 'Studio Mac · CLI',
+    agent_logo_url: 'https://acme.example/logo.png',
+  });
+  // Non-band or reserved names are dropped consistently with validateAgentIdentity.
+  assert.deepEqual(cliAgentParams({ NOTIS_AGENT_NAME: 'Studio Codex' }), {});
+  assert.deepEqual(cliAgentParams({ NOTIS_AGENT_NAME: 'claude-code' }), {});
+  // Provider-only self-declaration works without a band name; non-https logo URLs are dropped.
+  assert.deepEqual(cliAgentParams({ NOTIS_AGENT_PROVIDER: 'openclaw', NOTIS_AGENT_LOGO_URL: 'http://acme.example/logo.png' }), {
+    agent_provider: 'openclaw',
+  });
+  // Flag-derived runtime.agentIdentity wins over env vars.
+  assert.deepEqual(
+    cliAgentParams(
+      { NOTIS_AGENT_NAME: 'env-band-name', CLAUDECODE: '1' },
+      { name: 'john-trash', place: 'Flag Mac · CLI' },
+    ),
+    {
+      agent_name: 'john-trash',
+      agent_provider: 'claude_code',
+      agent_place: 'Flag Mac · CLI',
+    },
+  );
+
+  const authUrl = new URL(buildAuthorizeUrl(
+    {
+      authorizationEndpoint: 'https://api.notis.ai/oauth/authorize',
+      clientId: 'notis_cli',
+      resource: 'https://api.notis.ai/cli',
+    },
+    {
+      redirectUri: 'http://127.0.0.1:43210/callback',
+      scopes: ['notis:read', 'notis:write'],
+      state: 'st-1',
+      challenge: 'c'.repeat(43),
+      env: { NOTIS_AGENT_NAME: 'env-band-name', NOTIS_AGENT_PROVIDER: 'codex' },
+      agentIdentity: { name: 'velvet-turbines', place: 'Studio Mac · CLI', logoUrl: 'https://acme.example/logo.png' },
+    },
+  ));
+  assert.equal(authUrl.searchParams.get('agent_name'), 'velvet-turbines');
+  assert.equal(authUrl.searchParams.get('agent_provider'), 'codex');
+  assert.equal(authUrl.searchParams.get('agent_place'), 'Studio Mac · CLI');
+  assert.equal(authUrl.searchParams.get('agent_logo_url'), 'https://acme.example/logo.png');
+});
+
+test('live listeners and parked authorizations are not reused across different agent identities or human logins', async () => {
+  const { loginWithOAuth } = await import('../src/runtime/oauth.js');
+  const metadataFetch = async (url) => {
+    const target = String(url);
+    if (target.includes('oauth-protected-resource')) {
+      return {
+        ok: true, status: 200,
+        json: async () => ({
+          resource: 'https://api.example.com/cli',
+          authorization_servers: ['https://api.example.com'],
+          notis_cli_client_id: 'notis_cli',
+          notis_cli_copy_paste_redirect_uri: 'https://app.example.com/oauth/cli/callback',
+        }),
+      };
+    }
+    if (target.includes('oauth-authorization-server')) {
+      return {
+        ok: true, status: 200,
+        json: async () => ({
+          issuer: 'https://api.example.com',
+          authorization_endpoint: 'https://api.example.com/oauth/authorize',
+          token_endpoint: 'https://api.example.com/oauth/token',
+          revocation_endpoint: 'https://api.example.com/oauth/revoke',
+          scopes_supported: ['notis:read', 'notis:write'],
+          code_challenge_methods_supported: ['S256'],
+        }),
+      };
+    }
+    throw new Error(`unexpected fetch: ${target}`);
+  };
+
+  const dir1 = mkdtempSync(join(tmpdir(), 'notis-agent-ids-'));
+  const prevConfig1 = process.env.NOTIS_CLI_CONFIG_FILE;
+  process.env.NOTIS_CLI_CONFIG_FILE = join(dir1, 'config.json');
+  const baseRuntime1 = {
+    profileName: 'default',
+    apiBase: 'https://api.example.com',
+    timeoutMs: 5000,
+    cliVersion: 'test',
+    outputMode: 'json',
+    agentMode: true,
+    nonInteractive: true,
+    hostEnvironment: {},
+    hostPlatform: 'darwin',
+  };
+  try {
+    // 1. Parked code authorizations isolate agent A, agent B, and a plain human login.
+    const parkedA = await loginWithOAuth(
+      { ...baseRuntime1, agentIdentity: { name: 'velvet-turbines', provider: 'codex' } },
+      { mode: 'code' }, null, metadataFetch,
+    );
+    const parkedARetry = await loginWithOAuth(
+      { ...baseRuntime1, agentIdentity: { name: 'velvet-turbines', provider: 'codex' } },
+      { mode: 'code' }, null, metadataFetch,
+    );
+    assert.equal(parkedARetry.agentAuthorization.authorize_url, parkedA.agentAuthorization.authorize_url);
+
+    const parkedB = await loginWithOAuth(
+      { ...baseRuntime1, agentIdentity: { name: 'john-trash', provider: 'codex' } },
+      { mode: 'code' }, null, metadataFetch,
+    );
+    assert.notEqual(parkedB.agentAuthorization.authorize_url, parkedA.agentAuthorization.authorize_url);
+    assert.equal(new URL(parkedB.agentAuthorization.authorize_url).searchParams.get('agent_name'), 'john-trash');
+
+    const parkedHuman = await loginWithOAuth(
+      { ...baseRuntime1 },
+      { mode: 'code' }, null, metadataFetch,
+    );
+    assert.notEqual(parkedHuman.agentAuthorization.authorize_url, parkedB.agentAuthorization.authorize_url);
+    assert.equal(new URL(parkedHuman.agentAuthorization.authorize_url).searchParams.get('agent_name'), null);
+  } finally {
+    if (prevConfig1 === undefined) delete process.env.NOTIS_CLI_CONFIG_FILE;
+    else process.env.NOTIS_CLI_CONFIG_FILE = prevConfig1;
+    rmSync(dir1, { recursive: true, force: true });
+  }
+
+  const dir2 = mkdtempSync(join(tmpdir(), 'notis-agent-ids-'));
+  const configFile2 = join(dir2, 'config.json');
+  const prevConfig2 = process.env.NOTIS_CLI_CONFIG_FILE;
+  process.env.NOTIS_CLI_CONFIG_FILE = configFile2;
+  const baseRuntime2 = {
+    profileName: 'default',
+    apiBase: 'https://api.example.com',
+    timeoutMs: 5000,
+    cliVersion: 'test',
+    outputMode: 'json',
+    agentMode: true,
+    config_file: configFile2,
+    hostEnvironment: {},
+    hostPlatform: 'darwin',
+  };
+  const { spawn } = await import('node:child_process');
+  const fsModule = await import('node:fs');
+  const { syncBuiltinESMExports } = await import('node:module');
+  const { CLOUD_COMPUTER_MARKER } = await import('../src/runtime/cloud-computer-root.js');
+  const listenerScript = join(dir2, 'login-listener.js');
+  fsModule.writeFileSync(listenerScript, 'setTimeout(() => {}, 60_000);\n');
+  const originalStatSync = fsModule.default.statSync;
+  fsModule.default.statSync = (targetPath, ...args) => {
+    if (targetPath === CLOUD_COMPUTER_MARKER || targetPath === '/.dockerenv') {
+      throw Object.assign(new Error('fixture host marker absent'), { code: 'ENOENT' });
+    }
+    return originalStatSync(targetPath, ...args);
+  };
+  syncBuiltinESMExports();
+  const sleepers = [];
+  try {
+    // 2. Live detached listeners reuse for same agent, and replace for a different agent or human.
+    let spawns = 0;
+    const fakeListener = async () => {
+      spawns += 1;
+      const token = `tok-identity-token-${spawns}`;
+      const proc = spawn(process.execPath, [listenerScript, token], { detached: true, stdio: 'ignore' });
+      proc.unref();
+      sleepers.push(proc);
+      return {
+        pid: proc.pid,
+        port: 51990 + spawns,
+        redirectUri: `http://127.0.0.1:${51990 + spawns}/callback`,
+        identityToken: token,
+        scriptPath: listenerScript,
+      };
+    };
+    const liveA = await loginWithOAuth(
+      { ...baseRuntime2, agentIdentity: { name: 'velvet-turbines', provider: 'codex' } },
+      {}, null, metadataFetch, undefined, fakeListener,
+    );
+    const liveARetry = await loginWithOAuth(
+      { ...baseRuntime2, agentIdentity: { name: 'velvet-turbines', provider: 'codex' } },
+      {}, null, metadataFetch, undefined, fakeListener,
+    );
+    assert.equal(liveARetry.agentAuthorization.authorize_url, liveA.agentAuthorization.authorize_url);
+    assert.equal(spawns, 1);
+
+    const liveB = await loginWithOAuth(
+      { ...baseRuntime2, agentIdentity: { name: 'john-trash', provider: 'codex' } },
+      {}, null, metadataFetch, undefined, fakeListener,
+    );
+    assert.notEqual(liveB.agentAuthorization.authorize_url, liveA.agentAuthorization.authorize_url);
+    assert.equal(new URL(liveB.agentAuthorization.authorize_url).searchParams.get('agent_name'), 'john-trash');
+
+    const liveHuman = await loginWithOAuth(
+      { ...baseRuntime2 },
+      {}, null, metadataFetch, undefined, fakeListener,
+    );
+    assert.notEqual(liveHuman.agentAuthorization.authorize_url, liveB.agentAuthorization.authorize_url);
+    assert.equal(new URL(liveHuman.agentAuthorization.authorize_url).searchParams.get('agent_name'), null);
+    assert.equal(spawns, 3);
+  } finally {
+    fsModule.default.statSync = originalStatSync;
+    syncBuiltinESMExports();
+    for (const proc of sleepers) {
+      try { proc.kill('SIGKILL'); } catch {}
+    }
+    if (prevConfig2 === undefined) delete process.env.NOTIS_CLI_CONFIG_FILE;
+    else process.env.NOTIS_CLI_CONFIG_FILE = prevConfig2;
+    rmSync(dir2, { recursive: true, force: true });
+  }
+});

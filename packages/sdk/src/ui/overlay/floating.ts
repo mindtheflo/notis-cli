@@ -4,7 +4,13 @@ import { useEffect, useState, type CSSProperties, type RefObject } from 'react';
 import { place, type Align, type Side } from './position';
 import { eventWithin, useIsoLayoutEffect, useLatest } from '../util';
 
-export interface FloatingOptions { side?: Side; align?: Align; offset?: number }
+export interface FloatingOptions {
+  side?: Side;
+  align?: Align;
+  offset?: number;
+  /** Keeps this far from the viewport edges (default 8). */
+  margin?: number;
+}
 
 /** The computed value of `name`, '' when the browser does not know the property. */
 function styleOf(style: CSSStyleDeclaration, name: string): string {
@@ -66,7 +72,7 @@ export function fixedOrigin(panel: Element): { x: number; y: number } {
 
 /** Fixed-position style for `panel` next to `anchor` while open; follows scroll and resize. */
 export function useFloatingStyle(open: boolean, anchor: RefObject<Element | null>, panel: RefObject<HTMLElement | null>,
-  { side = 'bottom', align = 'start', offset = 4 }: FloatingOptions): { style: CSSProperties; side: Side } {
+  { side = 'bottom', align = 'start', offset = 4, margin }: FloatingOptions): { style: CSSProperties; side: Side } {
   const [state, setState] = useState<{ top: number; left: number; side: Side; measured: boolean }>(
     { top: 0, left: 0, side, measured: false });
   useIsoLayoutEffect(() => {
@@ -82,7 +88,7 @@ export function useFloatingStyle(open: boolean, anchor: RefObject<Element | null
       const viewport = { width: window.innerWidth || document.documentElement.clientWidth || 1024,
         height: window.innerHeight || document.documentElement.clientHeight || 768 };
       const size = { width: panelEl.offsetWidth, height: panelEl.offsetHeight };
-      const placed = place(rect, size, { side, align, offset, viewport });
+      const placed = place(rect, size, { side, align, offset, margin, viewport });
       const origin = fixedOrigin(panelEl);
       const next = { ...placed, top: placed.top - origin.y, left: placed.left - origin.x };
       setState((current) => current.top === next.top && current.left === next.left && current.side === next.side
@@ -98,7 +104,7 @@ export function useFloatingStyle(open: boolean, anchor: RefObject<Element | null
       window.removeEventListener('scroll', update, true);
       observer?.disconnect();
     };
-  }, [open, side, align, offset]);
+  }, [open, side, align, offset, margin]);
   return {
     style: { top: state.top, left: state.left, visibility: state.measured ? undefined : 'hidden' },
     side: state.side,

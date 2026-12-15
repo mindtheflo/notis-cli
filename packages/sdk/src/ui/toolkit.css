@@ -1643,17 +1643,38 @@ slot[name="run-bar"]::slotted(:empty) { display: none !important; }
 .nui-comment-act .nui-icon { width: 14px; height: 14px; }
 .nui-comment-entries { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .nui-comment-entry { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.nui-comment-entry-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.nui-comment-who { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
-.nui-comment-name { display: flex; align-items: center; min-width: 0; line-height: 18px; white-space: nowrap; }
+.nui-comment-entry-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.nui-comment-who { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; }
+.nui-comment-name { display: flex; align-items: center; gap: 6px; min-width: 0; line-height: 18px; white-space: nowrap; }
+.nui-comment-runtime-line { margin-top: 3px; font-size: 13px; line-height: 18px; overflow-wrap: anywhere;
+  color: hsl(var(--muted-foreground)); }
+.nui-comment-head-time { display: inline-flex; align-items: center; flex: none; margin-inline-start: auto;
+  padding-inline-start: 2px; color: hsl(var(--muted-foreground)); font-size: 12px; line-height: 16px; }
+.nui-comment-head-time > .nui-comment-edited { margin-inline-start: 6px; }
+/* Every comment's head, agents and people alike: one quiet line. A 22px avatar that keeps the corner harness mark
+   (scaled to it), the bold name, then a grey thread or place with no pill, the time pinned at the end. The grey aside
+   gives way first (a zero basis and a high shrink), so the name stays whole. */
+.nui-comment-entry { gap: 6px; }
+/* Someone not signed in: a hairline ring, no fill. */
+.nui-comment-avatar[data-guest] { background: transparent; color: hsl(var(--muted-foreground));
+  box-shadow: inset 0 0 0 1px hsl(var(--foreground) / .22); }
+.nui-comment-name.nui-comment-quiet > .nui-comment-author { flex: 0 1 auto; min-width: 0; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
+.nui-comment-quiet > .nui-comment-quiet-aside { flex: 1 100 0; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  color: hsl(var(--muted-foreground)); font-size: 12px; font-weight: 400; white-space: nowrap; }
+.nui-comment-quiet > [data-part="guest"].nui-comment-quiet-aside { flex: none; }
+.nui-runtime-pill-card { min-width: min(240px, calc(100vw - 48px)); }
+.nui-runtime-pill-card > .nui-runtime-card-head { display: flex; }
+.nui-runtime-pill-card .nui-runtime-val > span[aria-hidden] { color: hsl(var(--muted-foreground)); }
 .nui-comment-name > .nui-comment-author { min-width: 0; overflow: hidden; text-overflow: ellipsis; outline: none; }
-.nui-comment-name > .nui-comment-author[tabindex] { cursor: default; }
-.nui-comment-sub { display: flex; align-items: center; min-width: 0; color: hsl(var(--muted-foreground)); font-size: 12px;
-  line-height: 16px; white-space: nowrap; }
-.nui-comment-sub > .nui-comment-agent-thread { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.nui-comment-sub > :is(.nui-comment-meta, .nui-comment-edited) { flex: none; font-size: inherit; }
-.nui-comment-sub > .nui-comment-agent-thread + .nui-comment-meta::before { content: "\00B7"; margin-inline: 6px; }
-.nui-comment-sub > .nui-comment-edited { margin-inline-start: 6px; }
+/* An agent's name is its details button: it keeps its full width (the line after it gives way), and only a dotted
+   underline on hover or focus says it opens. */
+.nui-comment-name > button.nui-comment-author { flex: none; max-width: 100%; appearance: none; background: none; border: 0;
+  padding: 0; border-radius: 3px; cursor: pointer; color: inherit; text-align: start; font: inherit; font-weight: 600;
+  line-height: inherit; text-decoration: underline dotted transparent; text-underline-offset: 3px;
+  transition: text-decoration-color .12s; }
+.nui-comment-name > button.nui-comment-author:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  text-decoration-color: hsl(var(--foreground) / .45); }
 /* The chat bubble's mark after the time of your latest word: one check until the agent outside Notis has read it, two after. */
 .nui-comment-read { display: inline-block; flex: none; margin-inline-start: 6px; vertical-align: middle; opacity: .7; }
 .nui-comment-entry-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -1693,17 +1714,27 @@ button.nui-comment-agent:hover { background: hsl(var(--muted)); color: hsl(var(-
 .nui-runtime-badge:hover { opacity: 1; }
 .nui-runtime-badge:focus-visible { opacity: 1; }
 .nui-runtime-logo, .nui-runtime-glyph { width: 12px; height: 12px; flex: none; }
-.nui-tip.nui-tip-card { align-items: flex-start; max-width: min(300px, calc(100vw - 16px)); padding: 6px 12px;
+.nui-tip.nui-tip-card { align-items: flex-start; max-width: min(320px, calc(100vw - 16px)); padding: 8px 12px;
   border: 1px solid hsl(var(--border)); color: hsl(var(--popover-foreground, var(--foreground))); background: hsl(var(--popover));
   box-shadow: var(--nui-elev, 0 1px 2px rgb(0 0 0 / .05), 0 4px 12px rgb(0 0 0 / .06)); font-size: 13px; line-height: 18px;
   white-space: normal; }
-.nui-runtime-card { display: flex; flex-direction: column; gap: 4px; min-width: 0; text-align: start; }
-.nui-runtime-card-head { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-.nui-runtime-card-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.nui-runtime-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; text-align: start; }
+/* The four rows: the name, then muted keys and values read left to right. No rules, no chips, no glyph cluster. */
+.nui-runtime-card-structured { gap: 8px; min-width: 220px; padding-block: 2px; }
+.nui-runtime-card-head { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.nui-runtime-card-name { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 .nui-runtime-glyphs { display: inline-flex; align-items: center; gap: 4px; flex: none;
   color: hsl(var(--popover-foreground, var(--foreground)) / .7); }
 .nui-runtime-card-line { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow-wrap: anywhere;
   color: hsl(var(--popover-foreground, var(--foreground)) / .7); }
+.nui-runtime-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 14px; font-size: 12px;
+  line-height: 17px; }
+.nui-runtime-row { display: contents; }
+.nui-runtime-key { color: hsl(var(--muted-foreground)); white-space: nowrap; }
+.nui-runtime-val { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow-wrap: anywhere;
+  color: hsl(var(--popover-foreground, var(--foreground))); }
+.nui-runtime-val > .nui-runtime-logo { width: 12px; height: 12px; opacity: .8; }
+.nui-runtime-card-foot { font-size: 11px; line-height: 15px; color: hsl(var(--muted-foreground)); }
 
 .nui-comment-icon-btn { flex: none; }
 .nui-comment-badges { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1745,13 +1776,47 @@ button.nui-comment-agent:hover { background: hsl(var(--muted)); color: hsl(var(-
 .nui-comment-caption span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nui-comment-avatar { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px;
   border-radius: 50%; background: hsl(var(--foreground) / .1); font-size: 11px; font-weight: 700; line-height: 1; }
+.nui-comment-profile-logo { width: 100%; height: 100%; padding: 4px; background: white; border-radius: 9px;
+  box-shadow: 0 0 0 1px hsl(var(--border)); object-fit: contain; }
 .nui-comment-avatar[data-me] { background: hsl(var(--foreground)); color: hsl(var(--background)); }
-/* On a card the avatar is 32px, and an agent's carries its app's logo as a small badge. */
-.nui-comment-entry-head > .nui-comment-avatar { position: relative; width: 32px; height: 32px; font-size: 13px; }
-.nui-comment-avatar-badge { position: absolute; right: -4px; bottom: -4px; display: flex; align-items: center; justify-content: center;
-  width: 14px; height: 14px; border-radius: 50%; background: hsl(var(--background)); color: hsl(var(--foreground));
-  box-shadow: 0 0 0 1px hsl(var(--border)); }
+/* Shared by Space Comments and standalone Waiting bylines. */
+.nui-comment-entry-head > .nui-comment-avatar { position: relative; width: 22px; height: 22px; font-size: 10px; }
+.nui-comment-entry-head > .nui-comment-avatar[data-part^="agent-"] { border-radius: 6px; }
+.nui-comment-entry-head > .nui-comment-avatar > .nui-comment-profile-logo { padding: 2px; border-radius: 6px; }
+/* The harness mark on the avatar's corner, only when the harness is not the agent itself: a small disc in the surface's
+   colour with a ring of the same colour, so it reads as cut out of the avatar in light and dark alike. */
+.nui-comment-avatar-badge { position: absolute; right: -3px; bottom: -3px; display: flex; align-items: center; justify-content: center;
+  width: 15px; height: 15px; border-radius: 50%; background: hsl(var(--background)); color: hsl(var(--foreground) / .85);
+  box-shadow: 0 0 0 1.5px hsl(var(--background)), 0 0 0 2px hsl(var(--foreground) / .08); }
 .nui-comment-avatar-badge > svg { width: 9px; height: 9px; }
+.nui-comment-entry-head > .nui-comment-avatar > .nui-comment-avatar-badge { width: 11px; height: 11px;
+  box-shadow: 0 0 0 1.25px hsl(var(--background)), 0 0 0 1.75px hsl(var(--foreground) / .08); }
+.nui-comment-entry-head > .nui-comment-avatar > .nui-comment-avatar-badge > svg { width: 7px; height: 7px; }
+/* A Notis agent's avatar: its engine's logo in the Manager's crisp rounded frame (a hairline border on the page colour,
+   ThreadControlSource NATIVE_FRAME), light and dark alike, in place of an initial. */
+.nui-comment-avatar[data-part="agent-native"] { border-radius: 7px; background: hsl(var(--background));
+  box-shadow: inset 0 0 0 1px hsl(var(--border) / .7); color: hsl(var(--foreground)); }
+.nui-comment-avatar[data-part="agent-native"] > .nui-comment-native-logo { width: 62%; height: 62%; }
+/* At the head of the details card: 28px, as the Manager's card avatar. */
+.nui-runtime-card-avatar { display: inline-flex; flex: none; }
+.nui-runtime-card-avatar > .nui-comment-avatar { position: relative; width: 28px; height: 28px; font-size: 12px; }
+.nui-runtime-card-avatar > .nui-comment-avatar[data-part^="agent-"] { border-radius: 8px; }
+.nui-runtime-card-avatar .nui-comment-profile-logo { padding: 3px; border-radius: 8px; }
+.nui-runtime-card-avatar .nui-comment-avatar-badge { right: -4px; bottom: -4px; width: 14px; height: 14px; }
+.nui-runtime-card-avatar .nui-comment-avatar-badge > svg { width: 9px; height: 9px; }
+.nui-runtime-pill-card > .nui-runtime-card-head > .nui-runtime-card-name { flex: 1 1 auto; font-size: 14px; line-height: 18px; }
+/* On a phone (under 36rem, the Portal's phone breakpoint) the details card is Notis's Liquid Glass, anchored beside the
+   tapped name like the Manager's card (`.notis-liquid-glass` `.notis-glass-dense`, phone-menu.css radius). */
+@media not all and (min-width: 36rem) {
+  .nui-tip.nui-tip-card { --notis-glass-tint: 0.72; --notis-glass-tint-dark: 0.6; border-radius: 1.375rem; padding: 14px;
+    background-color: hsl(var(--background) / var(--notis-glass-tint, 0.72));
+    border: 1px solid hsl(var(--foreground) / 0.08);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 10px 28px -10px rgb(0 0 0 / 0.28);
+    -webkit-backdrop-filter: var(--notis-glass-frost, blur(6px) saturate(1.8));
+    backdrop-filter: var(--notis-glass-frost, blur(6px) saturate(1.8)); }
+  :root.dark .nui-tip.nui-tip-card, [data-theme="dark"] .nui-tip.nui-tip-card {
+    background-color: hsl(0 0% 20% / var(--notis-glass-tint-dark, 0.6)); border-color: hsl(0 0% 100% / 0.08); }
+}
 
 /* An agent's question: the comment right above says who asks, so it has no line and no tinted box of its own. */
 .nui-comment-ask { display: flex; flex-direction: column; gap: 8px; margin-top: 2px; cursor: default; }
@@ -2081,7 +2146,7 @@ button.nui-comment-to:hover { background: hsl(var(--foreground) / .1); }
   /* Secondary lines 15px (the agent's name, who a reply goes to, the filter); meta 13px (times, captions, chips). */
   :is(.nui-comment-agent, .nui-comment-to, .nui-comment-filter) {
     font-size: 15px; line-height: 20px; }
-  :is(.nui-comment-meta, .nui-comment-agent-thread, .nui-comment-caption, .nui-comment-new-items, .nui-comment-group,
+  :is(.nui-comment-meta, .nui-comment-quiet-aside, .nui-comment-head-time, .nui-comment-caption, .nui-comment-new-items, .nui-comment-group,
     .nui-comment-edited, .nui-comment-deleted, .nui-comment-earlier, .nui-comment-file, .nui-comment-toolbar-hint) { font-size: 13px; line-height: 18px; }
   :is(.nui-comment-agent .nui-icon,
     .nui-comment-caption .nui-icon, .nui-comment-pane .nui-runtime-logo, .nui-comment-pane .nui-runtime-glyph) { width: 16px; height: 16px; }

@@ -108,6 +108,12 @@ export function readAgentIdentity(globalOptions = {}, env = process.env) {
   if (!Object.values(raw).some((value) => typeof value === 'string' && value.trim())) return null;
   // The harness alone declares nothing: it is only sent with a declaration.
   const harness = pick(undefined, env[AGENT_IDENTITY_ENV.harness]) ?? detectAgentHarness(env);
+  for (const key of ['provider', 'place', 'model', 'effort', 'speed', 'intelligence']) {
+    const value = env['NOTIS_AGENT_' + key.toUpperCase()]?.trim();
+    if (value) raw[key] = value;
+  }
+  const logoUrl = env.NOTIS_AGENT_LOGO_URL?.trim();
+  if (logoUrl) raw.logoUrl = logoUrl;
   return harness ? { ...raw, harness } : raw;
 }
 
@@ -259,5 +265,13 @@ export function agentIdentityHeaders(runtime, options = {}) {
   if (identity.thread) headers[AGENT_THREAD_HEADER] = encodeURIComponent(identity.thread);
   if (identity.threadName) headers[AGENT_THREAD_NAME_HEADER] = encodeURIComponent(identity.threadName);
   if (identity.harness) headers[AGENT_HARNESS_HEADER] = encodeURIComponent(identity.harness);
+  for (const [field, limit] of [['Provider', 40], ['Place', 60], ['Model', 96], ['Effort', 24], ['Speed', 24], ['Intelligence', 24]]) {
+    const value = raw?.[field.toLowerCase()];
+    if (typeof value === 'string' && value.length <= limit
+        && value.trim() && value.isWellFormed()) headers['X-Notis-Agent-' + field] = encodeURIComponent(value.trim());
+  }
+  if (typeof raw?.logoUrl === 'string' && raw.logoUrl.length <= 2048 && raw.logoUrl.startsWith('https://') && raw.logoUrl.isWellFormed()) {
+    headers['X-Notis-Agent-Logo-Url'] = encodeURIComponent(raw.logoUrl.trim());
+  }
   return headers;
 }

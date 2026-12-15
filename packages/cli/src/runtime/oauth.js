@@ -24,6 +24,7 @@ import { createInterface } from 'node:readline/promises';
 
 import { CliError, EXIT_CODES, usageError } from './errors.js';
 import { CLOUD_COMPUTER_MARKER } from './cloud-computer-root.js';
+import { detectAgentHarness, isBandName, readAgentIdentity, validateAgentIdentity } from './agent-identity.js';
 import { readComputerIdentity } from './computer-identity.js';
 import { isOnRetiredApiHost, renamedRetiredApiOrigin } from './api-hosts.js';
 import { getAuthRecovery, getRetryRecovery, quoteShellArgument } from './auth-recovery.js';
@@ -1016,11 +1017,52 @@ function cliDeviceParams() {
   }
 }
 
+export function cliAgentParams(env = process.env, agentIdentity = null) {
+  const source = env || {};
+  const clean = (value, max) => {
+    const text = typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
+    return text && text.length <= max && !/[\x00-\x1f\x7f]/.test(text) ? text : '';
+  };
+  const rawName = clean(agentIdentity?.name ?? source.NOTIS_AGENT_NAME, 60);
+  const name = rawName && isBandName(rawName) ? rawName : '';
+  const explicitProvider = clean(agentIdentity?.provider ?? source.NOTIS_AGENT_PROVIDER, 40);
+  if (!name && !explicitProvider) return {};
+  const params = {};
+  if (name) params.agent_name = name;
+  const declaredHarness = clean(agentIdentity?.harness ?? source.NOTIS_AGENT_HARNESS, 40);
+  let detectedHarness = '';
+  if (!explicitProvider && !declaredHarness) {
+    try {
+      detectedHarness = clean(detectAgentHarness(source), 40);
+    } catch {
+      detectedHarness = '';
+    }
+  }
+  const provider = explicitProvider || declaredHarness || detectedHarness;
+  if (provider) params.agent_provider = provider;
+  const place = clean(agentIdentity?.place ?? source.NOTIS_AGENT_PLACE, 60);
+  if (place) params.agent_place = place;
+  const logoUrl = clean(agentIdentity?.logoUrl ?? source.NOTIS_AGENT_LOGO_URL, 2048);
+  if (logoUrl && logoUrl.startsWith('https://')) params.agent_logo_url = logoUrl;
+  return params;
+}
+
+function sameAgentParams(saved, current) {
+  const normalize = (value) => (
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.entries(value).filter(([, v]) => typeof v === 'string' && v.length > 0).sort(([a], [b]) => a.localeCompare(b))
+      : []
+  );
+  return JSON.stringify(normalize(saved)) === JSON.stringify(normalize(current));
+}
+
 export function buildAuthorizeUrl(metadata, {
   redirectUri,
   challenge,
   state,
   scopes,
+  env = process.env,
+  agentIdentity = null,
 }) {
   const url = new URL(metadata.authorizationEndpoint);
   url.searchParams.set('response_type', 'code');
@@ -1032,6 +1074,9 @@ export function buildAuthorizeUrl(metadata, {
   url.searchParams.set('code_challenge_method', 'S256');
   url.searchParams.set('state', state);
   for (const [key, value] of Object.entries(cliDeviceParams())) {
+    url.searchParams.set(key, value);
+  }
+  for (const [key, value] of Object.entries(cliAgentParams(env, agentIdentity))) {
     url.searchParams.set(key, value);
   }
   return url.toString();
@@ -2391,6 +2436,7 @@ async function exchangeAndPersistForegroundAuthorization(
  */
 function reusablePendingAuthorization(runtime, metadata, scopes, requestedTimeoutMs = null) {
   const pending = readPendingAuthorization(runtime);
+  const currentAgentParams = cliAgentParams(process.env, runtime?.agentIdentity ?? null);
   const pendingScopes = Array.isArray(pending?.scopes) && pending.scopes.length > 0
     ? pending.scopes
     : DEFAULT_CLI_OAUTH_SCOPES;
@@ -2408,6 +2454,7 @@ function reusablePendingAuthorization(runtime, metadata, scopes, requestedTimeou
       || Number(pending.authorization_timeout_ms) === requestedTimeoutMs
     )
     && JSON.stringify(pendingScopes) === JSON.stringify(scopes)
+    && sameAgentParams(pending.agent_params, currentAgentParams)
     // A link sign-in's page shows no code and vice versa: only reuse a parked
     // authorization whose state prefix matches the server's current hand-off.
     && String(pending.state).startsWith(LINK_SIGN_IN_STATE_PREFIX) === Boolean(metadata.approvalGrantType),
@@ -2423,6 +2470,7 @@ function reusablePendingAuthorization(runtime, metadata, scopes, requestedTimeou
         challenge,
         state: pending.state,
         scopes: pendingScopes,
+        agentIdentity: runtime?.agentIdentity ?? null,
       }),
       expires_in: Math.max(0, Number(pending.expires_at) - Math.floor(Date.now() / 1000)),
       ...copyPasteHandOff(runtime, metadata, authorizationChannel(metadata, runtime, pending)),
@@ -2543,6 +2591,7 @@ export async function loginWithOAuth(
     // thing. The copy-paste path below already compares the full authorization;
     // matching only the profile here would hand back a URL carrying the scopes
     // of the earlier run, silently ignoring this one's --scope.
+    const currentAgentParams = cliAgentParams(process.env, runtime?.agentIdentity ?? null);
     const sameListenerAuthorization = Boolean(
       live
       && live.api_base === runtime.apiBase
@@ -2554,7 +2603,8 @@ export async function loginWithOAuth(
         requestedTimeoutMs === null
         || Number(live.authorization_timeout_ms) === requestedTimeoutMs
       )
-      && JSON.stringify(live.scopes || []) === JSON.stringify(scopes),
+      && JSON.stringify(live.scopes || []) === JSON.stringify(scopes)
+      && sameAgentParams(live.agent_params, currentAgentParams),
     );
     if (live && !sameListenerAuthorization) {
       // A different authorization is being requested, so the old listener is
@@ -2703,11 +2753,13 @@ export async function loginWithOAuth(
     }
   }
 
+  const currentAgentParams = cliAgentParams(process.env, runtime?.agentIdentity ?? null);
   const authorizeUrl = buildAuthorizeUrl(metadata, {
     redirectUri,
     challenge,
     state,
     scopes,
+    agentIdentity: runtime?.agentIdentity ?? null,
   });
 
   // Every copy-paste hand-off leaves the browser holding a code this process
@@ -2730,6 +2782,7 @@ export async function loginWithOAuth(
       authorization_endpoint: metadata.authorizationEndpoint,
       channel: authorizationChannel(metadata, runtime),
       scopes,
+      agent_params: currentAgentParams,
       authorization_timeout_ms: parkedAuthorizationTimeoutMs,
       expires_at: Math.floor(Date.now() / 1000) + Math.ceil(parkedAuthorizationTimeoutMs / 1000),
     });
@@ -2772,6 +2825,7 @@ export async function loginWithOAuth(
         client_id: metadata.clientId,
         token_endpoint: metadata.tokenEndpoint,
         scopes,
+        agent_params: currentAgentParams,
         authorization_timeout_ms: parkedAuthorizationTimeoutMs,
         identity_token: detachedListener.identityToken,
         listener_script: detachedListener.scriptPath,

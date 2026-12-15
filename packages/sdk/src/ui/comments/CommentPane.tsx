@@ -45,7 +45,8 @@ import { fixedOrigin } from '../overlay/floating';
 import { LAYER_ROOT_ATTRIBUTE, findLayerRoot, usePinnedLayerRoot } from '../overlay/layerRoot';
 import { cx, useIsoLayoutEffect } from '../util';
 import {
-  COMMENT_HARNESS_NAMES, CommentAgentRuntimeCard, CommentHarnessLogo, commentAgentRuntimeView, isHarness, type CommentHarness,
+  CommentAgentNameTrigger, CommentHarnessLogo, commentAgentDimensions, harnessDistinctFrom, resolveCommentHarness,
+  type CommentAgentDimensions, type CommentHarness,
 } from './agentRuntime';
 import {
   COMMENT_CHECK_ANSWERS, agentDisplayName, clipCommentAnswer, commentAttachmentFor, commentBodyParts, commentRelativeTime, commentReplyRuns, formatCommentTime,
@@ -571,85 +572,105 @@ function CommentAsk({ controller, thread, comment, onOther, enter, mark }: {
   );
 }
 
-type BylineAuthor = Pick<CommentRecord, 'author' | 'agent' | 'createdAt' | 'editedAt'>;
+type BylineAuthor = Pick<CommentRecord, 'author' | 'agent' | 'createdAt' | 'editedAt'>
+  & Partial<Pick<CommentRecord, 'createdBy' | 'createdByYou'>>;
 
 /** The harness whose logo an agent's avatar carries: what it ran on, else the harness it declared. */
 function agentHarnessOf(comment: BylineAuthor): CommentHarness | null {
   const agent = comment.agent;
   if (!agent) return null;
-  const harness = agent.runtime?.provider ?? agent.harness;
-  return isHarness(harness) ? harness : null;
-}
-
-/** A comment's avatar; an agent's carries its app's logo as a small badge. */
-function CommentEntryAvatar({ comment, me }: { comment: BylineAuthor; me: string }) {
-  const harness = agentHarnessOf(comment);
-  return (
-    <span aria-hidden="true" className="nui-comment-avatar" data-me={comment.author === me ? '' : undefined}
-      data-harness={harness ?? undefined}>
-      {(agentDisplayName(comment.author).trim().slice(0, 1) || '?').toUpperCase()}
-      {harness ? <span className="nui-comment-avatar-badge"><CommentHarnessLogo harness={harness} className="" /></span> : null}
-    </span>
-  );
+  return resolveCommentHarness(agent.runtime?.provider) ?? resolveCommentHarness(agent.harness) ?? null;
 }
 
 /**
- * The writer's name. An agent's opens a card on hover and on keyboard focus (Tab reaches it; its accessible name says
- * everything the card shows): what ran it, as the chat timeline's badge says it, or the app that runs an agent outside
- * Notis and that it works outside Notis.
+ * A comment's avatar. An agent's carries the harness mark on its bottom right corner only when that harness is not
+ * the agent itself (Codex under OpenClaw, Cursor under Acme Ops): never Notis on Notis, never Claude on Claude.
  */
-function CommentAuthorName({ say, comment, tapForDetails }: {
-  say: CommentController['say']; comment: BylineAuthor; tapForDetails?: boolean;
+function CommentEntryAvatar({ comment, me, dims, card = false }: {
+  comment: BylineAuthor; me: string;
+  /** The agent's attribution (commentAgentDimensions): its corner mark and whether it is a Notis agent. */
+  dims?: CommentAgentDimensions | null;
+  /** At the head of the details card (28px), as the Manager's card shows it. */
+  card?: boolean;
 }) {
-  const name = agentDisplayName(comment.author);
-  const agent = comment.agent;
-  const view = agent?.runtime ? commentAgentRuntimeView(say, name, agent.runtime) : null;
   const harness = agentHarnessOf(comment);
-  const outside = agent?.outside ? say('outsideNotis') : '';
-  if (!agent || (!view && !harness && !outside)) return <span className="nui-comment-author">{name}</span>;
-  const runs = !view && harness ? say('agentHarness', { harness: COMMENT_HARNESS_NAMES[harness] }) : '';
-  const label = view ? view.label : [name, runs, outside].filter(Boolean).join(' · ');
-  const card = view ? <CommentAgentRuntimeCard name={name} view={view} /> : (
-    <span className="nui-runtime-card">
-      <span className="nui-runtime-card-head">
-        <span className="nui-runtime-card-name">{name}</span>
-        {harness ? <span className="nui-runtime-glyphs"><CommentHarnessLogo harness={harness} /></span> : null}
-      </span>
-      {runs ? <span className="nui-runtime-card-line">{runs}</span> : null}
-      {outside ? <span className="nui-runtime-card-line">{outside}</span> : null}
+  const profile = comment.agent?.profile;
+  const author = agentDisplayName(comment.author);
+  const corner = dims ? dims.corner ?? null
+    : harnessDistinctFrom(harness, [profile?.name, profile?.providerName, author]) ? harness : null;
+  const badge = corner ? (
+    <span className="nui-comment-avatar-badge" data-part="avatar-harness" data-harness={corner}>
+      <CommentHarnessLogo harness={corner} className="" />
+    </span>
+  ) : null;
+  const size = card ? 'card' : undefined;
+  // A Notis agent's face is its engine's logo in the Manager's rounded frame (Notis, Claude, Codex), not an initial.
+  const nativeMark = dims?.native && dims.harness ? dims.harness : null;
+  if (nativeMark) return (
+    <span className="nui-comment-avatar" aria-hidden="true" data-part="agent-native" data-harness={nativeMark} data-size={size}>
+      <CommentHarnessLogo harness={nativeMark} className="nui-comment-native-logo" />
+      {badge}
     </span>
   );
-  // Some touch devices report a fine primary pointer even when the user has no way to hover.
-  if (tapForDetails && (coarsePointer() || (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0))) {
-    return <Popover label={name} side="bottom" align="start" phone="anchored" content={card}
-      trigger={<button type="button" className="nui-comment-author" aria-label={label}
-        data-part={view ? 'agent-runtime' : 'agent-harness'} data-harness={harness ?? undefined}>{name}</button>} />;
-  }
+  if (profile) return (
+    <span className="nui-comment-avatar" aria-hidden="true" data-part="agent-profile" data-harness={harness ?? undefined} data-size={size}>
+      {profile.logo ? <img src={profile.logo} alt="" className="nui-comment-profile-logo" /> : profile.name.slice(0, 1).toUpperCase()}
+      {badge}
+    </span>
+  );
+  // Who a person is, said exactly: you (filled), a teammate, or a guest who wrote without signing in (a ring).
+  const mine = !comment.agent
+    ? comment.createdByYou === true || (comment.createdByYou == null && comment.author === me)
+    : comment.author === me;
   return (
-    <Tooltip label={label} side="bottom" align="start" delay={200} card={card}>
-      <span className="nui-comment-author" tabIndex={0} role="img" aria-label={label}
-        data-part={view ? 'agent-runtime' : 'agent-harness'} data-harness={harness ?? undefined} onClick={stop}>{name}</span>
-    </Tooltip>
+    <span aria-hidden="true" className="nui-comment-avatar" data-me={mine ? '' : undefined}
+      data-part={comment.agent ? 'agent-initial' : undefined} data-guest={isGuestComment(comment) ? '' : undefined} data-harness={harness ?? undefined} data-size={size}>
+      {(author.trim().slice(0, 1) || '?').toUpperCase()}
+      {badge}
+    </span>
   );
 }
 
-/** The same two-line credit on the Comments pane and on a waiting card, including the agent's runtime card. */
-export function CommentByline({ comment, me = '', locale, now, say, threadName, tapForDetails, meta, children }: {
+/** A person who wrote without signing in (a public viewer): no agent, not you, and no account behind it. */
+function isGuestComment(comment: BylineAuthor): boolean {
+  return !comment.agent && comment.createdByYou === false && !comment.createdBy;
+}
+
+/** The same one-line quiet credit on the Comments pane and on a waiting card, including the agent's details card. */
+export function CommentByline({ comment, me = '', locale, now, say, threadName, meta, children }: {
   comment: BylineAuthor; me?: string; locale: string; now: number; say: CommentController['say'];
   threadName?: string | null; tapForDetails?: boolean; meta?: ReactNode; children?: ReactNode;
 }) {
-  const thread = comment.agent?.threadName || threadName;
+  const dims = comment.agent ? commentAgentDimensions(say, comment, threadName) : null;
   const time = commentRelativeTime(comment.createdAt, locale, now);
+  const displayName = agentDisplayName(comment.author || comment.agent?.name || '');
   return (
     <div className="nui-comment-entry-head">
-      <CommentEntryAvatar comment={comment} me={me} />
+      <CommentEntryAvatar comment={comment} me={me} dims={dims} />
       <div className="nui-comment-who">
-        <div className="nui-comment-name"><CommentAuthorName say={say} comment={comment} tapForDetails={tapForDetails} /></div>
-        <div className="nui-comment-sub" data-part="author-line-2">
-          {thread ? <span className="nui-comment-agent-thread" data-part="agent-thread-name" title={thread}>{thread}</span> : null}
-          {time ? <span className="nui-comment-meta">{time}</span> : null}
-          {comment.editedAt ? <span className="nui-comment-edited">{say('edited')}</span> : null}
-          {meta}
+        {/* One quiet line, for agents and people alike: the bold name (an agent's opens its details card on hover,
+            focus or tap), its thread or else where it ran in grey, the time at the end. No pill: the harness rides
+            the avatar's corner. The grey aside gives way first; the name and the time never do. */}
+        <div className="nui-comment-name nui-comment-quiet" data-part="quiet-head">
+          {comment.agent && dims ? (
+            <CommentAgentNameTrigger say={say} comment={comment} dims={dims}
+              avatar={<CommentEntryAvatar comment={comment} me={me} dims={dims} card />} />
+          ) : (
+            <span className="nui-comment-author" title={displayName}>{displayName}</span>
+          )}
+          {isGuestComment(comment) ? (
+            <span className="nui-comment-quiet-aside" data-part="guest">{say('guestAuthor')}</span>
+          ) : dims ? (
+            <span className="nui-comment-quiet-aside"
+              data-part={dims.thread ? 'agent-thread-name' : 'agent-place'} title={dims.thread || dims.place}>
+              {dims.thread || dims.place}
+            </span>
+          ) : null}
+          <span className="nui-comment-head-time">
+            {time ? <span className="nui-comment-meta">{time}</span> : null}
+            {comment.editedAt ? <span className="nui-comment-edited">{say('edited')}</span> : null}
+            {meta}
+          </span>
         </div>
       </div>
       {children}

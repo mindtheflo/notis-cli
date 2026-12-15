@@ -79,14 +79,24 @@ export interface CommentRecord {
 export interface CommentAgentRuntime {
   provider: string | null; label: string | null; model: string | null;
   intelligence: string | null; effort: string | null; speed: string | null;
+  /** The harness the engine ran on (`pi`, `fx`, `claude_code`): with `provider` it says "Claude on Pi". */
+  harness?: string | null;
 }
 
 /**
  * An agent author, as the server stamped it. `threadId` is only given to the agent's owner; `runtime` (when the
  * server recorded it) is what it ran on, for the logo and the hover card beside its name.
  */
+export interface CommentProfile {
+  name: string; providerName: string; surface: 'cli' | 'mcp'; logo: string | null; place?: string | null;
+}
+
 export interface CommentAgent {
+  /** Snapshot at the time of writing, distinct from the session or the thread that takes replies. */
+  profile?: CommentProfile;
   name: string; threadId: string | null; rowId: string | null; runtime?: CommentAgentRuntime | null;
+  /** Where the agent ran ("Notis Cloud", "Studio Mac · CLI", "OpenClaw · MCP"). */
+  place?: string | null;
   /** An agent outside Notis (declared on a Notis CLI call): the thread it said it works in ("PR #3851"). */
   threadName?: string | null;
   /** An agent outside Notis: the harness that runs it (claude_code, codex, cursor_agent...), for its logo. */
@@ -114,7 +124,7 @@ function runtimeOf(value: unknown): CommentAgentRuntime | null {
   const text = (key: string) => typeof runtime[key] === 'string' && (runtime[key] as string).trim() ? (runtime[key] as string).trim() : null;
   const read: CommentAgentRuntime = {
     provider: text('provider'), label: text('label'), model: text('model'),
-    intelligence: text('intelligence'), effort: text('effort'), speed: text('speed'),
+    intelligence: text('intelligence'), effort: text('effort'), speed: text('speed'), harness: text('harness'),
   };
   return Object.values(read).some(Boolean) ? read : null;
 }
@@ -126,9 +136,20 @@ function agentOf(value: unknown): CommentAgent | null {
   const label = (key: string) => typeof agent[key] === 'string' && (agent[key] as string).trim() ? (agent[key] as string).trim() : null;
   const threadName = label('thread_name');
   const harness = label('harness');
+  const stamp = asObject(agent.profile);
+  const surface = stamp?.surface;
+  const logo = str(stamp?.logo);
+  const profilePlace = str(stamp?.place).trim() || null;
+  const place = label('place') || profilePlace;
+  const profile: CommentProfile | null = stamp && (surface === 'cli' || surface === 'mcp') && str(stamp.name).trim()
+    ? { name: str(stamp.name).trim(), providerName: str(stamp.providerName).trim(), surface,
+        logo: /^data:image\/webp;base64,[a-zA-Z0-9+/=]{1,8169}$/.test(logo) ? logo : null,
+        ...(profilePlace ? { place: profilePlace } : {}) }
+    : null;
   return { name: agent.name.trim(), threadId: typeof agent.thread_id === 'string' && agent.thread_id ? agent.thread_id : null,
     rowId: typeof agent.row_id === 'string' && agent.row_id ? agent.row_id : null, ...(runtime ? { runtime } : {}),
-    ...(threadName ? { threadName } : {}), ...(harness ? { harness } : {}), ...(agent.outside === true ? { outside: true } : {}) };
+    ...(profile ? { profile } : {}), ...(place ? { place } : {}), ...(threadName ? { threadName } : {}),
+    ...(harness ? { harness } : {}), ...(agent.outside === true ? { outside: true } : {}) };
 }
 
 /**
