@@ -177,8 +177,30 @@ export function dataTableHideCss(tableId: string, limits: readonly (number | und
  * A read-only table: 40px rows, a sticky 36px header, cells that truncate, optional group headings with their
  * counts and pressable rows. Columns with `hideBelow` hide under that container width.
  */
-export function DataTable<R>({ columns, rows, groups, rowKey, onRowPress, canPressRow, rowLabel, label, empty,
-  wrapHeaders = false, className }: DataTableProps<R>) {
+export function DataTable<R>(props: DataTableProps<R> | FieldTableProps<R>) {
+  if ('rowKey' in props) return <Table {...props} />;
+  // Generated reports can name fields directly. Keep each row's own id and
+  // render its values as text, including zero, with the same responsive table.
+  const { columns, ...rest } = props;
+  const fields: DataTableColumn<R & { id?: string | number }>[] = columns.map(({ key, label }) => ({
+    id: key, label, wrap: true,
+    cell: row => Object.hasOwn(row, key) ? String(row[key] ?? '') : '',
+  }));
+  return <Table {...rest} rowKey={row => row.id == null ? undefined : 'id:' + row.id} wrapHeaders stackFields columns={fields} />;
+}
+
+type FieldTableProps<R> = {
+  rows: readonly (R & { id?: string | number })[];
+  columns: readonly { key: keyof R & string; label: Text }[];
+  label?: Text;
+  className?: string;
+};
+
+function Table<R>({ columns, rows, groups, rowKey, onRowPress, canPressRow, rowLabel, label, empty,
+  wrapHeaders = false, className, stackFields }: Omit<DataTableProps<R>, 'rowKey'> & {
+    rowKey: (row: R) => string | undefined;
+    stackFields?: boolean;
+  }) {
   const t = useT();
   const locale = useToolkitLocale();
   const tableId = useStableId('nui-dtable');
@@ -205,7 +227,11 @@ export function DataTable<R>({ columns, rows, groups, rowKey, onRowPress, canPre
     const heads = [...(table.tHead?.rows[0]?.cells ?? [])] as HTMLElement[];
     const widths = heads.map((th) => th.offsetWidth);
     table.removeAttribute('data-measuring');
-    const next = wrap.clientWidth > 0 ? autoFit(overflow, widths, primaryIndex, fixedWidths) : NO_FIT;
+    // A field-only report has no row action for opening the missing details.
+    // On a narrow surface keep those values under the row heading instead.
+    const next = stackFields && wrap.clientWidth > 0 && overflow > 0.5
+      ? { hidden: columns.slice(1).map((_, i) => i + 1), first: 0, last: 0 }
+      : wrap.clientWidth > 0 ? autoFit(overflow, widths, primaryIndex, fixedWidths) : NO_FIT;
     setFit((current) => (current.hidden.join() === next.hidden.join() && current.first === next.first
       && current.last === next.last ? current : next));
   };
@@ -240,8 +266,8 @@ export function DataTable<R>({ columns, rows, groups, rowKey, onRowPress, canPre
       : undefined,
   });
 
-  const renderRow = (row: R) => {
-    const key = rowKey(row);
+  const renderRow = (row: R, index: number) => {
+    const key = rowKey(row) ?? 'row:' + index;
     const press = onRowPress && (!canPressRow || canPressRow(row)) ? onRowPress : undefined;
     return (
       <tr key={key} data-pressable={press ? '' : undefined}
@@ -256,6 +282,9 @@ export function DataTable<R>({ columns, rows, groups, rowKey, onRowPress, canPre
                 <button type="button" className="nui-dtable-pick" aria-label={rowLabel?.(row)}
                   onClick={(event) => { event.stopPropagation(); press(row); }}>{content}</button>
               ) : content}
+              {stackFields && fit.hidden.map(i => (
+                <div key={columns[i].id}><small><strong>{t(columns[i].label)}</strong> {columns[i].cell(row)}</small></div>
+              ))}
             </th>
           );
         })}

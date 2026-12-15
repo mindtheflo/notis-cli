@@ -159,8 +159,26 @@ export function stepTab<V extends string>(tabs: readonly TabItem<V>[], from: V, 
   return stepIn(tabs, tabValue, from, direction)?.value ?? null;
 }
 
-/** A strip of view pills whose choice switches the content below it, with its panel when `children` is given. */
-export function Tabs<V extends string>({
+// Some stored reports supply complete panels instead of managing the selected
+// value. Share the controlled strip, including its keyboard and ARIA behavior.
+type PanelTabsProps<V extends string> = Omit<TabsProps<V>, 'tabs' | 'value' | 'onChange' | 'children'> & {
+  tabs: readonly { id: V; label: Text; content: ReactNode }[];
+};
+
+function PanelTabs<V extends string>({ tabs, ...options }: PanelTabsProps<V>) {
+  const [selected, select] = useState<V>();
+  const current = tabs.find(tab => tab.id === selected) ?? tabs[0];
+  if (!current) return null;
+  return <TabStrip wrap {...options} tabs={tabs.map(({ id, label }) => ({ value: id, label }))}
+    value={current.id} onChange={select}>{current.content}</TabStrip>;
+}
+
+/** A strip of view pills. Either control the selection or supply a panel per tab. */
+export function Tabs<V extends string>(props: TabsProps<V> | PanelTabsProps<V>) {
+  return 'value' in props ? <TabStrip {...props} /> : <PanelTabs {...props} />;
+}
+
+function TabStrip<V extends string>({
   tabs, value, onChange, label, keys = true, activation = 'auto', children, id, wrap = false, className, panelClassName,
 }: TabsProps<V>) {
   const t = useT();

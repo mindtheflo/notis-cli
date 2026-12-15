@@ -278,6 +278,38 @@ test('StatusIcon: ready for review is its own group, a fuller circle in the acti
   assert.match(toolkitCss, /--nui-st-review: var\(--status-live, var\(--nui-st-live, 142 71% 33%\)\);/, 'the active colour, from the one palette');
 });
 
+test('stored generated reports render named metrics, tab content and field columns together', async () => {
+  const { StatRow, Tabs } = uiExports;
+  const report = (rows: { id: string; step: string; count: number }[]) => <>
+    <StatRow compare="none" items={[{ label: 'Results', value: '12 passed' }]} />
+    <Tabs keys={false} tabs={[
+      { id: 'overview', label: 'Overview', content: <p>Checks passed</p> },
+      { id: 'pipeline', label: 'Pipeline', content: <DataTable rows={rows}
+        columns={[{ key: 'step', label: 'Step' }, { key: 'count', label: 'Issues' }]} /> },
+    ]} />
+  </>;
+  await mount(report([{ id: '01', step: 'Layout', count: 0 }, { id: '02', step: 'Tests', count: 2 }]));
+  assert.match(doc.querySelector('[role="listitem"]')!.textContent!, /12 passed/);
+  const tabs = doc.querySelectorAll('[role="tab"]');
+  const panel = () => doc.querySelector('[role="tabpanel"]')!;
+  assert.equal(panel().textContent, 'Checks passed');
+  assert.equal(tabs[0].getAttribute('aria-selected'), 'true');
+  await click(tabs[1]);
+  assert.equal(tabs[1].getAttribute('aria-selected'), 'true');
+  assert.equal(panel().getAttribute('aria-labelledby'), tabs[1].id);
+  assert.deepEqual(Array.from(panel().querySelectorAll('tbody tr'), row => row.textContent), ['Layout0', 'Tests2']);
+  await click(tabs[0]);
+  assert.equal(panel().textContent, 'Checks passed');
+});
+
+test('stored field rows without ids keep distinct keys and all their values', async t => {
+  const log = t.mock.method(console, 'error');
+  await mount(<DataTable rows={[{ step: 'Layout' }, { step: 'Tests' }, { step: 'Merge' }]}
+    columns={[{ key: 'step', label: 'Step' }]} />);
+  assert.deepEqual(Array.from(doc.querySelectorAll('tbody tr'), row => row.textContent), ['Layout', 'Tests', 'Merge']);
+  assert.equal(log.mock.calls.some(call => /same key|unique.*key/i.test(String(call.arguments[0]))), false);
+});
+
 test('DataTable: the last columns that do not fit hide first, never the primary, until the overflow fits', () => {
   // Thread (primary) 140, Machine 128, Turn 176, Stack 128, Workspace 0 (already hidden by hideBelow).
   const widths = [140, 128, 176, 128, 0];

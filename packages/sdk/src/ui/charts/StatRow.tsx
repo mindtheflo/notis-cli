@@ -81,7 +81,11 @@ export function hasSlot(node: React.ReactNode): boolean {
 }
 
 /** The key figures strip: equal cells, one to six on a line (two at 640px or narrower), full width, no frame. */
-export function StatRow({ metrics, compare = 'prev', locale: localeProp, className }: StatRowProps) {
+export function StatRow(props: StatRowProps | (Omit<StatRowProps, 'metrics'> & { items: readonly StatMetric[] })) {
+  // Immutable generated views also use the item list spelling. A saved copy
+  // resolves these same SDK imports, so both hosts must read the same values.
+  const metrics = 'metrics' in props ? props.metrics : props.items;
+  const { compare = 'prev', locale: localeProp, className } = props;
   const locale = useDateLocale(localeProp);
   return (
     <div className={cx('nui-stats', className)} data-notis-ui="" role="list" aria-label={pick(CHART_WORDS.stats, locale)}>

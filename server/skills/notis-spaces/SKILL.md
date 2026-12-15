@@ -14,9 +14,15 @@ file built on pieces Notis provides. Use the Notis CLI (`notis ...`, or
 
 ## Choose the answer surface
 
-Use the smallest surface that answers: text for a simple fact, then an existing
-view, a Markdown note in Notes, an addition to the Space that owns the work, one
-new Space, or several Spaces. Standalone HTML pages are retired.
+Distinguish showing an answer from building a Space. A simple fact or a request
+for text stays in text. Chart trends and numerical comparisons and make scenarios
+interactive on any channel when `LOCAL_NOTIS_EMBED_SPACE_VIEW` is available.
+Use a published view first, including a small permitted adjustment. If none
+fits, generate a thread-only visual. Use `promote` to save a specific visual
+only on request, with `parent_space_id` for a named destination. Bot and
+messaging deliver a link automatically. Keep long written material in Notes
+when no Space was requested. Build or extend a full Space when asked for a
+Space or app. Standalone HTML pages are retired.
 
 - Prefer an existing view, with the exact state in its link.
 - Using an existing view, adding to an unshared Space or saving a note needs one
@@ -25,7 +31,7 @@ new Space, or several Spaces. Standalone HTML pages are retired.
   orchestrator rather than handing it to another agent or thread. A higher level is not the user's approval.
 - Search Notes and memories for similar requests. Offer a Space of its own on the second similar request (or the first when memories show lasting interest), once, with a rough size. Remember a no and do not offer again unprompted.
 - Render the exact saved link and inspect the requested dates, data and layout. Use an existing render if it already shows this saved revision and selection. A partial or failed render leaves the result unverified. Delegate only when allowed and a separate perspective or capability would help.
-- Return the link first, with its dates, settings and verification.
+- For an explicitly saved result, return the link with its dates, settings and verification.
 
 ## Dates and selections in a view
 
