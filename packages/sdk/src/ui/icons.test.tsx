@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 
+import { ICON_NAMES as publicIconNames } from '@notis/sdk/ui';
 import { ICON_NAMES, Icon, hasIcon, renderIcon } from './icons';
 
 const repoFile = (path: string) => readFileSync(new URL(`../../../../${path}`, import.meta.url), 'utf8');
@@ -62,8 +63,6 @@ test('the build check and the skill reference list exactly the names the set dra
   const rules = JSON.parse(repoFile('server/config/notis_app_design_rules.json'));
   assert.deepEqual(rules.icons.names, sorted, 'icons.names in server/config/notis_app_design_rules.json');
   const reference = repoFile('server/skills/notis-spaces/references/sdk.md');
-  const listed = reference.slice(reference.indexOf('The names:'), reference.indexOf('For any other icon'));
-  assert.ok(listed.length > 0, 'sdk.md has the icon list');
-  assert.deepEqual([...listed.matchAll(/`([a-z0-9-]+)`/g)].map((match) => match[1]), sorted,
-    'the icon list in server/skills/notis-spaces/references/sdk.md');
+  assert.match(reference, /`ICON_NAMES`\s+from\s+`@notis\/sdk\/ui`/, 'sdk.md points to the public icon list');
+  assert.equal(publicIconNames, ICON_NAMES, 'the documented export is the list the icon set draws');
 });
