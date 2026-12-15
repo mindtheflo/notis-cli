@@ -305,7 +305,7 @@ const ONE_LINE_ROWS = ([
     author: { user_id: null, name: 'Visitor', you: false } },
 ] as unknown[]) as SpaceCommentRow[];
 
-test('The comment header · One-line quiet: one line for every agent and person, a 22px avatar with the corner harness mark only when it differs, no pill, the thread or place in grey', async () => {
+test('The comment header · One-line quiet: one line for every agent and person, a 24px avatar with the corner harness mark only when it differs, no pill, the thread or place in grey', async () => {
   await mount(<Harness {...base} />, fakeRuntime(ONE_LINE_ROWS, []));
   const entry = (id: string) => doc.querySelector(`[data-comment="${id}"]`)!;
   for (const item of ONE_LINE_ROWS) {
@@ -342,9 +342,10 @@ test('The comment header · One-line quiet: one line for every agent and person,
   assert.equal(corner('a4'), 'claude_code');
   assert.equal(entry('a4').querySelector('[data-part="agent-name-trigger"]')!.textContent, 'Velvet Margin Echo');
   assert.equal(aside('a4'), 'PR #3851');
-  // Notis on Notis: no corner mark, Notis Cloud in grey. A coding harness in Notis: its mark.
+  // Notis on Notis: no corner mark, and no grey "Notis Cloud" (a Notis agent's line shows only its thread).
   assert.equal(corner('a5'), null, 'never Notis on Notis');
-  assert.equal(aside('a5'), 'Notis Cloud');
+  assert.equal(aside('a5'), null);
+  assert.deepEqual(parts('a5'), ['agent-name-trigger', 'nui-comment-head-time']);
   // A Notis agent's face is its engine's logo, like the Manager's byline: no corner mark when it ran on its own harness.
   assert.equal(corner('a6'), null);
   assert.equal(entry('a6').querySelector('[data-part="agent-native"]')!.getAttribute('data-harness'), 'codex');
@@ -375,14 +376,17 @@ test('The comment header · the agent name opens the pill card on focus, hover a
   const card = () => doc.querySelector('.nui-tip-card [data-part="agent-pill-card"]');
   const rows = () => Object.fromEntries([...card()!.querySelectorAll('.nui-runtime-row')]
     .map(el => [el.querySelector('.nui-runtime-key')!.textContent, el.querySelector('.nui-runtime-val')!.textContent]));
+  const place = () => card()!.querySelector('[data-part="card-place"]')?.textContent ?? null;
 
   await act(async () => {
     doc.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
     name('a1').focus();
   });
   assert.ok(card(), 'keyboard focus opens it');
-  assert.deepEqual(rows(), { Place: 'Studio Mac · CLI', Harness: 'Codex', Thread: 'Release audit', Session: 'Dawn Chorus',
+  assert.equal(place(), 'Studio Mac · CLI', 'where it ran, under the name');
+  assert.deepEqual(rows(), { Harness: 'Codex', Thread: 'Release audit', Session: 'Dawn Chorus',
     Model: 'gpt-5.4', Intelligence: 'High', Speed: 'Fast' });
+  assert.equal(card()!.querySelector('.nui-runtime-glyphs'), null, 'no glyphs beside the name: each fact once');
   assert.equal(card()!.querySelector('.nui-runtime-card-foot')!.textContent, 'Reported by the agent');
   await act(async () => { name('a1').blur(); });
   assert.equal(card(), null, 'gone on blur');
@@ -396,7 +400,8 @@ test('The comment header · the agent name opens the pill card on focus, hover a
   await click(name('a3'));
   assert.ok(card(), 'a tap opens it');
   assert.equal(name('a3').getAttribute('aria-expanded'), 'true');
-  assert.deepEqual(rows(), { Place: 'Cloud · CLI', Harness: 'Cursor' });
+  assert.equal(place(), 'Cloud · CLI');
+  assert.deepEqual(rows(), { Harness: 'Cursor' });
   await click(name('a3'));
   assert.equal(card(), null, 'a second tap closes it');
 
@@ -407,7 +412,8 @@ test('The comment header · the agent name opens the pill card on focus, hover a
 
   // In Notis: no "Reported by the agent".
   await click(name('a5'));
-  assert.deepEqual(rows(), { Place: 'Notis Cloud', Harness: 'Notis/OpenAI', Model: 'gpt-5.4', Intelligence: 'High', Speed: 'Standard' });
+  assert.equal(place(), 'Notis Cloud', 'the card still says where a Notis agent ran');
+  assert.deepEqual(rows(), { Model: 'gpt-5.4', Intelligence: 'High', Speed: 'Standard' }, 'no Harness row repeating Notis');
   assert.equal(card()!.querySelector('.nui-runtime-card-foot'), null);
   await click(name('a5'));
 });
@@ -418,7 +424,8 @@ test('The comment header · French words in the line and the card', async () => 
   const name = doc.querySelector('[data-comment="a1"] [data-part="agent-name-trigger"]') as HTMLElement;
   await click(name);
   assert.deepEqual([...doc.querySelectorAll('.nui-tip-card .nui-runtime-key')].map(el => el.textContent),
-    ['Lieu', 'Moteur', 'Fil', 'Session', 'Modèle', 'Intelligence', 'Vitesse']);
+    ['Moteur', 'Fil', 'Session', 'Modèle', 'Intelligence', 'Vitesse']);
+  assert.equal(doc.querySelector('.nui-tip-card [data-part="card-place"]')!.textContent, 'Studio Mac · CLI');
   assert.equal(doc.querySelector('.nui-tip-card .nui-runtime-card-foot')!.textContent, 'Indiqué par l’agent');
   await click(name);
 });
@@ -475,13 +482,14 @@ test('The comment header · every source reads clearly: Notis + Claude + Pi, Ope
     .map(el => [el.querySelector('.nui-runtime-key')!.textContent, el.querySelector('.nui-runtime-val')!.textContent]));
   const marks = (selector: string) => [...card()!.querySelectorAll(`${selector} svg`)].map(svg => svg.getAttribute('data-harness'));
 
-  // Notis + Claude + Pi: the Claude logo as avatar, Pi on its corner; the card says Harness: Pi and puts Claude on the model.
+  // Notis + Claude + Pi: the Claude logo as avatar, Pi on its corner; the card says Harness: Pi (the avatar is Claude).
   assert.equal(entry('s1').querySelector('[data-part="agent-native"]')!.getAttribute('data-harness'), 'claude_code');
   assert.equal(corner('s1'), 'pi');
   await click(name('s1'));
-  assert.deepEqual(rows(), { Place: 'Notis Cloud', Harness: 'Pi', Model: 'claude-opus-5-5', Intelligence: 'High', Speed: 'Standard' });
+  assert.equal(card()!.querySelector('[data-part="card-place"]')!.textContent, 'Notis Cloud');
+  assert.deepEqual(rows(), { Harness: 'Pi', Model: 'claude-opus-5-5', Intelligence: 'High', Speed: 'Standard' });
   assert.deepEqual(marks('[data-row="harness"]'), ['pi']);
-  assert.deepEqual(marks('[data-row="model"]'), ['claude_code']);
+  assert.deepEqual(marks('[data-row="model"]'), [], 'the model in words: the avatar already is Claude');
   assert.ok(card()!.querySelector('[data-part="card-avatar"] [data-part="agent-native"] [data-part="avatar-harness"]'),
     'the card opens on the same face as the line: engine logo and runner corner');
   assert.equal(card()!.querySelector('.nui-runtime-card-foot'), null, 'Notis recorded it itself');
@@ -491,20 +499,22 @@ test('The comment header · every source reads clearly: Notis + Claude + Pi, Ope
   assert.equal(corner('s2'), 'claude_code', 'the claude alias resolves to the Claude mark');
   assert.equal(aside('s2'), 'Release audit');
   await click(name('s2'));
-  assert.deepEqual(rows(), { Place: 'CLI', Harness: 'Claude', Thread: 'Release audit', Session: 'Dawn Chorus',
+  assert.equal(card()!.querySelector('[data-part="card-place"]')!.textContent, 'CLI');
+  assert.deepEqual(rows(), { Harness: 'Claude', Thread: 'Release audit', Session: 'Dawn Chorus',
     Model: 'claude-sonnet-5-5', Intelligence: 'Medium' });
   assert.deepEqual(marks('[data-row="model"]'), [], 'the Harness row already showed the Claude mark');
   assert.equal(card()!.querySelector('.nui-runtime-card-foot')!.textContent, 'Reported by the agent');
   assert.equal(card()!.querySelector('[data-part="card-avatar"] [data-part="avatar-harness"]')!.getAttribute('data-harness'), 'claude_code');
   await click(name('s2'));
 
-  // MCP + Notion + GPT-5.6: OpenAI in the corner, no Harness row repeating Notion, OpenAI's mark before the model.
+  // MCP + Notion + GPT-5.6: OpenAI in the corner, no Harness row repeating Notion, the model in words.
   assert.equal(corner('s3'), 'codex');
   assert.equal(aside('s3'), 'MCP');
   await click(name('s3'));
-  assert.deepEqual(rows(), { Place: 'MCP', Model: 'gpt-5.6' });
-  assert.deepEqual(marks('[data-row="model"]'), ['codex']);
-  assert.deepEqual(marks('.nui-runtime-glyphs'), ['codex', null, null], 'the model mark leads the glyphs, then bars and speed');
+  assert.equal(card()!.querySelector('[data-part="card-place"]')!.textContent, 'MCP');
+  assert.deepEqual(rows(), { Model: 'gpt-5.6' });
+  assert.deepEqual(marks('[data-row="model"]'), [], 'OpenAI rides the avatar corner');
+  assert.equal(card()!.querySelector('.nui-runtime-glyphs'), null, 'no glyph cluster beside the name');
   await click(name('s3'));
 
   // ChatGPT never wears the OpenAI mark.
@@ -519,7 +529,8 @@ test('The comment header · the same sources in French', async () => {
   const name = doc.querySelector('[data-comment="s1"] [data-part="agent-name-trigger"]') as HTMLElement;
   await click(name);
   assert.deepEqual([...doc.querySelectorAll('.nui-tip-card .nui-runtime-key')].map(el => el.textContent),
-    ['Lieu', 'Moteur', 'Modèle', 'Intelligence', 'Vitesse']);
+    ['Moteur', 'Modèle', 'Intelligence', 'Vitesse']);
+  assert.equal(doc.querySelector('.nui-tip-card [data-part="card-place"]')!.textContent, 'Notis Cloud');
   await click(name);
 });
 
@@ -1303,7 +1314,7 @@ test('An agent signs with its band name, Place, Harness, Thread, and Settings; i
   const reply = doc.querySelector('[data-comment="r1"]')!;
   assert.equal(reply.querySelector('.nui-comment-author')!.textContent, 'Fred And The Machine');
   assert.equal(reply.querySelector('[data-part="agent-native"]')!.getAttribute('data-harness'), 'codex', 'the engine logo as avatar');
-  assert.equal(reply.querySelector('[data-part="agent-place"]')?.textContent, 'Notis Cloud');
+  assert.equal(reply.querySelector('.nui-comment-quiet-aside'), null, 'a Notis agent with no thread: no grey place on its line');
   assert.equal(doc.querySelector('.nui-comment-agent'), null, 'no From line on a signature: the card names its thread once');
   const badge = reply.querySelector('[data-part="agent-name-trigger"]') as HTMLElement;
   assert.ok(badge.classList.contains('nui-comment-author'), 'the name itself opens the card');
@@ -1328,10 +1339,11 @@ test('An agent signs with its band name, Place, Harness, Thread, and Settings; i
   assert.equal(tip.querySelector('.nui-runtime-card-name')!.textContent, 'Fred And The Machine');
   assert.ok(tip.querySelector('[data-part="card-avatar"] [data-part="agent-native"]'), 'it opens on the same face as the line');
   assert.equal(tip.querySelector('[data-row="harness"] svg')!.getAttribute('data-harness'), 'codex', 'the mark sits before its name');
+  assert.equal(tip.querySelector('[data-part="card-place"]')!.textContent, 'Notis Cloud', 'where it ran, under the name');
   assert.deepEqual([...tip.querySelectorAll('.nui-runtime-key')].map(el => el.textContent),
-    ['Place', 'Harness', 'Model', 'Intelligence', 'Speed']);
+    ['Harness', 'Model', 'Intelligence', 'Speed']);
   assert.deepEqual([...tip.querySelectorAll('.nui-runtime-row > .nui-runtime-val')].map(el => el.textContent),
-    ['Notis Cloud', 'Codex', 'gpt-5.5-codex', 'High', 'Fast']);
+    ['Codex', 'gpt-5.5-codex', 'High', 'Fast']);
   await act(async () => { badge.blur(); });
   assert.equal(doc.querySelector('.nui-tip-card'), null, 'gone on blur');
 
@@ -1341,15 +1353,15 @@ test('An agent signs with its band name, Place, Harness, Thread, and Settings; i
   await click(badge);
   assert.equal(doc.querySelector('.nui-tip-card'), null, 'another tap closes it');
 
-  // Notis names its Place and Harness / Provider.
-  assert.equal(doc.querySelector('[data-thread="c2"] [data-part="agent-place"]')?.textContent, 'Notis Cloud');
+  // Notis names its Place (in the card only) and Harness / Provider.
+  assert.equal(doc.querySelector('[data-thread="c2"] [data-part="agent-place"]'), null);
   assert.equal(doc.querySelector('[data-comment="c1"] [data-part="agent-place"]'), null);
   const notisBadge = doc.querySelector('[data-thread="c2"] [data-part="agent-name-trigger"]') as HTMLElement;
   assert.equal(notisBadge.getAttribute('aria-label'),
-    'Notis · Place: Notis Cloud · Harness: Notis / Claude · Settings: claude-opus-5.5');
+    'Notis · Place: Notis Cloud · Settings: claude-opus-5.5');
   await tabTo(notisBadge);
   const notisTip = doc.querySelector('.nui-tip-card')!;
-  assert.deepEqual([...notisTip.querySelectorAll('.nui-runtime-key')].map(el => el.textContent), ['Place', 'Harness', 'Model']);
+  assert.deepEqual([...notisTip.querySelectorAll('.nui-runtime-key')].map(el => el.textContent), ['Model'], 'no Harness row repeating Notis');
   assert.equal(doc.querySelector('[data-thread="c2"] .nui-comment-avatar-badge'), null, 'never Notis on Notis');
   await act(async () => { notisBadge.blur(); });
 
@@ -6189,4 +6201,17 @@ test('Cmd/Ctrl+Enter moves to the next comment, sends and advances on a reply wi
     await key(middleBox, 'Enter', { meta: true });
     assert.equal(controller!.threadKey, 'c1', 'with an earlier card selected, Cmd+Enter in a later card reply box advances forward from the focused card');
   });
+});
+
+test('With a mouse a reply\'s "..." takes no room of its own: every time in a card ends on the same edge', () => {
+  const css = readFileSync(new URL('../toolkit.css', import.meta.url), 'utf8');
+  const hover = css.slice(css.indexOf('@media (hover: hover) {\n  .nui-comment-entry-head:has(> .nui-comment-entry-more)'));
+  const block = hover.slice(0, hover.indexOf('\n}\n'));
+  assert.match(block, /\.nui-comment-entry-head > \.nui-comment-entry-more \{ position: absolute;/, 'the menu floats at the end of the line');
+  assert.match(block, /\.nui-comment-head-time \{ opacity: 0; \}/, 'and shows over the time while the reply is hovered');
+  assert.doesNotMatch(block, /visibility: hidden/, 'faded, never hidden: a screen reader still reads the time and its status');
+  assert.match(css, /@media \(hover: none\) \{[^}]*\}[^@]*\.nui-comment-entries:has\(\.nui-comment-entry-more\) \.nui-comment-entry-head:not\(:has\(> \.nui-comment-entry-more\)\) > \.nui-comment-who \{\s*margin-inline-end: 32px; \}/,
+    'on a touch screen the other lines keep the menu\'s room');
+  assert.match(css, /\.nui-comment-entry-head > \.nui-comment-avatar \{ position: relative; width: 24px; height: 24px;/,
+    'the 24px avatar of the Manager byline');
 });

@@ -9,6 +9,7 @@ import {
 import { w } from '../../../src/words/index';
 import { bookRuntime } from '../../fixtures/documents/runtimes';
 import { HostCommentsProvider, HostPanelSlot, ROUTING_FIXTURE } from '../hostCommentsPanel';
+import { CLAUDE_LOGO, OPENCLAW_LOGO } from '../../fixtures/blocks/agentLogos';
 
 type Ctx = SpecimenRenderContext;
 
@@ -36,7 +37,10 @@ interface Seed {
    * The server's stamp of the agent that wrote it (`row.agent`): a thread link only for its owner, and what it ran on
    * (the logo and hover card beside its name).
    */
-  agent?: { name: string; thread_id?: string; runtime?: Record<string, string | null> };
+  agent?: { name: string; thread_id?: string; thread_name?: string; place?: string; outside?: boolean; harness?: string;
+    runtime?: Record<string, string | null>; profile?: Record<string, string | null> };
+  /** A person who wrote without signing in (a public viewer). */
+  guest?: boolean;
 }
 
 /** The agents' runtimes: a Codex sub-agent at high intelligence on the Fast speed, and Notis on Claude. */
@@ -60,6 +64,33 @@ const SEEDS: Seed[] = [
     body: { en: 'Which chart reads better from the back row?', fr: 'Quel graphique se lit le mieux du fond de la salle ?' } },
   { key: 'c4', author: 'Flo', slide: 'slide-2', at: '2026-06-14T16:00:00Z', status: 'archived',
     body: { en: 'Add the dates.', fr: 'Ajoute les dates.' } },
+];
+
+/**
+ * Every kind of author in one thread, as the Manager's right panel shows it: an agent outside Notis on the Notis CLI
+ * (its catalogue logo, the thread it declared), you, Notis, a Codex sub-agent, an MCP client running Codex, a guest.
+ */
+const IDENTITY_SEEDS: Seed[] = [
+  { key: 'a1', author: 'Claude Code', slide: 'slide-1', at: '2026-06-15T05:30:00Z', needs: 'none',
+    agent: { name: 'Claude Code', outside: true, thread_name: 'Multi-harness usage indicators', place: 'Studio Mac · CLI',
+      profile: { name: 'Claude Code', providerName: 'Anthropic', surface: 'cli', logo: CLAUDE_LOGO },
+      runtime: { provider: 'claude_code', label: null, model: 'claude-opus-5-5', intelligence: 'high', effort: null, speed: null } },
+    body: { en: 'Which one should sit beside the model pill?', fr: 'Lequel va à côté de la pastille du modèle ?' } },
+  { key: 'a2', author: 'Flo', slide: 'slide-1', at: '2026-06-15T07:10:00Z', thread: 'a1',
+    body: { en: 'I can’t find the options anymore.', fr: 'Je ne trouve plus les options.' } },
+  { key: 'a3', author: 'Notis', slide: 'slide-1', at: '2026-06-15T08:05:00Z', thread: 'a1',
+    agent: { name: 'Notis', runtime: NOTIS_RUNTIME },
+    body: { en: 'They were replaced by your rule: show it only near a limit.', fr: 'Ta règle les a remplacées : l’afficher seulement près d’une limite.' } },
+  { key: 'a4', author: 'fred-and-the-machine', slide: 'slide-1', at: '2026-06-15T08:40:00Z', thread: 'a1',
+    agent: { name: 'fred-and-the-machine', thread_id: 'thread-editor', thread_name: 'Usage ring', runtime: CODEX_RUNTIME },
+    body: { en: 'The ring is on nightly.', fr: 'L’anneau est sur nightly.' } },
+  { key: 'a5', author: 'OpenClaw', slide: 'slide-1', at: '2026-06-15T09:00:00Z', thread: 'a1',
+    agent: { name: 'OpenClaw', outside: true, place: 'OpenClaw · MCP',
+      profile: { name: 'OpenClaw', providerName: 'OpenClaw', surface: 'mcp', logo: OPENCLAW_LOGO },
+      runtime: { provider: 'codex', label: null, model: 'gpt-5.5', intelligence: null, effort: 'medium', speed: null } },
+    body: { en: 'Checked on my side too.', fr: 'Vérifié de mon côté aussi.' } },
+  { key: 'a6', author: 'Sam', slide: 'slide-1', at: '2026-06-15T09:20:00Z', thread: 'a1', guest: true,
+    body: { en: 'Looks good from the shared link.', fr: 'Ça rend bien depuis le lien partagé.' } },
 ];
 
 /** A thread with an edited comment and a deleted reply, and comments on a second deck, for the Space home. */
@@ -86,6 +117,8 @@ function rows(lang: Ctx['lang'], seeds: Seed[] = SEEDS): Partial<SpaceCommentRow
     attachments: (seed.files ?? []).map(file => ({ ...file, type: file.name.endsWith('.pdf') ? 'application/pdf' : 'image/svg+xml' })),
     author: seed.agent
       ? { user_id: 'user-flo', name: 'Flo', you: false }
+      // A guest has no account: no user id (the model reads '' as none).
+      : seed.guest ? { user_id: '', name: seed.author, you: false }
       : { user_id: seed.author === 'Flo' ? 'user-flo' : `user-${seed.author.toLowerCase()}`, name: seed.author, you: seed.author === 'Flo' },
     agent: seed.agent ?? null,
   }));
@@ -248,6 +281,35 @@ function AttachingBox({ lang }: { lang: Ctx['lang'] }) {
   );
 }
 
+/** The identities thread in a pane as wide as the Manager's right panel; `open` opens the first author's details card. */
+function IdentitiesDemo({ ctx, open }: { ctx: Ctx; open?: string }) {
+  const runtime = useMemo(() => commentRuntime(ctx.lang), [ctx.lang]);
+  const seeded = useMemo(() => rows(ctx.lang, IDENTITY_SEEDS), [ctx.lang]);
+  return <HostCommentsProvider runtime={runtime} rows={seeded}><IdentitiesPane open={open} /></HostCommentsProvider>;
+}
+
+function IdentitiesPane({ open }: { open?: string }) {
+  const controller = useComments({ scope: SCOPE, anchors: ANCHORS, anchorKey: 'slide-1', words: SLIDE_WORDS });
+  const box = useRef<HTMLDivElement>(null);
+  const shown = controller.threads.length;
+  useEffect(() => {
+    // Every reply shown, so each kind of author has its line; then the details card of `open` on keyboard focus.
+    box.current?.querySelector<HTMLElement>('.nui-comment-earlier')?.click();
+    if (!open) return;
+    // The replies mount on the next render.
+    const timer = setTimeout(() => {
+      box.current?.querySelector<HTMLElement>(`[data-comment="${open}"] [data-part="agent-name-trigger"]`)?.focus({ preventScroll: true });
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [open, shown]);
+  return (
+    <div ref={box} style={{ maxWidth: 460, paddingBottom: open ? 200 : 0 }}>
+      <CommentPane controller={controller} />
+      <HostPanelSlot />
+    </div>
+  );
+}
+
 const NO_ROWS: Partial<SpaceCommentRow>[] = [];
 
 function CardOnly({ ctx, runtimeCard = false }: { ctx: Ctx; runtimeCard?: boolean }) {
@@ -381,6 +443,26 @@ export const specimen = defineSpecimen({
       id: 'agent-runtime',
       label: 'An agent\'s runtime card, open on keyboard focus: name, logo, bars and speed, harness, intelligence, speed and model',
       render: ctx => <CardOnly ctx={ctx} runtimeCard />,
+    },
+    {
+      id: 'agent-identities',
+      label: 'Who wrote each comment, one quiet line each: an agent outside Notis with its logo and thread, you, Notis, a Codex sub-agent, an MCP client running Codex (its corner mark) and a guest',
+      render: ctx => <IdentitiesDemo ctx={ctx} />,
+    },
+    {
+      id: 'agent-details',
+      label: 'An agent outside Notis on the CLI: its details card, open on keyboard focus of its name, where it ran under the name',
+      render: ctx => <IdentitiesDemo ctx={ctx} open="a1" />,
+    },
+    {
+      id: 'agent-details-mcp',
+      label: 'An MCP client running Codex: its card names the harness the corner mark shows',
+      render: ctx => <IdentitiesDemo ctx={ctx} open="a5" />,
+    },
+    {
+      id: 'agent-details-notis',
+      label: 'Notis: its card says what it ran on, recorded by Notis (no "Reported by the agent")',
+      render: ctx => <IdentitiesDemo ctx={ctx} open="a3" />,
     },
   ],
 });

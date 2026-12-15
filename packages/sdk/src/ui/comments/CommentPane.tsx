@@ -649,7 +649,7 @@ export function CommentByline({ comment, me = '', locale, now, say, threadName, 
       <CommentEntryAvatar comment={comment} me={me} dims={dims} />
       <div className="nui-comment-who">
         {/* One quiet line, for agents and people alike: the bold name (an agent's opens its details card on hover,
-            focus or tap), its thread or else where it ran in grey, the time at the end. No pill: the harness rides
+            focus or tap), its thread or else where it ran outside Notis in grey, the time at the end. No pill: the harness rides
             the avatar's corner. The grey aside gives way first; the name and the time never do. */}
         <div className="nui-comment-name nui-comment-quiet" data-part="quiet-head">
           {comment.agent && dims ? (
@@ -660,7 +660,8 @@ export function CommentByline({ comment, me = '', locale, now, say, threadName, 
           )}
           {isGuestComment(comment) ? (
             <span className="nui-comment-quiet-aside" data-part="guest">{say('guestAuthor')}</span>
-          ) : dims ? (
+          ) : dims && (dims.thread || !dims.native) ? (
+            // A Notis agent's place ("Notis Cloud") says nothing on a Notis page: its line shows only its thread.
             <span className="nui-comment-quiet-aside"
               data-part={dims.thread ? 'agent-thread-name' : 'agent-place'} title={dims.thread || dims.place}>
               {dims.thread || dims.place}

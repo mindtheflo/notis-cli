@@ -230,9 +230,14 @@ export function commentAgentDimensions(
   let harnessRow: CommentHarnessRow | null;
   let corner: CommentHarness | undefined;
   if (native) {
-    harnessRow = runner ? { mark: runner.mark, label: runner.label } : engine ? {
-      mark: engine,
-      label: runtime?.label || COMMENT_HARNESS_NAMES[engine],
+    // Only a recorded engine makes a Harness row (the Notis fallback is just the avatar), and never one that repeats
+    // the agent's own name ("Notis" under Notis, "Claude" under Claude): the Model row says the rest.
+    const recorded = resolveCommentHarness(runtime?.provider) ?? resolveCommentHarness(agent.harness);
+    const engineLabel = recorded ? runtime?.label || COMMENT_HARNESS_NAMES[recorded] : '';
+    const sameAsName = (label: string) => label.toLowerCase().replace(/[^a-z0-9]/g, '') === name.toLowerCase().replace(/[^a-z0-9]/g, '');
+    harnessRow = runner ? { mark: runner.mark, label: runner.label } : recorded && !sameAsName(engineLabel) ? {
+      mark: recorded,
+      label: engineLabel,
       ...(modelProvider ? { provider: { mark: PROVIDER_HARNESS[modelProvider], label: PROVIDER_NAME[modelProvider] } } : {}),
     } : null;
     corner = runner?.mark;
@@ -506,51 +511,44 @@ function HarnessValue({ row }: { row: CommentHarnessRow }) {
 }
 
 /**
- * The details card, the same anatomy as the Manager's (portal ThreadControlSource AttributionCard): the avatar and bold
- * name with the quiet runtime glyphs on the right, then Place, Harness, Thread, Session, Model, Intelligence and Speed,
- * leaving out what was not recorded or only repeats the name, and for an agent outside Notis who reported them.
+ * The details card, the same anatomy as the Manager's (portal ThreadControlSource AttributionCard): the avatar with the
+ * bold name and, under it, where it ran; then Harness, Thread, Session, Model, Intelligence and Speed, leaving out what
+ * was not recorded or only repeats the name, and for an agent outside Notis who reported them. Each fact is said once:
+ * no glyphs beside the name and no mark before the model (the avatar and the Harness row already show them).
  */
-export function CommentAgentPillCard({ name, dims, hasRuntime, say, avatar }: {
-  name: string; dims: CommentAgentDimensions; hasRuntime: boolean; say: CommentController['say']; avatar?: React.ReactNode;
+export function CommentAgentPillCard({ name, dims, say, avatar }: {
+  name: string; dims: CommentAgentDimensions; say: CommentController['say']; avatar?: React.ReactNode;
+  /** @deprecated The card no longer draws runtime glyphs; kept so callers compile. */
+  hasRuntime?: boolean;
 }) {
-  const shown = new Set([dims.harnessRow?.mark, dims.harnessRow?.provider?.mark].filter(Boolean));
-  const modelValue = dims.model ? (
-    <span className="nui-runtime-val">
-      {dims.modelMark && !shown.has(dims.modelMark) ? <CommentHarnessLogo harness={dims.modelMark} /> : null}
-      <span>{dims.model}</span>
-    </span>
-  ) : null;
   const rows: Array<[string, CommentWordKey, React.ReactNode]> = [
-    ['place', 'attrPlace', dims.place ? <span className="nui-runtime-val">{dims.place}</span> : null],
     ['harness', 'attrHarness', dims.harnessRow ? <HarnessValue row={dims.harnessRow} /> : null],
     ['thread', 'attrThread', dims.thread ? <span className="nui-runtime-val">{dims.thread}</span> : null],
     ['session', 'attrSession', dims.session ? <span className="nui-runtime-val">{dims.session}</span> : null],
-    ['model', 'attrModel', modelValue],
+    ['model', 'attrModel', dims.model ? <span className="nui-runtime-val">{dims.model}</span> : null],
     ['intelligence', 'attrIntelligence', dims.levelLabel ? <span className="nui-runtime-val">{dims.levelLabel}</span> : null],
     ['speed', 'attrSpeed', dims.speedLabel ? <span className="nui-runtime-val">{dims.speedLabel}</span> : null],
   ];
-  const glyphMark = dims.harnessRow?.mark ?? dims.modelMark;
+  const shown = rows.filter(([, , value]) => value != null);
   return (
     <span className="nui-runtime-card nui-runtime-card-structured nui-runtime-pill-card" data-part="agent-pill-card">
       <span className="nui-runtime-card-head">
         {avatar ? <span className="nui-runtime-card-avatar" data-part="card-avatar">{avatar}</span> : null}
-        <span className="nui-runtime-card-name">{name}</span>
-        {glyphMark || hasRuntime ? (
-          <span className="nui-runtime-glyphs">
-            {glyphMark ? <CommentHarnessLogo harness={glyphMark} /> : null}
-            {hasRuntime ? <IntelligenceGlyph level={dims.level} /> : null}
-            {hasRuntime ? <SpeedGlyph speed={dims.speed} /> : null}
-          </span>
-        ) : null}
+        <span className="nui-runtime-card-title">
+          <span className="nui-runtime-card-name">{name}</span>
+          {dims.place ? <span className="nui-runtime-card-place" data-part="card-place">{dims.place}</span> : null}
+        </span>
       </span>
-      <span className="nui-runtime-grid">
-        {rows.filter(([, , value]) => value != null).map(([key, word, value]) => (
-          <span key={key} className="nui-runtime-row" data-row={key}>
-            <span className="nui-runtime-key">{say(word)}</span>
-            {value}
-          </span>
-        ))}
-      </span>
+      {shown.length ? (
+        <span className="nui-runtime-grid">
+          {shown.map(([key, word, value]) => (
+            <span key={key} className="nui-runtime-row" data-row={key}>
+              <span className="nui-runtime-key">{say(word)}</span>
+              {value}
+            </span>
+          ))}
+        </span>
+      ) : null}
       {dims.external ? <span className="nui-runtime-card-foot">{say('reportedRuntime')}</span> : null}
     </span>
   );
@@ -570,11 +568,10 @@ export function CommentAgentNameTrigger({ controller, say, comment, dims, avatar
   const agent = comment.agent;
   const speak = say ?? controller?.say;
   if (!agent || !speak) return null;
-  const hasRuntime = Boolean(agent.runtime);
   const name = agent.profile?.name ?? agentDisplayName(comment.author || agent.name);
   return (
     <Tooltip label={dims.label} side="bottom" align="start" delay={150} toggleOnClick margin={12}
-      card={<CommentAgentPillCard name={name} dims={dims} hasRuntime={hasRuntime} say={speak} avatar={avatar} />}>
+      card={<CommentAgentPillCard name={name} dims={dims} say={speak} avatar={avatar} />}>
       <button type="button" className="nui-comment-author" data-part="agent-name-trigger" aria-label={dims.label}
         data-harness={dims.harness} title={name} onClick={event => event.stopPropagation()}>{name}</button>
     </Tooltip>

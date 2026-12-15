@@ -1651,7 +1651,7 @@ slot[name="run-bar"]::slotted(:empty) { display: none !important; }
 .nui-comment-head-time { display: inline-flex; align-items: center; flex: none; margin-inline-start: auto;
   padding-inline-start: 2px; color: hsl(var(--muted-foreground)); font-size: 12px; line-height: 16px; }
 .nui-comment-head-time > .nui-comment-edited { margin-inline-start: 6px; }
-/* Every comment's head, agents and people alike: one quiet line. A 22px avatar that keeps the corner harness mark
+/* Every comment's head, agents and people alike: one quiet line. A 24px avatar that keeps the corner harness mark
    (scaled to it), the bold name, then a grey thread or place with no pill, the time pinned at the end. The grey aside
    gives way first (a zero basis and a high shrink), so the name stays whole. */
 .nui-comment-entry { gap: 6px; }
@@ -1682,8 +1682,23 @@ slot[name="run-bar"]::slotted(:empty) { display: none !important; }
 /* A reply's own "...": quiet until the reply is hovered or focused; always there on a touch screen. */
 .nui-comment-entry-more { display: inline-flex; flex: none; opacity: 0; transition: opacity .12s; }
 .nui-comment-entry:is(:hover, :focus-within) .nui-comment-entry-more, .nui-comment-entry-more:has([aria-expanded="true"]) { opacity: 1; }
+/* With a mouse the reply's "..." takes no room of its own: it shows over the time while the reply is hovered or
+   focused, so every time in a card ends on the same edge as the first comment's. */
+@media (hover: hover) {
+  .nui-comment-entry-head:has(> .nui-comment-entry-more) { position: relative; }
+  .nui-comment-entry-head > .nui-comment-entry-more { position: absolute; inset-inline-end: -4px; top: 50%;
+    transform: translateY(-50%); }
+  /* Faded, not hidden: the time, "edited", the read check and a held status stay readable to a screen reader. */
+  .nui-comment-entry-head:has(> .nui-comment-entry-more) .nui-comment-head-time { transition: opacity .12s; }
+  .nui-comment-entry:is(:hover, :focus-within) > .nui-comment-entry-head:has(> .nui-comment-entry-more) .nui-comment-head-time,
+  .nui-comment-entry-head:has(> .nui-comment-entry-more [aria-expanded="true"]) .nui-comment-head-time { opacity: 0; }
+}
 @media (hover: none) {
   .nui-comment-actions, .nui-comment-entry-more { opacity: 1; }
+  /* On a touch screen a reply's "..." stays on its line (24px and the 8px gap): every other line of a card with
+     replies keeps the same room, so the times still end on one edge. */
+  .nui-comment-entries:has(.nui-comment-entry-more) .nui-comment-entry-head:not(:has(> .nui-comment-entry-more)) > .nui-comment-who {
+    margin-inline-end: 32px; }
   /* A finger gets 36px by 44px on Done and each "...", as on the bar's buttons: a ring around the 24px button, so the
      card keeps its height; the wider gap keeps the two rings of a card apart. */
   .nui-comment-actions { gap: 12px; }
@@ -1780,7 +1795,7 @@ button.nui-comment-agent:hover { background: hsl(var(--muted)); color: hsl(var(-
   box-shadow: 0 0 0 1px hsl(var(--border)); object-fit: contain; }
 .nui-comment-avatar[data-me] { background: hsl(var(--foreground)); color: hsl(var(--background)); }
 /* Shared by Space Comments and standalone Waiting bylines. */
-.nui-comment-entry-head > .nui-comment-avatar { position: relative; width: 22px; height: 22px; font-size: 10px; }
+.nui-comment-entry-head > .nui-comment-avatar { position: relative; width: 24px; height: 24px; font-size: 11px; }
 .nui-comment-entry-head > .nui-comment-avatar[data-part^="agent-"] { border-radius: 6px; }
 .nui-comment-entry-head > .nui-comment-avatar > .nui-comment-profile-logo { padding: 2px; border-radius: 6px; }
 /* The harness mark on the avatar's corner, only when the harness is not the agent itself: a small disc in the surface's
@@ -1789,9 +1804,9 @@ button.nui-comment-agent:hover { background: hsl(var(--muted)); color: hsl(var(-
   width: 15px; height: 15px; border-radius: 50%; background: hsl(var(--background)); color: hsl(var(--foreground) / .85);
   box-shadow: 0 0 0 1.5px hsl(var(--background)), 0 0 0 2px hsl(var(--foreground) / .08); }
 .nui-comment-avatar-badge > svg { width: 9px; height: 9px; }
-.nui-comment-entry-head > .nui-comment-avatar > .nui-comment-avatar-badge { width: 11px; height: 11px;
-  box-shadow: 0 0 0 1.25px hsl(var(--background)), 0 0 0 1.75px hsl(var(--foreground) / .08); }
-.nui-comment-entry-head > .nui-comment-avatar > .nui-comment-avatar-badge > svg { width: 7px; height: 7px; }
+.nui-comment-entry-head > .nui-comment-avatar > .nui-comment-avatar-badge { right: -4px; bottom: -4px; width: 14px;
+  height: 14px; box-shadow: 0 0 0 1.5px hsl(var(--background)), 0 0 0 2px hsl(var(--foreground) / .1); }
+.nui-comment-entry-head > .nui-comment-avatar > .nui-comment-avatar-badge > svg { width: 9px; height: 9px; }
 /* A Notis agent's avatar: its engine's logo in the Manager's crisp rounded frame (a hairline border on the page colour,
    ThreadControlSource NATIVE_FRAME), light and dark alike, in place of an initial. */
 .nui-comment-avatar[data-part="agent-native"] { border-radius: 7px; background: hsl(var(--background));
@@ -1804,7 +1819,10 @@ button.nui-comment-agent:hover { background: hsl(var(--muted)); color: hsl(var(-
 .nui-runtime-card-avatar .nui-comment-profile-logo { padding: 3px; border-radius: 8px; }
 .nui-runtime-card-avatar .nui-comment-avatar-badge { right: -4px; bottom: -4px; width: 14px; height: 14px; }
 .nui-runtime-card-avatar .nui-comment-avatar-badge > svg { width: 9px; height: 9px; }
-.nui-runtime-pill-card > .nui-runtime-card-head > .nui-runtime-card-name { flex: 1 1 auto; font-size: 14px; line-height: 18px; }
+.nui-runtime-pill-card > .nui-runtime-card-head { justify-content: flex-start; gap: 10px; }
+.nui-runtime-card-title { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
+.nui-runtime-pill-card .nui-runtime-card-name { font-size: 14px; line-height: 18px; }
+.nui-runtime-card-place { overflow-wrap: anywhere; color: hsl(var(--muted-foreground)); font-size: 12px; line-height: 16px; }
 /* On a phone (under 36rem, the Portal's phone breakpoint) the details card is Notis's Liquid Glass, anchored beside the
    tapped name like the Manager's card (`.notis-liquid-glass` `.notis-glass-dense`, phone-menu.css radius). */
 @media not all and (min-width: 36rem) {
