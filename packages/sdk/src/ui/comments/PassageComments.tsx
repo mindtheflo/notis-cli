@@ -272,7 +272,13 @@ function ShownCommentableRichText({ comments, field, children, className }: Comm
   const marksRef = useRef(marks);
   marksRef.current = marks;
 
+  const hasMarks = marks.length > 0;
   const measure = useCallback(() => {
+    if (!marksRef.current.length) {
+      setBoxes(current => (current.length ? [] : current));
+      reportFound(field, null);
+      return;
+    }
     const box = wrap.current;
     const root = textRoot.current;
     if (!box || !root) return;
@@ -295,6 +301,7 @@ function ShownCommentableRichText({ comments, field, children, className }: Comm
   useEffect(() => () => reportFound(field, null), [field, reportFound]);
   // An editor opens, is typed in and lays out on its own: measure again after each change of its text or size.
   useEffect(() => {
+    if (!hasMarks) return undefined;
     const root = textRoot.current;
     const view = root?.ownerDocument.defaultView;
     if (!root || !view) return undefined;
@@ -322,7 +329,7 @@ function ShownCommentableRichText({ comments, field, children, className }: Comm
       sizes?.disconnect();
       fonts?.removeEventListener?.('loadingdone', later);
     };
-  }, [measure]);
+  }, [hasMarks, measure]);
 
   // An opened thread scrolls its passage into view.
   useEffect(() => {

@@ -101,3 +101,19 @@ test('React and the SDK are rewritten together', () => {
     assert.ok(code.includes(name), name);
   }
 });
+
+test('preferBlobShims reuses singleton blob shim URLs across bundles instead of inlining data URLs', () => {
+  const source = [
+    'import { jsx } from "react/jsx-runtime";',
+    'import { useState } from "react";',
+    'import { useNotis } from "@notis/sdk";',
+    'import { Panels } from "@notis/sdk/ui";',
+    'export { jsx, useState, useNotis, Panels };',
+  ].join('\n');
+  const first = rewriteBundleImports(source, globals, { preferBlobShims: true });
+  const second = rewriteBundleImports(source, globals, { preferBlobShims: true });
+  assert.equal(first, second, 'subsequent bundles link to the exact same singleton shim URLs');
+  assert.doesNotMatch(first, /data:text\/javascript,/);
+  assert.match(first, /from "blob:/);
+  assert.doesNotMatch(first, /from\s*["'](?:react|react\/jsx-runtime|@notis\/sdk|@notis\/sdk\/ui)["']/);
+});

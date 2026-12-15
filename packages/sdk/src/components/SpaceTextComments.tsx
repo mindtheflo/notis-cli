@@ -93,9 +93,10 @@ function lastNode(page: PageText, test: (item: PageText['nodes'][number]) => boo
 
 /** The ranges of each comment's words in the page, and the comments whose words are gone. */
 export function locateTextComments(root: Node, rows: readonly SpaceCommentRow[]): { found: Map<string, Range>; missing: string[] } {
-  const page = pageTextOf(root);
   const found = new Map<string, Range>();
   const missing: string[] = [];
+  if (!rows.length) return { found, missing };
+  const page = pageTextOf(root);
   const owner = root.ownerDocument ?? (root as Document);
   for (const row of rows) {
     const hit = locatePassage(page.text, { quote: row.quote ?? '', prefix: row.prefix ?? '', suffix: row.suffix ?? '' });
@@ -184,15 +185,49 @@ export function SpaceTextComments({ root, runtime }: { root: RefObject<HTMLEleme
   const located = useRef<Map<string, Range>>(new Map());
   const transportRef = useRef(transport);
   transportRef.current = transport;
+  const reportedRef = useRef<{
+    transport: SpaceCommentsTransport;
+    page: string | null;
+    handler: SpaceCommentsTransport['passagesChanged'] | undefined;
+    key: string;
+  } | null>(null);
   const page = transport?.page?.recordKey ?? null;
+  const passagesChanged = transport?.passagesChanged;
 
   useEffect(() => {
     const element = root.current;
     if (!element || !transport) return undefined;
     const view = element.ownerDocument.defaultView;
     const api = highlightApi(view);
+    const reportMissing = (ids: string[]) => {
+      const activeTransport = transportRef.current;
+      const handler = activeTransport?.passagesChanged;
+      if (!activeTransport || !handler) {
+        reportedRef.current = null;
+        return;
+      }
+      const key = [...ids].sort().join('|');
+      const prev = reportedRef.current;
+      if (prev && prev.transport === activeTransport && prev.page === page && prev.handler === handler && prev.key === key) return;
+      try {
+        activeTransport.passagesChanged?.({ page, ids });
+        reportedRef.current = { transport: activeTransport, page, handler, key };
+      } catch { /* the host may not listen */ }
+    };
+    // Most Space pages have no open text comments: clear any stale highlight state and avoid
+    // walking every text node or attaching a permanent full-subtree MutationObserver.
+    if (!rows.length) {
+      located.current = new Map();
+      api?.registry.delete(name);
+      setChangedPassages([]);
+      if (reportedRef.current && reportedRef.current.key !== '') {
+        reportMissing([]);
+      } else {
+        reportedRef.current = null;
+      }
+      return undefined;
+    }
     let frame = 0;
-    let reported = '';
     const draw = () => {
       frame = 0;
       const { found, missing } = locateTextComments(element, rows);
@@ -202,11 +237,7 @@ export function SpaceTextComments({ root, runtime }: { root: RefObject<HTMLEleme
         else api.registry.delete(name);
       }
       setChangedPassages(missing);
-      const key = [...missing].sort().join('|');
-      if (key !== reported) {
-        reported = key;
-        try { transportRef.current?.passagesChanged?.({ page, ids: missing }); } catch { /* the host may not listen */ }
-      }
+      reportMissing(missing);
     };
     draw();
     // The page changes under the comments (an edit, a page of results): find the words again once per frame.
@@ -222,14 +253,14 @@ export function SpaceTextComments({ root, runtime }: { root: RefObject<HTMLEleme
       api?.registry.delete(name);
       located.current = new Map();
     };
-  }, [root, transport, rows, name, page]);
+  }, [root, transport, passagesChanged, rows, name, page]);
 
   // A click on highlighted words (not the end of a selection) opens their thread in the host Comments panel.
   useEffect(() => {
     const element = root.current;
-    if (!element || !transport?.revealComment) return undefined;
+    if (!element || !transport?.revealComment || !rows.length) return undefined;
     const onClick = (event: MouseEvent) => {
-      if (event.button !== 0 || event.defaultPrevented) return;
+      if (!located.current.size || event.button !== 0 || event.defaultPrevented) return;
       if (hasSelectionIn(element)) return;
       for (const [id, range] of located.current) {
         const hit = Array.from(range.getClientRects?.() ?? []).some(rect => event.clientX >= rect.left
@@ -239,7 +270,7 @@ export function SpaceTextComments({ root, runtime }: { root: RefObject<HTMLEleme
     };
     element.addEventListener('click', onClick);
     return () => element.removeEventListener('click', onClick);
-  }, [root, transport]);
+  }, [root, transport, rows.length]);
 
   if (!transport || !rows.length) return null;
   // Theme tokens only: the page's primary color, see-through.

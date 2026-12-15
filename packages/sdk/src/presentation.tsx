@@ -29,18 +29,97 @@ export class PresentationErrorBoundary extends React.Component<BoundaryProps, { 
   render() { return this.state.error ? this.props.fallback(this.state.error) : this.props.children; }
 }
 
-function CommittedPresentation({ mount, onCommit, children }: { mount: HTMLElement; onCommit?: (hasContent: boolean) => void; children: ReactNode }) {
+/**
+ * Live phone viewport/keyboard CSS custom properties written to documentElement.style continuously
+ * (matches portal/src/components/apps/AppViewRenderer.tsx LIVE_ROOT_PROPERTY).
+ */
+const LIVE_ROOT_STYLE_PROPERTY = /^--notis-(?:viewport-|keyboard-|notice-|phone-|bulk-actions-|safe-area-bottom$|chat-launcher-phone-bottom$)/;
+
+function nonLiveRootStyleKey(root: HTMLElement): string {
+  const { style } = root;
+  let key = '';
+  for (let index = 0; index < style.length; index += 1) {
+    const name = style.item(index);
+    if (!LIVE_ROOT_STYLE_PROPERTY.test(name)) {
+      key += `${name}:${style.getPropertyValue(name)}:${style.getPropertyPriority(name)};`;
+    }
+  }
+  return key;
+}
+
+function CommittedPresentation({ mount, active, resetKey, onCommit, children }: {
+  mount: HTMLElement;
+  active: boolean;
+  resetKey: string;
+  onCommit?: (hasContent: boolean) => void;
+  children: ReactNode;
+}) {
+  const onCommitRef = useRef(onCommit);
+  onCommitRef.current = onCommit;
+  const lastNotifiedRef = useRef<{
+    fn: ((hasContent: boolean) => void) | undefined;
+    active: boolean;
+    resetKey: string;
+    hasContent: boolean;
+  } | null>(null);
+  const metaRef = useRef({ active, resetKey });
+  metaRef.current = { active, resetKey };
+  const hasCallback = Boolean(onCommit);
+
+  const notify = useCallback((hasContent: boolean) => {
+    const fn = onCommitRef.current;
+    if (!fn) return;
+    const { active: curActive, resetKey: curResetKey } = metaRef.current;
+    const prev = lastNotifiedRef.current;
+    if (prev && prev.fn === fn && prev.active === curActive
+        && prev.resetKey === curResetKey && prev.hasContent === hasContent) {
+      return;
+    }
+    lastNotifiedRef.current = { fn, active: curActive, resetKey: curResetKey, hasContent };
+    fn(hasContent);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!hasCallback) {
+      lastNotifiedRef.current = null;
+      return;
+    }
+    let observedRoot: Element | null = null;
+    const Observer = mount.ownerDocument.defaultView?.MutationObserver;
+    let observer: MutationObserver | null = null;
+    const bindObserver = (appRoot: Element | null) => {
+      if (!Observer || !observer) return;
+      if (appRoot && observedRoot !== appRoot) {
+        observedRoot = appRoot;
+        observer.disconnect();
+        // Once [data-notis-app-root] exists, only its direct child list can change childNodes.length;
+        // avoid observing deep subtree edits or characterData mutations for the rest of the session.
+        observer.observe(appRoot, { childList: true });
+      } else if (!appRoot && observedRoot !== mount) {
+        observedRoot = mount;
+        observer.disconnect();
+        observer.observe(mount, { childList: true, subtree: true });
+      }
+    };
+    const publish = () => {
+      const appRoot = mount.querySelector('[data-notis-app-root]');
+      bindObserver(appRoot);
+      notify(Boolean(appRoot?.childNodes.length));
+    };
+    // A source may render null while its first query resolves. Observe the
+    // committed source DOM without reconnecting on every callback identity change.
+    observer = Observer ? new Observer(publish) : null;
+    publish();
+    return () => observer?.disconnect();
+  }, [mount, hasCallback, notify]);
+
+  // Re-evaluate when the callback itself, active state, or resetKey changes so a replacement
+  // callback or newly activated retained presentation immediately receives the committed state.
   useLayoutEffect(() => {
     if (!onCommit) return;
-    const publish = () => onCommit?.(Boolean(mount.querySelector('[data-notis-app-root]')?.childNodes.length));
-    publish();
-    // A source may render null while its first query resolves. Observe the
-    // committed source DOM, not only commits of the unchanged host component.
-    const Observer = mount.ownerDocument.defaultView?.MutationObserver;
-    const observer = Observer ? new Observer(publish) : null;
-    observer?.observe(mount, { childList: true, subtree: true, characterData: true });
-    return () => observer?.disconnect();
-  }, [mount, onCommit]);
+    notify(Boolean(mount.querySelector('[data-notis-app-root]')?.childNodes.length));
+  }, [mount, onCommit, active, resetKey, notify]);
+
   return children;
 }
 
@@ -70,9 +149,10 @@ export function SdkPresentation({ mount, runtime, component: Component, shell: S
     if (!active || !mount?.isConnected) return false;
     let element: HTMLElement | null = mount;
     while (element) {
+      // Check cheap DOM visibility attributes before forcing a getComputedStyle resolution.
+      if (element.hidden || element.hasAttribute('inert') || element.getAttribute('aria-hidden') === 'true') return false;
       const style = element.ownerDocument.defaultView?.getComputedStyle(element);
-      if (element.hidden || element.hasAttribute('inert') || element.getAttribute('aria-hidden') === 'true'
-          || style?.display === 'none' || style?.visibility === 'hidden') return false;
+      if (style?.display === 'none' || style?.visibility === 'hidden') return false;
       const root = element.getRootNode();
       element = element.parentElement || ('host' in root ? (root as ShadowRoot).host as HTMLElement : null);
     }
@@ -88,7 +168,19 @@ export function SdkPresentation({ mount, runtime, component: Component, shell: S
     if (!active || !mount?.isConnected) return;
     const Observer = mount.ownerDocument.defaultView?.MutationObserver;
     if (!Observer) return;
-    const observer = new Observer(sync);
+    const docEl = mount.ownerDocument.documentElement;
+    let lastNonLiveStyle = nonLiveRootStyleKey(docEl);
+    const observer = new Observer((records) => {
+      // Live viewport/keyboard CSS custom properties write to documentElement.style continuously;
+      // skip an ancestor getComputedStyle walk ONLY when every mutation is on documentElement.style
+      // and all non-live inline style properties on documentElement are unchanged.
+      if (records.every((record) => record.target === docEl && record.attributeName === 'style')) {
+        const nextStyle = nonLiveRootStyleKey(docEl);
+        if (nextStyle === lastNonLiveStyle) return;
+        lastNonLiveStyle = nextStyle;
+      }
+      sync();
+    });
     let element: HTMLElement | null = mount;
     while (element) {
       observer.observe(element, { attributes: true, attributeFilter: ['hidden', 'inert', 'aria-hidden', 'style', 'class'] });
@@ -106,7 +198,7 @@ export function SdkPresentation({ mount, runtime, component: Component, shell: S
     setAppRootEl(node);
   }, []);
   return <PresentationErrorBoundary resetKey={resetKey} fallback={fallback} onError={onError}>
-    {mount && runtime && Component ? createPortal(<CommittedPresentation mount={mount} onCommit={onCommit}>
+    {mount && runtime && Component ? createPortal(<CommittedPresentation mount={mount} active={active} resetKey={resetKey} onCommit={onCommit}>
       {boundsCss ? <style data-notis-runtime-bounds>{boundsCss}</style> : null}
       <ShortcutScope owner={shortcutOwner} kind="space" available={active && scopeAvailable}>
       <NotisProvider runtime={runtime} onProtocolError={onProtocolError} shortcutsAvailable={shortcutsAvailable}>

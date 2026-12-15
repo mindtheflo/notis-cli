@@ -309,3 +309,55 @@ test('a Space page reads its text highlights once the page goes idle, never duri
     if (saved.cancel === undefined) delete win.cancelIdleCallback; else win.cancelIdleCallback = saved.cancel;
   }
 });
+
+test('a Space page with no open text comments skips DOM TreeWalker scans and attaches no subtree observer', async () => {
+  const host = doc.createElement('div');
+  host.innerHTML = '<p>Plain page text without comments.</p>';
+  doc.body.replaceChildren(host);
+  const origWalker = doc.createTreeWalker.bind(doc);
+  let textWalkerCalls = 0;
+  doc.createTreeWalker = ((...args: Parameters<typeof doc.createTreeWalker>) => {
+    if (args[1] === 4 /* NodeFilter.SHOW_TEXT */) textWalkerCalls += 1;
+    return origWalker(...args);
+  }) as typeof doc.createTreeWalker;
+  try {
+    assert.deepEqual(locateTextComments(host, []), { found: new Map(), missing: [] });
+    assert.equal(textWalkerCalls, 0, 'locateTextComments with no rows never walks text nodes');
+
+    const store = memoryCommentStore({ rows: [], page: { recordKey: 'p1', view: 'board' } });
+    await present(spaceRuntime(store.transport));
+    assert.equal(textWalkerCalls, 0, 'mounting SpaceTextComments with 0 open comments never walks text nodes');
+    // Mutating the page DOM afterwards must still not trigger any text-node walk.
+    const p = doc.querySelector('[data-page]')!;
+    await act(async () => { p.textContent = 'Updated page content'; });
+    await settle();
+    assert.equal(textWalkerCalls, 0, 'DOM mutations on a comment-free page trigger no TreeWalker text scans');
+  } finally {
+    doc.createTreeWalker = origWalker;
+  }
+});
+
+test('replacing passagesChanged on the same page replays current missing passages', async () => {
+  await withRangeBoxes(async () => {
+    const firstStore = memoryCommentStore({ rows: ROWS, page: { recordKey: 'p1', view: 'board' } });
+    await present(spaceRuntime(firstStore.transport));
+    const received: Array<{ page: string | null; ids: readonly string[] }> = [];
+    const secondStore = memoryCommentStore({
+      rows: ROWS,
+      page: { recordKey: 'p1', view: 'board' },
+      extra: { passagesChanged: input => { received.push({ page: input.page, ids: [...input.ids] }); } },
+    });
+    const mount = doc.getElementById('mount')!;
+    const Page = () => <p data-page>{PAGE_TEXT}</p>;
+    await act(async () => {
+      root!.render(
+        <KeyboardEngine host="preview" locale="en" platform="mac" engine={new KeyboardEngineCore()} document={doc} strict>
+          <SdkPresentation mount={mount} runtime={spaceRuntime(secondStore.transport)} component={Page} theme={{ mode: 'light', style: {} }}
+            resetKey="page" fallback={() => null} onError={() => undefined} />
+        </KeyboardEngine>,
+      );
+    });
+    await settle();
+    assert.deepEqual(received.at(-1), { page: 'p1', ids: ['t2'] });
+  });
+});
