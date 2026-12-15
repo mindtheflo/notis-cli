@@ -288,3 +288,24 @@ test('the height follows every change: a change of state, what the box holds gro
     proto.getBoundingClientRect = measure;
   }
 });
+
+test('a focused phone dock exposes its second row before the keyboard announcement', async () => {
+  const mount = doc.body.appendChild(doc.createElement('div'));
+  mount.setAttribute('data-composer-dock', '');
+  function Dock() {
+    const box = useTextBoxTwoState({ enabled: true, hasDraft: false });
+    return <div {...box.bind}><div><textarea /><button>Send</button></div></div>;
+  }
+  const root = createRoot(mount);
+  try {
+    await act(async () => root.render(<Dock />));
+    const surface = mount.querySelector('div > div > textarea')!.parentElement!;
+    surface.animate = () => { throw new Error('the resting height would clip Send'); };
+    surface.getBoundingClientRect = () => ({ height: 92 } as DOMRect);
+    await act(async () => mount.querySelector('textarea')!.focus());
+    assert.equal(surface.parentElement!.dataset.composerState, 'open');
+  } finally {
+    await act(async () => root.unmount());
+    mount.remove();
+  }
+});

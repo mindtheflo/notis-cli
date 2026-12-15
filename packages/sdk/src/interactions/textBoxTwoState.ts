@@ -91,7 +91,13 @@ export function useHeightFollowsState(holder: RefObject<HTMLElement | null>, sta
     }
     const height = before ? surface.getBoundingClientRect().height : shown;
     const from = before ? shown : last.current?.height;
+    // Focus precedes the keyboard event. The toolbar is already on its second row,
+    // so clipping the new layout to the resting height hides every action for a frame.
+    const openingDock = last.current?.state === 'rest' && stateNow.current === 'open'
+      && surface.closest('[data-composer-dock]') && surface.contains(deepActiveElement(surface.ownerDocument))
+      && !view?.matchMedia?.(LG_QUERY).matches;
     last.current = { state: stateNow.current, height };
+    if (openingDock) return;
     if (surface.ownerDocument.documentElement.hasAttribute('data-keyboard-riding')) return;
     if (!animate || from === undefined || Math.abs(from - height) < 1) return;
     if (typeof surface.animate !== 'function' || view?.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
