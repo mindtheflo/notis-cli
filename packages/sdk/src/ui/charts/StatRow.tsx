@@ -84,7 +84,8 @@ export function hasSlot(node: React.ReactNode): boolean {
 export function StatRow(props: StatRowProps | (Omit<StatRowProps, 'metrics'> & { items: readonly StatMetric[] })) {
   // Immutable generated views also use the item list spelling. A saved copy
   // resolves these same SDK imports, so both hosts must read the same values.
-  const metrics = 'metrics' in props ? props.metrics : props.items;
+  // A view saved with neither list draws an empty strip rather than failing whole.
+  const metrics = ('metrics' in props ? props.metrics : props.items) ?? [];
   const { compare = 'prev', locale: localeProp, className } = props;
   const locale = useDateLocale(localeProp);
   return (

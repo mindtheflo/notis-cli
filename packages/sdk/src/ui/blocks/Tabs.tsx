@@ -162,20 +162,55 @@ export function stepTab<V extends string>(tabs: readonly TabItem<V>[], from: V, 
 // Some stored reports supply complete panels instead of managing the selected
 // value. Share the controlled strip, including its keyboard and ARIA behavior.
 type PanelTabsProps<V extends string> = Omit<TabsProps<V>, 'tabs' | 'value' | 'onChange' | 'children'> & {
-  tabs: readonly { id: V; label: Text; content: ReactNode }[];
+  tabs: readonly { id: V; label: Text; content: ReactNode; icon?: ReactNode | string; count?: number; disabled?: boolean }[];
 };
 
-function PanelTabs<V extends string>({ tabs, ...options }: PanelTabsProps<V>) {
-  const [selected, select] = useState<V>();
-  const current = tabs.find(tab => tab.id === selected) ?? tabs[0];
+function PanelTabs<V extends string>({ tabs, initial, onPick, ...options }: PanelTabsProps<V> & {
+  initial?: V; onPick?: ((value: V) => void) | null }) {
+  const [selected, select] = useState<V | undefined>(initial);
+  const current = tabs.find(tab => tab.id === selected) ?? tabs.find(tab => !tab.disabled) ?? tabs[0];
   if (!current) return null;
-  return <TabStrip wrap {...options} tabs={tabs.map(({ id, label }) => ({ value: id, label }))}
-    value={current.id} onChange={select}>{current.content}</TabStrip>;
+  return <TabStrip wrap {...options} tabs={tabs.map(({ id, content: _content, ...tab }) => ({ ...tab, value: id }))}
+    value={current.id} onChange={(next) => { select(next); onPick?.(next); }}>{current.content}</TabStrip>;
+}
+
+/**
+ * A generated view is compiled without type checks and saved as it is, so the spellings its authors reach for must
+ * not take the whole view down: the tabs as `items`, a tab's key as `id` or `value`, the handler as `onValueChange`,
+ * a first tab as `defaultValue`, a panel as each tab's `content`. A list that is missing draws nothing.
+ */
+type LooseTab = { id?: string; value?: string; label?: Text; content?: ReactNode; [key: string]: unknown };
+function looseTabs(props: object) {
+  const loose = props as { tabs?: unknown; items?: unknown; onChange?: unknown; onValueChange?: unknown;
+    value?: unknown; defaultValue?: unknown };
+  const list = (Array.isArray(loose.tabs) ? loose.tabs : Array.isArray(loose.items) ? loose.items : [])
+    .filter((tab): tab is LooseTab => Boolean(tab) && typeof tab === 'object')
+    .map(tab => ({ ...tab, key: String(tab.value ?? tab.id ?? ''), label: (tab.label ?? '') as Text }));
+  const given = Array.isArray(loose.tabs) || Array.isArray(loose.items);
+  const change = typeof loose.onChange === 'function' ? loose.onChange : typeof loose.onValueChange === 'function'
+    ? loose.onValueChange : null;
+  const first = typeof loose.value === 'string' ? loose.value : typeof loose.defaultValue === 'string' ? loose.defaultValue : undefined;
+  return { list, given, change: change as ((value: string) => void) | null, first };
 }
 
 /** A strip of view pills. Either control the selection or supply a panel per tab. */
 export function Tabs<V extends string>(props: TabsProps<V> | PanelTabsProps<V>) {
-  return 'value' in props ? <TabStrip {...props} /> : <PanelTabs {...props} />;
+  const { list, given, change, first } = looseTabs(props);
+  // No list at all (neither spelling): nothing to draw. An empty list given on purpose keeps its strip.
+  if (!given) return null;
+  const { items: _items, onValueChange: _onValueChange, defaultValue: _defaultValue, tabs: _tabs, value: _value,
+    onChange: _onChange, ...options } = props as Record<string, unknown>;
+  if ('value' in props && change) {
+    // Controlled. A view that gave each tab its panel instead of children still shows the chosen one.
+    const current = list.find(tab => tab.key === first);
+    const { children, ...strip } = options as { children?: ReactNode };
+    return <TabStrip {...(strip as Omit<TabsProps<V>, 'tabs' | 'value' | 'onChange' | 'children'>)}
+      tabs={list.map(({ key, content: _content, id: _id, ...tab }) => ({ ...tab, value: key })) as unknown as TabsProps<V>['tabs']}
+      value={(first ?? '') as V} onChange={change as (value: V) => void}>{children !== undefined ? children : current?.content}</TabStrip>;
+  }
+  return <PanelTabs {...(options as Omit<PanelTabsProps<V>, 'tabs'>)} initial={first as V | undefined}
+    onPick={change as ((value: V) => void) | null}
+    tabs={list.map(({ key, id: _id, value: _tabValue, ...tab }) => ({ ...tab, id: key as V })) as unknown as PanelTabsProps<V>['tabs']} />;
 }
 
 function TabStrip<V extends string>({

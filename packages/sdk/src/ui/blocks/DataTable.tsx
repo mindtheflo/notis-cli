@@ -177,16 +177,47 @@ export function dataTableHideCss(tableId: string, limits: readonly (number | und
  * A read-only table: 40px rows, a sticky 36px header, cells that truncate, optional group headings with their
  * counts and pressable rows. Columns with `hideBelow` hide under that container width.
  */
-export function DataTable<R>(props: DataTableProps<R> | FieldTableProps<R>) {
+export function DataTable<R>(input: DataTableProps<R> | FieldTableProps<R>) {
+  const props = looseTable(input);
   if ('rowKey' in props) return <Table {...props} />;
   // Generated reports can name fields directly. Keep each row's own id and
   // render its values as text, including zero, with the same responsive table.
   const { columns, ...rest } = props;
-  const fields: DataTableColumn<R & { id?: string | number }>[] = columns.map(({ key, label }) => ({
-    id: key, label, wrap: true,
-    cell: row => Object.hasOwn(row, key) ? String(row[key] ?? '') : '',
-  }));
+  const fields: DataTableColumn<R & { id?: string | number }>[] = columns.map((column) => {
+    const { key, label } = column;
+    // A saved view may bring its own cell (a badge for a status): keep it, else show the field as text.
+    const own = column as { cell?: unknown; render?: unknown };
+    const draw = typeof own.cell === 'function' ? own.cell : typeof own.render === 'function' ? own.render : null;
+    return { id: key, label, wrap: true,
+      cell: draw ? draw as DataTableColumn<R & { id?: string | number }>['cell']
+        : row => Object.hasOwn(row, key) ? String(row[key] ?? '') : '' };
+  });
   return <Table {...rest} rowKey={row => row.id == null ? undefined : 'id:' + row.id} wrapHeaders stackFields columns={fields} />;
+}
+
+/**
+ * A generated view is compiled without type checks and saved as it is: a column spelled with `header` and `render`
+ * (or with only its `key`), or a missing list, must not take the whole view down.
+ */
+function looseTable<R>(props: DataTableProps<R> | FieldTableProps<R>): DataTableProps<R> | FieldTableProps<R> {
+  const loose = props as unknown as { rows?: unknown; columns?: unknown; rowKey?: unknown };
+  const rows = Array.isArray(loose.rows) ? loose.rows : [];
+  const given = (Array.isArray(loose.columns) ? loose.columns : []).filter(column => column && typeof column === 'object') as
+    Array<Record<string, unknown>>;
+  if (!('rowKey' in props)) {
+    return { ...props, rows, columns: given.map(column => ({ ...column, key: String(column.key ?? column.id ?? ''),
+      label: (column.label ?? column.header ?? '') as Text })) } as unknown as FieldTableProps<R>;
+  }
+  const columns = given.map((column, index) => {
+    const field = String(column.key ?? column.id ?? index);
+    const draw = typeof column.cell === 'function' ? column.cell : typeof column.render === 'function' ? column.render
+      : (row: Record<string, unknown>) => (row && Object.hasOwn(row, field) ? String(row[field] ?? '') : '');
+    return { ...column, id: String(column.id ?? column.key ?? index), label: (column.label ?? column.header ?? '') as Text,
+      cell: draw as DataTableColumn<R>['cell'] };
+  });
+  const key = typeof loose.rowKey === 'function' ? loose.rowKey
+    : (row: Record<string, unknown>) => (typeof loose.rowKey === 'string' && row ? String(row[loose.rowKey] ?? '') : undefined);
+  return { ...props, rows, columns, rowKey: key } as unknown as DataTableProps<R>;
 }
 
 type FieldTableProps<R> = {

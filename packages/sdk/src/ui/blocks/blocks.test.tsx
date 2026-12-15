@@ -302,6 +302,43 @@ test('stored generated reports render named metrics, tab content and field colum
   assert.equal(panel().textContent, 'Checks passed');
 });
 
+test('a saved view that spells the lists its own way still draws instead of failing whole', async t => {
+  // Generated views are compiled without type checks and never change once saved: half of a week's reports called
+  // Tabs with `items` and crashed on open (Flo, 2026-12-15: "A lot of them are just not loading").
+  const log = t.mock.method(console, 'error');
+  const { StatRow, Tabs } = uiExports;
+  const Loose = Tabs as unknown as (props: Record<string, unknown>) => React.ReactNode;
+  const Stats = StatRow as unknown as (props: Record<string, unknown>) => React.ReactNode;
+  const Table = DataTable as unknown as (props: Record<string, unknown>) => React.ReactNode;
+  let chosen = 'two';
+  await mount(<>
+    <Stats compare="none" />
+    <Loose keys={false} defaultValue="b" items={[
+      { value: 'a', label: 'First', content: <p>Panel A</p> },
+      { id: 'b', label: 'Second', content: <p>Panel B</p> },
+    ]} />
+    <Loose keys={false} value={chosen} onValueChange={(next: string) => { chosen = next; }} items={[
+      { value: 'one', label: 'One', content: <p>Panel one</p> },
+      { value: 'two', label: 'Two', content: <p>Panel two</p> },
+    ]} />
+    <Loose keys={false} />
+    <Table rowKey="id" rows={[{ id: 'r1', step: 'Layout', count: 2 }]}
+      columns={[{ key: 'step', header: 'Step' }, { key: 'count', header: 'Issues', render: (row: { count: number }) => row.count + ' open' }]} />
+    <Table columns={[{ key: 'step', header: 'Step' }]} />
+  </>);
+  const tabs = Array.from(doc.querySelectorAll('[role="tab"]'));
+  assert.deepEqual(tabs.map(tab => tab.textContent), ['First', 'Second', 'One', 'Two']);
+  const panels = () => Array.from(doc.querySelectorAll('[role="tabpanel"]'), panel => panel.textContent);
+  assert.deepEqual(panels(), ['Panel B', 'Panel two'], 'defaultValue and a controlled value pick their panel');
+  await click(tabs[0]);
+  assert.equal(panels()[0], 'Panel A');
+  await click(tabs[2]);
+  assert.equal(chosen, 'one', 'onValueChange is the handler');
+  assert.deepEqual(Array.from(doc.querySelectorAll('thead th'), cell => cell.textContent).slice(0, 2), ['Step', 'Issues']);
+  assert.equal(doc.querySelector('tbody tr')!.textContent, 'Layout2 open');
+  assert.equal(log.mock.calls.some(call => /TypeError|Cannot read/.test(String(call.arguments[0]))), false);
+});
+
 test('stored field rows without ids keep distinct keys and all their values', async t => {
   const log = t.mock.method(console, 'error');
   await mount(<DataTable rows={[{ step: 'Layout' }, { step: 'Tests' }, { step: 'Merge' }]}
