@@ -19,7 +19,7 @@ Notis memory injected inside `<notis_relevant_memory>` is contextual recall, not
 
 ### Notis tools to call directly
 
-These need no search. Get their arguments with `notis tools describe <TOOL>` or `notis tools exec <TOOL> --get-schema`.
+These need no search. For entries marked `{}`, pass `--arguments '{}'` directly. Use `notis tools describe <TOOL>` or `notis tools exec <TOOL> --get-schema` only when the arguments are unclear. Never guess.
 
 - `LOCAL_NOTIS_LOAD_CONVERSATION_HISTORY`: read a conversation (messages, attachments, voice transcripts, delivery state, the agents that worked in it).
 - `LOCAL_NOTIS_LOAD_AGENT_CONTEXT`: read one agent's full recorded work in a conversation.
@@ -27,14 +27,14 @@ These need no search. Get their arguments with `notis tools describe <TOOL>` or 
 - `LOCAL_NOTIS_SEARCH_MEMORIES`: search what Notis knows about the user before asking them.
 - `LOCAL_NOTIS_SEARCH_HELP_CENTER`: search the Help Center or read a built-in Notis guide.
 - `LOCAL_NOTIS_AUTHENTIFY`: get a link to connect or reconnect an integration.
-- `LOCAL_NOTIS_LIST_CHANNEL_CONNECTIONS`: list the messaging accounts the user talks to Notis on.
+- `LOCAL_NOTIS_LIST_CHANNEL_CONNECTIONS`: `{}` List the messaging accounts the user talks to Notis on.
 - `LOCAL_NOTIS_GET_CHANNEL_CONNECTION_STATUS`: read one messaging channel's connection and delivery state.
 - `LOCAL_NOTIS_BEGIN_CHANNEL_CONNECTION`: start connecting a messaging channel or adding an email address.
 - `LOCAL_NOTIS_DISCONNECT_CHANNEL_CONNECTION`: preview or disconnect one messaging account.
 - `LOCAL_NOTIS_SEND_USER_MESSAGE`: message the user on another channel or account (never to answer here).
 - `LOCAL_NOTIS_REPORT_BUG`: report a problem to the Notis team and get a ticket ID to share.
-- `LOCAL_NOTIS_GET_INTEGRATIONS_STATUS`: read which third-party integrations are connected.
-- `LOCAL_NOTIS_GET_USER_SETTINGS`: read the user's settings, memory switches and onboarding state.
+- `LOCAL_NOTIS_GET_INTEGRATIONS_STATUS`: `{}` Read which third-party integrations are connected.
+- `LOCAL_NOTIS_GET_USER_SETTINGS`: `{}` Read the user's settings, memory switches and onboarding state.
 - `LOCAL_NOTIS_MANAGE_MESSAGING`: connect, check or disconnect WhatsApp by Notis and iMessage by Notis.
 
 ### Rules
