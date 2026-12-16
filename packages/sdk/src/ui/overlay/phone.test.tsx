@@ -337,6 +337,68 @@ test('a phone sheet and its veil cover the screen even inside a transformed ance
   }
 });
 
+test('in the Notis app a phone sheet rises above the keyboard from the room the Portal committed, not the full-height web view', async () => {
+  viewport('phone');
+  const view = dom.window as unknown as { innerWidth: number; innerHeight: number };
+  const size = { width: view.innerWidth, height: view.innerHeight };
+  const root = doc.documentElement;
+  Object.defineProperty(dom.window, 'innerWidth', { value: 390, configurable: true });
+  Object.defineProperty(dom.window, 'innerHeight', { value: 828, configurable: true });
+  // The shell keeps the web view the window's height under the keyboard: the visual viewport never shrinks.
+  const visual = Object.assign(new dom.window.EventTarget(), { width: 390, height: 828, offsetTop: 0, offsetLeft: 0 });
+  Object.defineProperty(dom.window, 'visualViewport', { value: visual, configurable: true });
+  Object.defineProperty(dom.window, 'notisNative', { value: { keyboard: { setPageRides: async () => null } }, configurable: true });
+  try {
+    const { shadow } = await mountInShadow(<RowMenu count={PHONE_MENU_MAX_ITEMS + 1} />);
+    const host = doc.getElementById('host')!;
+    host.getBoundingClientRect = () => ({ left: 0, top: 0, right: 390, bottom: 828, width: 390, height: 828, x: 0, y: 0,
+      toJSON() {} }) as DOMRect;
+    await click(shadow.getElementById('trigger')!);
+    const menu = menuOf(shadow)!;
+    assert.equal(menu.getAttribute('data-nui-phone'), 'sheet');
+    assert.equal(menu.style.getPropertyValue('--nui-phone-kb'), '', 'keyboard closed: the full room');
+    assert.equal(menu.style.getPropertyValue('--nui-phone-maxh'), '812px');
+    // The keyboard rises: only the Portal's committed room changes (828 - 320).
+    await act(async () => { root.style.setProperty('--notis-viewport-height', '508px'); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    assert.equal(menu.style.getPropertyValue('--nui-phone-kb'), '320px', 'above the keyboard the web view does not report');
+    // The 508px room less the 8px margins above and below the sheet.
+    assert.equal(menu.style.getPropertyValue('--nui-phone-maxh'), '492px');
+    // A room no shorter than the web view (a stale value) is the whole screen.
+    await act(async () => { root.style.setProperty('--notis-viewport-height', '900px'); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    assert.equal(menu.style.getPropertyValue('--nui-phone-kb'), '');
+  } finally {
+    root.style.removeProperty('--notis-viewport-height');
+    Reflect.deleteProperty(dom.window, 'notisNative');
+    Object.defineProperty(dom.window, 'innerWidth', { value: size.width, configurable: true });
+    Object.defineProperty(dom.window, 'innerHeight', { value: size.height, configurable: true });
+    Object.defineProperty(dom.window, 'visualViewport', { value: undefined, configurable: true });
+  }
+});
+
+test('in a browser a phone sheet follows the visual viewport, whatever room a Portal variable holds', async () => {
+  viewport('phone');
+  const view = dom.window as unknown as { innerWidth: number; innerHeight: number };
+  const size = { width: view.innerWidth, height: view.innerHeight };
+  const root = doc.documentElement;
+  Object.defineProperty(dom.window, 'innerWidth', { value: 390, configurable: true });
+  Object.defineProperty(dom.window, 'innerHeight', { value: 844, configurable: true });
+  const visual = Object.assign(new dom.window.EventTarget(), { width: 390, height: 500, offsetTop: 0, offsetLeft: 0 });
+  Object.defineProperty(dom.window, 'visualViewport', { value: visual, configurable: true });
+  root.style.setProperty('--notis-viewport-height', '300px');
+  try {
+    const { shadow } = await mountInShadow(<RowMenu count={PHONE_MENU_MAX_ITEMS + 1} />);
+    await click(shadow.getElementById('trigger')!);
+    assert.equal(menuOf(shadow)!.style.getPropertyValue('--nui-phone-kb'), '344px');
+  } finally {
+    root.style.removeProperty('--notis-viewport-height');
+    Object.defineProperty(dom.window, 'innerWidth', { value: size.width, configurable: true });
+    Object.defineProperty(dom.window, 'innerHeight', { value: size.height, configurable: true });
+    Object.defineProperty(dom.window, 'visualViewport', { value: undefined, configurable: true });
+  }
+});
+
 test('on a touch screen a row\'s More button shows at rest, so iOS opens its menu on the first tap; sheets stop under the top bar', () => {
   assert.match(toolkitCss, /@media \(hover: none\) \{ \.nui-row-more \{ opacity: 1; \} \}/);
   const hoverReveal = toolkitCss.indexOf('.nui-row:hover .nui-row-more');

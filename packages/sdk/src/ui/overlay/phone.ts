@@ -89,7 +89,7 @@ function sameFrame(a: PhoneFrameStyle, b: PhoneFrameStyle): boolean {
  *   positioning libraries set at a device pixel ratio of 1.5 and more) is what `position: fixed` resolves against, so
  *   the veil and the sheet are moved back by its box;
  * - the iOS keyboard covers the bottom of the layout viewport without resizing it, so a sheet rises above it
- *   (`visualViewport`) and gets no taller than the space left.
+ *   (`visibleScreen`) and gets no taller than the space left.
  * Returns inline styles: CSS variables for the sheet (read by the phone rules in toolkit.css), a box for the veil.
  */
 export function usePhoneFrame(panel: RefObject<HTMLElement | null>, active: boolean, sheet: boolean): PhoneFrameStyle {
@@ -105,8 +105,8 @@ export function usePhoneFrame(panel: RefObject<HTMLElement | null>, active: bool
       const width = view.innerWidth || 0;
       const height = view.innerHeight || 0;
       const box = fixedFrame(element);
-      const visual = view.visualViewport;
-      const keyboard = visual ? Math.max(0, Math.round(height - (visual.height + visual.offsetTop))) : 0;
+      const visible = visibleScreen(view);
+      const keyboard = visible ? Math.max(0, Math.round(height - (visible.height + visible.offsetTop))) : 0;
       const next: PhoneFrameStyle = { veil: {}, panel: {} };
       if (box.held) {
         next.veil = { top: -box.y, left: -box.x, right: 'auto', bottom: 'auto', width, height };
@@ -134,7 +134,12 @@ export function usePhoneFrame(panel: RefObject<HTMLElement | null>, active: bool
     view.addEventListener('scroll', update, true);
     visual?.addEventListener('resize', update);
     visual?.addEventListener('scroll', update);
+    // In the Notis app the web view never resizes for the keyboard: the room the page commits on its root is the news.
+    const MutationObserverOf = (view as Window & { MutationObserver?: typeof MutationObserver }).MutationObserver;
+    const room = shellKeepsKeyboard(view) && MutationObserverOf ? new MutationObserverOf(update) : null;
+    room?.observe(element.ownerDocument.documentElement, { attributes: true, attributeFilter: ['style'] });
     return () => {
+      room?.disconnect();
       view.removeEventListener('resize', update);
       view.removeEventListener('scroll', update, true);
       visual?.removeEventListener('resize', update);
@@ -142,6 +147,25 @@ export function usePhoneFrame(panel: RefObject<HTMLElement | null>, active: bool
     };
   }, [active, sheet, panel]);
   return frame;
+}
+
+/** True inside the Notis iPhone app, whose shell keeps the web view the window's height under the keyboard. */
+function shellKeepsKeyboard(view: Window): boolean {
+  return Boolean((view as Window & { notisNative?: { keyboard?: unknown } }).notisNative?.keyboard);
+}
+
+/**
+ * The screen above the keyboard: the visual viewport in a browser, which shrinks for the keyboard. In the Notis iPhone
+ * app the web view stays the window's height under the keyboard, so the visual viewport alone counts the keyboard as
+ * visible: there the room the Portal last committed (`--notis-viewport-height` on the root) is the screen above it, and
+ * the page has no offset of its own (the Portal's `followedViewportHeight` and `followedOffsetTop`).
+ */
+function visibleScreen(view: Window): { height: number; offsetTop: number } | null {
+  const visual = view.visualViewport;
+  if (!shellKeepsKeyboard(view)) return visual ? { height: visual.height, offsetTop: visual.offsetTop } : null;
+  const height = visual?.height ?? view.innerHeight ?? 0;
+  const room = Number.parseFloat(view.document?.documentElement.style.getPropertyValue('--notis-viewport-height') ?? '');
+  return { height: Number.isFinite(room) && room > 0 && room < height ? room : height, offsetTop: 0 };
 }
 
 /** The top edge, on screen, of the Space that holds `element` (its shadow host), or 0 outside a Space. */
