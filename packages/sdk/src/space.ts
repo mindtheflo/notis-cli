@@ -306,7 +306,8 @@ export interface SpaceCommentFile { path: string; name: string; type: string; si
  */
 export interface SpaceCommentRow {
   id: string;
-  space_id: string;
+  space_id: string | null;
+  conversation_thread_id?: string;
   view: string | null;
   page_key: string | null;
   thread_root_id: string | null;
@@ -532,6 +533,7 @@ export interface SpaceCommentsTransport {
    * Links a comment thread to a manager thread: after its first comment is saved (the To chip's thread), on Change, or
    * when a reply @-mentions another thread (`primary: false` adds it). Resolves with the thread replies now go to.
    */
+  unlink?(input: { rootId: string; threadId: string | null }): Promise<boolean>;
   link?(input: { rootId: string; pick: SpaceCommentThreadPick; primary?: boolean }): Promise<SpaceCommentThreadRef | null>;
   /** Opens a manager thread in the chat (the panel switches to Chat). */
   openThread?(threadId: string): void;

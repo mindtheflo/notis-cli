@@ -27,21 +27,29 @@ export const OWN_PASSAGE_TEXT = '.nui-passage-text-field, .nui-passage-rich-text
 /** A Space's own commentable rich text: the page's selection bar offers Comment on it (SPC-487). */
 const OWN_RICH_TEXT = '.nui-passage-rich-text';
 
-export interface PageText { text: string; nodes: Array<{ node: Text; start: number }> }
+export interface PageText { text: string; nodes: Array<{ node: Text; start: number }>; boundaries?: number[] }
 
-/** The text of a page, in reading order, with where each text node starts in it. */
-export function pageTextOf(root: Node): PageText {
+/** A host can exclude UI and mark the elements whose text provides context, e.g. individual messages. */
+export function pageTextOf(root: Node, exclude?: string, contextBoundary?: string): PageText {
   const owner = root.ownerDocument ?? (root as Document);
   const walker = owner.createTreeWalker(root, 4 /* NodeFilter.SHOW_TEXT */);
+  const skip = exclude ? `${SKIP_TEXT}, ${exclude}` : SKIP_TEXT;
   const nodes: PageText['nodes'] = [];
+  const boundaries: number[] = [];
+  let block: Element | null = null;
   let text = '';
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const parent = (node as Text).parentElement;
-    if (parent?.closest(SKIP_TEXT)) continue;
+    if (parent?.closest(skip)) continue;
+    if (contextBoundary) {
+      const next = parent?.closest(contextBoundary) ?? null;
+      if (text.length && next !== block) boundaries.push(text.length);
+      block = next;
+    }
     nodes.push({ node: node as Text, start: text.length });
     text += (node as Text).data;
   }
-  return { text, nodes };
+  return { text, nodes, ...(contextBoundary ? { boundaries } : {}) };
 }
 
 /** Where a range boundary falls in the page text. */
@@ -71,12 +79,12 @@ function offsetOf(page: PageText, container: Node, offset: number): number {
  * A text comment's place for the selected `range` of `root`: the selected words (white space collapsed, at most 1000
  * characters) with up to 40 characters before and after them. Null when only white space is selected.
  */
-export function textCommentAnchor(root: Node, range: Range): SpaceCommentAnchor | null {
-  const page = pageTextOf(root);
+export function textCommentAnchor(root: Node, range: Range, exclude?: string, contextBoundary?: string): SpaceCommentAnchor | null {
+  const page = pageTextOf(root, exclude, contextBoundary);
   const start = offsetOf(page, range.startContainer, range.startOffset);
   const end = offsetOf(page, range.endContainer, range.endOffset);
   if (end <= start) return null;
-  const passage = passageAt(page.text, start, end);
+  const passage = passageAt(page.text, start, end, page.boundaries);
   return passage ? { mode: 'text', quote: passage.quote, prefix: passage.prefix, suffix: passage.suffix } : null;
 }
 
@@ -92,14 +100,17 @@ function lastNode(page: PageText, test: (item: PageText['nodes'][number]) => boo
 }
 
 /** The ranges of each comment's words in the page, and the comments whose words are gone. */
-export function locateTextComments(root: Node, rows: readonly SpaceCommentRow[]): { found: Map<string, Range>; missing: string[] } {
+export function locateTextComments(root: Node, rows: readonly SpaceCommentRow[], exclude?: string, contextBoundary?: string): {
+  found: Map<string, Range>; missing: string[];
+} {
   const found = new Map<string, Range>();
   const missing: string[] = [];
   if (!rows.length) return { found, missing };
-  const page = pageTextOf(root);
+  const page = pageTextOf(root, exclude, contextBoundary);
   const owner = root.ownerDocument ?? (root as Document);
   for (const row of rows) {
-    const hit = locatePassage(page.text, { quote: row.quote ?? '', prefix: row.prefix ?? '', suffix: row.suffix ?? '' });
+    const hit = locatePassage(page.text, { quote: row.quote ?? '', prefix: row.prefix ?? '', suffix: row.suffix ?? '' },
+      { requireContext: Boolean(contextBoundary || row.conversation_thread_id), boundaries: page.boundaries });
     if (!hit) { missing.push(row.id); continue; }
     const from = lastNode(page, item => item.start <= hit.start);
     const to = lastNode(page, item => item.start < hit.end);
@@ -179,7 +190,18 @@ function usePageTextComments(transport: SpaceCommentsTransport | undefined): Spa
  * thread when its highlight is clicked. Renders only its highlight style.
  */
 export function SpaceTextComments({ root, runtime }: { root: RefObject<HTMLElement | null>; runtime: NotisRuntime }) {
-  const transport = runtime.spaceComments;
+  return <TextCommentHighlights root={root} transport={runtime.spaceComments} />;
+}
+
+export function TextCommentHighlights({ root, transport, reportChanged = true, exclude, contextBoundary }: {
+  root: RefObject<HTMLElement | null>;
+  transport: SpaceCommentsTransport | undefined;
+  reportChanged?: boolean;
+  /** The same host UI selector used when capturing and revealing a text comment. */
+  exclude?: string;
+  /** Require the saved context within these elements, even in a partially rendered transcript. */
+  contextBoundary?: string;
+}) {
   const rows = usePageTextComments(transport);
   const name = `notis-comment-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const located = useRef<Map<string, Range>>(new Map());
@@ -219,7 +241,7 @@ export function SpaceTextComments({ root, runtime }: { root: RefObject<HTMLEleme
     if (!rows.length) {
       located.current = new Map();
       api?.registry.delete(name);
-      setChangedPassages([]);
+      if (reportChanged) setChangedPassages([]);
       if (reportedRef.current && reportedRef.current.key !== '') {
         reportMissing([]);
       } else {
@@ -230,13 +252,13 @@ export function SpaceTextComments({ root, runtime }: { root: RefObject<HTMLEleme
     let frame = 0;
     const draw = () => {
       frame = 0;
-      const { found, missing } = locateTextComments(element, rows);
+      const { found, missing } = locateTextComments(element, rows, exclude, contextBoundary);
       located.current = found;
       if (api) {
         if (found.size) api.registry.set(name, new api.Highlight(...found.values()));
         else api.registry.delete(name);
       }
-      setChangedPassages(missing);
+      if (reportChanged) setChangedPassages(missing);
       reportMissing(missing);
     };
     draw();
@@ -253,7 +275,7 @@ export function SpaceTextComments({ root, runtime }: { root: RefObject<HTMLEleme
       api?.registry.delete(name);
       located.current = new Map();
     };
-  }, [root, transport, passagesChanged, rows, name, page]);
+  }, [root, transport, passagesChanged, rows, name, page, reportChanged, exclude, contextBoundary]);
 
   // A click on highlighted words (not the end of a selection) opens their thread in the host Comments panel.
   useEffect(() => {

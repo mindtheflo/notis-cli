@@ -74,6 +74,37 @@ test('locateTextComments finds the words again in the page and names the ones th
   assert.deepEqual(missing, ['t2']);
 });
 
+test('host exclusions apply to both the anchor context and lookup without changing the default Space text', () => {
+  const host = doc.createElement('div');
+  host.innerHTML = '<div data-preview><b>new comments</b></div><i data-notis-comment-skip>menu</i><p>Ship the panel</p>';
+  const row = ROWS[0]!;
+  assert.equal(pageTextOf(host).text, 'new commentsShip the panel');
+  assert.equal(locateTextComments(host, [row]).found.get(row.id)?.toString(), 'new comments');
+  assert.deepEqual(locateTextComments(host, [row], '[data-preview]').missing, [row.id]);
+  const text = host.querySelector('p')!.firstChild!;
+  assert.deepEqual(textCommentAnchor(host, rangeOver(text, 'Ship the panel', 'panel'), '[data-preview]'), {
+    mode: 'text', quote: 'panel', prefix: 'Ship the ', suffix: '',
+  });
+});
+
+test('a transcript keeps context inside each message for both selection and highlights', () => {
+  const host = doc.createElement('div');
+  host.innerHTML = '<p>Ship the </p><p>new <i>comments</i></p><p> panel</p>';
+  const row = ROWS[0]!;
+  const locate = () => locateTextComments(host, [row], undefined, 'p');
+  assert.deepEqual(locate().missing, [row.id], 'neighbouring messages cannot supply the saved context');
+  assert.ok(locateTextComments(host, [row]).found.has(row.id), 'Space lookup still spans blocks');
+  const selected = doc.createRange();
+  selected.selectNodeContents(host.querySelector('p:nth-child(2)')!);
+  assert.deepEqual(textCommentAnchor(host, selected, undefined, 'p'), {
+    mode: 'text', quote: 'new comments', prefix: '', suffix: '',
+  });
+  host.insertAdjacentHTML('afterbegin', '<p>Ship the new <i>comments</i> panel</p>');
+  const hit = locate().found.get(row.id)!;
+  assert.equal(hit.toString(), 'new comments');
+  assert.ok(host.firstElementChild!.contains(hit.startContainer));
+});
+
 test('canCommentOnPage: page text and a Space\'s own rich text (one bar, SPC-487), never a text field with its own Comment', () => {
   const host = doc.createElement('div');
   host.innerHTML = '<p>Page words</p><div class="nui-passage-text-field"><span>Field words</span></div>'
@@ -119,7 +150,7 @@ test('startTextComment hands the words to the host on the page it shows, only wh
   assert.equal(startTextComment({ spaceComments: store.transport } as NotisRuntime, host, range), true);
   assert.deepEqual(started, [{ mode: 'text', quote: 'new comments', prefix: 'Ship the ', suffix: ' panel on Tuesday.',
     page_key: 'p1', view: 'board' }]);
-  const { startComment: _start, ...withoutStart } = store.transport;
+  const withoutStart = { ...store.transport, startComment: undefined };
   assert.equal(startTextComment({ spaceComments: withoutStart } as NotisRuntime, host, range), false, 'a host with no composer');
   assert.equal(startTextComment({} as NotisRuntime, host, range), false, 'comments off');
   assert.equal(started.length, 1);

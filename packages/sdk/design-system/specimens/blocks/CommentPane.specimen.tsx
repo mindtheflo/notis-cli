@@ -362,7 +362,7 @@ export const specimen = defineSpecimen({
   name: 'CommentPane',
   group: 'blocks',
   from: '@notis/sdk/ui',
-  covers: ['CommentPane', 'CommentByline', 'CommentPins', 'CommentFileChips',
+  covers: ['CommentPane', 'CommentAddButton', 'CommentByline', 'CommentPins', 'CommentFileChips',
     'CommentAttachButton', 'CommentDropVeil', 'CommentAgentSource', 'CommentAgentBadge', 'CommentToolBar', 'CommentPaneOutlet'],
   summary: 'Review comments on a page: pins, zones and whole-item comments with replies, pictures and files (pasted, dropped or picked before Send), asks the agent waits on (answered from under a picture), Archive (E) with Undo, the Open, Done and All filter, All items on a page with items, Edit and Delete by your rights, where a reply goes, the New comment modes and the page tool bar (C). Each card names the thread that owns it once at its top; a comment an agent wrote is signed with its name (a band name reads "Fred And The Machine") and its harness logo, whose hover card says what it ran on.',
   states: [

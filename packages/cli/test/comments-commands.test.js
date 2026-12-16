@@ -127,7 +127,29 @@ test('comments list routes across open_threads, waiting, later, thread, space-fi
     truncated: false,
   };
   const calls = recordFetch(t, (call) => {
-    if (call.body.mode === 'open_threads') return openThreadsPayload;
+    if (call.body.mode === 'open_threads') {
+      if (call.body.space_id) {
+        return {
+          ...openThreadsPayload,
+          conversations: [
+            {
+              conversation_id: 'thr-conv-1',
+              title: 'Launch plan',
+              threads: [
+                {
+                  comment: { id: 'c-conv-1', author: { name: 'Flo' }, body: 'Conversation note' },
+                  replies: 0,
+                  waiting: true,
+                  later: false,
+                },
+              ],
+            },
+          ],
+          total: 4,
+        };
+      }
+      return openThreadsPayload;
+    }
     return {
       comments: [{ id: 'c-10', author: { name: 'Flo' }, body: 'Top', thread_root_id: null }],
       counts: { open: 1, done: 0 },
@@ -156,12 +178,14 @@ test('comments list routes across open_threads, waiting, later, thread, space-fi
   await run('comments list', { thread: 'thr-1', waiting: true });
   assert.deepEqual(calls[4].body, { mode: 'open_threads', thread_id: 'thr-1', waiting: true });
 
-  // 4. Space + --waiting filters open_threads client-side without sending space_id to open_threads
+  // 4. Space + --waiting sends space_id to open_threads, filters page client-side, and strips conversations
   const spaceWaiting = await run('comments list', { space: 'sp-1', waiting: true, page: 'home' });
-  assert.deepEqual(calls[5].body, { mode: 'open_threads', waiting: true });
+  assert.deepEqual(calls[5].body, { mode: 'open_threads', space_id: 'sp-1', waiting: true });
   assert.equal(spaceWaiting.data.total, 1);
   assert.equal(spaceWaiting.data.spaces.length, 1);
   assert.equal(spaceWaiting.data.spaces[0].pages[0].page_key, null);
+  assert.deepEqual(spaceWaiting.data.conversations ?? [], []);
+  assert.doesNotMatch(spaceWaiting.humanSummary, /Launch plan/);
 
   // 5. Single-Space whole-page read uses mode: 'list'
   await run('comments list', { space: 'sp-1', page: 'home', sinceRevision: '3' });
@@ -410,4 +434,65 @@ test('comments commands reject invalid combinations and inputs before any HTTP r
     await assert.rejects(async () => run(path, options, args), `${path} ${JSON.stringify(options)}`);
   }
   assert.equal(calls.length, 0);
+});
+
+test('comments commands support --conversation across reads, writes, and metadata and reject --space + --conversation', async (t) => {
+  const calls = recordFetch(t, (call) => {
+    if (call.body.mode === 'open_threads') {
+      return {
+        spaces: [],
+        conversations: [{
+          conversation_id: 'thr-conv-1',
+          title: 'Launch plan',
+          threads: [{
+            comment: { id: 'c-conv-1', author: { name: 'Flo' }, body: 'Review intro' },
+            replies: 0,
+            waiting: true,
+          }],
+        }],
+        total: 1,
+      };
+    }
+    if (call.body.mode === 'waiting') {
+      return { total: 1, spaces: {}, conversations: { 'thr-conv-1': 1 } };
+    }
+    if (call.body.mode === 'page_link') {
+      return { link: '/manage/thr-conv-1?comment=c-conv-1', view_link: '/manage/thr-conv-1?comment=c-conv-1' };
+    }
+    if (call.body.mode === 'thread') {
+      return { root: { id: 'c-conv-1', conversation_thread_id: 'thr-conv-1', body: 'Root' }, replies: [] };
+    }
+    return { comment: { id: 'c-conv-1', author: { name: 'Flo' }, body: 'ok' }, comments: [] };
+  });
+
+  const listed = await run('comments list', { conversation: 'thr-conv-1' });
+  await run('comments list', { conversation: 'thr-conv-1', status: 'open', limit: '50' });
+  const waiting = await run('comments waiting', {});
+  await run('comments create', { conversation: 'thr-conv-1', body: 'Clarify step 2', quote: 'step 2', anchorMode: 'text', requestId: 'req-conv-1' });
+  await run('comments reply', { conversation: 'thr-conv-1', body: 'Done', requestId: 'req-conv-2' }, { commentId: 'c-conv-1' });
+  await run('comments viewer', { conversation: 'thr-conv-1' });
+  await run('comments marks', { conversation: 'thr-conv-1' });
+  await run('comments best-match', { conversation: 'thr-conv-1' });
+  const pageLink = await run('comments page-link', { conversation: 'thr-conv-1' }, { commentId: 'c-conv-1' });
+  await run('comments later', { conversation: 'thr-conv-1' }, { commentId: 'c-conv-1' });
+
+  assert.deepEqual(calls.map((c) => c.body), [
+    { mode: 'list', conversation_id: 'thr-conv-1' },
+    { mode: 'threads', conversation_id: 'thr-conv-1', status: 'open', limit: 50 },
+    { mode: 'waiting' },
+    { mode: 'insert', conversation_id: 'thr-conv-1', body: 'Clarify step 2', anchor_mode: 'text', quote: 'step 2', request_id: 'req-conv-1' },
+    { mode: 'reply', conversation_id: 'thr-conv-1', root_id: 'c-conv-1', body: 'Done', request_id: 'req-conv-2' },
+    { mode: 'viewer', conversation_id: 'thr-conv-1' },
+    { mode: 'thread_marks', conversation_id: 'thr-conv-1' },
+    { mode: 'best_match', conversation_id: 'thr-conv-1' },
+    { mode: 'page_link', conversation_id: 'thr-conv-1', root_id: 'c-conv-1' },
+    { mode: 'later', conversation_id: 'thr-conv-1', root_id: 'c-conv-1', later: true },
+  ]);
+  assert.match(waiting.humanSummary, /thr-conv-1/);
+  assert.match(pageLink.humanSummary, /\/manage\/thr-conv-1\?comment=c-conv-1/);
+  assert.equal(listed.data.comments.length, 0);
+
+  // Reject passing both space and --conversation.
+  await assert.rejects(async () => run('comments create', { conversation: 'thr-conv-1', body: 'Both' }, { spaceId: 'sp-1' }));
+  await assert.rejects(async () => run('comments list', { space: 'sp-1', conversation: 'thr-conv-1' }));
 });

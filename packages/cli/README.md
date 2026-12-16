@@ -846,23 +846,24 @@ List, filter, read, create, reply to, answer and manage Space comment threads wi
 
 ### `npx --package @notis_ai/cli@latest -- notis comments list`
 
-List Space comment threads across all Spaces, for one conversation thread, or inside one Space/page.
+List comment threads across all Spaces and conversations, for one conversation thread, or inside one Space/conversation.
 
 When to use: Inspect open, waiting (Focus), Later, Done, or conversation-linked comment threads with the same filters as the Portal.
 
 Options:
 - `--space <space-id>` — List comments of one Space (paginated by thread, or all comments of one --page).
+- `--conversation <thread-id>` — List comments written inside one conversation.
 - `--page <record-key|home|all>` — Page of the Space: a record key, "home" for the Space home, or "all" (default).
 - `--thread <thread-id>` — Filter to comment threads linked to one of your conversation threads.
 - `--waiting` — Focus: list only open comment threads waiting for you (not Later), without truncation by non-waiting threads.
 - `--later` — Later: list only open comment threads you put off with Later.
 - `--done` — With --thread: include archived (Done) comment threads linked to that conversation too.
-- `--status <open|done|all>` — With --space: thread status filter (open by default).
-- `--limit <count>` — With --space: maximum comment threads to return (1 to 200; default 50).
-- `--before <cursor>` — With --space: pagination cursor from the previous response’s next field.
-- `--since-revision <n>` — With --space: read only comments changed after this revision number.
-- `--root <comment-id>` — With --space: fetch only specific comment thread(s) by comment ID (repeatable).
-- `--include <comment-id>` — With --space: include specific comment thread(s) regardless of status/page (repeatable).
+- `--status <open|done|all>` — With --space or --conversation: thread status filter (open by default).
+- `--limit <count>` — With --space or --conversation: maximum comment threads to return (1 to 200; default 50).
+- `--before <cursor>` — With --space or --conversation: pagination cursor from the previous response’s next field.
+- `--since-revision <n>` — With --space or --conversation: read only comments changed after this revision number.
+- `--root <comment-id>` — With --space or --conversation: fetch only specific comment thread(s) by comment ID (repeatable).
+- `--include <comment-id>` — With --space or --conversation: include specific comment thread(s) regardless of status/page (repeatable).
 
 Examples:
 - `npx --package @notis_ai/cli@latest -- notis comments list --waiting`
@@ -870,12 +871,13 @@ Examples:
 - `npx --package @notis_ai/cli@latest -- notis comments list --thread <thread-id> --done`
 - `npx --package @notis_ai/cli@latest -- notis comments list --space <space-id> --status open --limit 50`
 - `npx --package @notis_ai/cli@latest -- notis comments list --space <space-id> --page home`
+- `npx --package @notis_ai/cli@latest -- notis comments list --conversation <thread-id>`
 
 ### `npx --package @notis_ai/cli@latest -- notis comments waiting`
 
-Count unanswered comment threads waiting for you across all Spaces and pages.
+Count unanswered comment threads waiting for you across all Spaces, pages and conversations.
 
-When to use: Quickly see which Spaces and pages have comments waiting for you, matching the Portal sidebar counts.
+When to use: Quickly see which Spaces, pages and conversations have comments waiting for you, matching the Portal sidebar counts.
 
 Examples:
 - `npx --package @notis_ai/cli@latest -- notis comments waiting`
@@ -890,13 +892,14 @@ When to use: Inspect every message, question, option, answer and attachment in o
 Examples:
 - `npx --package @notis_ai/cli@latest -- notis comments read <comment-id>`
 
-### `npx --package @notis_ai/cli@latest -- notis comments create <space-id>`
+### `npx --package @notis_ai/cli@latest -- notis comments create [space-id]`
 
-Start a new comment thread on a Space or page.
+Start a new comment thread on a Space, page, or conversation.
 
-When to use: Post a new comment or question (check, choice or input) on a Space page. Requires a named agent (--agent-name / NOTIS_AGENT_NAME or a managed session).
+When to use: Post a new comment or question (check, choice or input) on a Space page or inside a conversation. Requires a named agent (--agent-name / NOTIS_AGENT_NAME or a managed session).
 
 Options:
+- `--conversation <thread-id>` — Conversation thread ID for comments inside a conversation.
 - `--body <text>` — Comment text (required unless --file is attached).
 - `--page <record-key|home>` — Target page record key, or "home" for the Space home (default).
 - `--view <path>` — Optional view path the page shows in.
@@ -922,6 +925,7 @@ Options:
 
 Examples:
 - `npx --package @notis_ai/cli@latest -- notis comments create <space-id> --body "Ready for review."`
+- `npx --package @notis_ai/cli@latest -- notis comments create --conversation <thread-id> --body "Please clarify step 2."`
 - `npx --package @notis_ai/cli@latest -- notis comments create <space-id> --page <record-key> --body "Ship today?" --needs choice --option "Ship" --option "Wait" --recommended "Ship"`
 
 ### `npx --package @notis_ai/cli@latest -- notis comments reply <comment-id>`
@@ -933,6 +937,7 @@ When to use: Post a reply in a comment thread (optionally answering a question v
 Options:
 - `--body <text>` — Reply text (required unless --file is attached).
 - `--space <space-id>` — Optional Space ID to pin the comment to one Space.
+- `--conversation <thread-id>` — Conversation thread ID for comments inside a conversation.
 - `--answer-to <comment-id>` — Comment ID of the question in this thread that this reply answers.
 - `--needs <none|check|choice|input>` — What the person must do: check, choose one of --option, or type an answer.
 - `--option <text>` — One choice for --needs choice (repeatable, up to 20).
@@ -955,6 +960,7 @@ When to use: Answer a comment’s question with the chosen option or text. Agent
 Options:
 - `--answer <text>` — The answer value (must match one of the options for needs=choice).
 - `--space <space-id>` — Optional Space ID to pin the comment to one Space.
+- `--conversation <thread-id>` — Conversation thread ID for comments inside a conversation.
 
 Examples:
 - `npx --package @notis_ai/cli@latest -- notis comments answer <comment-id> --answer "Ship"`
@@ -968,6 +974,7 @@ When to use: Correct or update the text of an existing comment you authored.
 Options:
 - `--body <text>` — Replacement comment text.
 - `--space <space-id>` — Optional Space ID to pin the comment to one Space.
+- `--conversation <thread-id>` — Conversation thread ID for comments inside a conversation.
 
 Examples:
 - `npx --package @notis_ai/cli@latest -- notis comments edit <comment-id> --body "Updated wording."`
@@ -976,10 +983,11 @@ Examples:
 
 Delete a comment (soft delete; first comments move to the Bin).
 
-When to use: Delete a comment you authored (or, as a person with edit rights, another comment in the Space).
+When to use: Delete a comment you authored (or, as a person with edit rights, another comment in the Space or conversation).
 
 Options:
 - `--space <space-id>` — Optional Space ID to pin the comment to one Space.
+- `--conversation <thread-id>` — Conversation thread ID for comments inside a conversation.
 
 Examples:
 - `npx --package @notis_ai/cli@latest -- notis comments delete <comment-id>`
@@ -992,6 +1000,7 @@ When to use: Undo deleting a comment.
 
 Options:
 - `--space <space-id>` — Optional Space ID to pin the comment to one Space.
+- `--conversation <thread-id>` — Conversation thread ID for comments inside a conversation.
 
 Examples:
 - `npx --package @notis_ai/cli@latest -- notis comments restore <comment-id>`
@@ -1004,6 +1013,7 @@ When to use: Archive an open comment thread by its first comment ID (people only
 
 Options:
 - `--space <space-id>` — Optional Space ID to pin the comment to one Space.
+- `--conversation <thread-id>` — Conversation thread ID for comments inside a conversation.
 
 Examples:
 - `npx --package @notis_ai/cli@latest -- notis comments archive <comment-id>`
@@ -1016,6 +1026,7 @@ When to use: Move a Done comment thread back to open (people only; agents are re
 
 Options:
 - `--space <space-id>` — Optional Space ID to pin the comment to one Space.
+- `--conversation <thread-id>` — Conversation thread ID for comments inside a conversation.
 
 Examples:
 - `npx --package @notis_ai/cli@latest -- notis comments unarchive <comment-id>`
@@ -1029,6 +1040,7 @@ When to use: Defer an open comment thread out of Focus into Later (for you only)
 Options:
 - `--undo` — Bring the thread back from Later immediately (sends later: false).
 - `--space <space-id>` — Optional Space ID to pin the comment to one Space.
+- `--conversation <thread-id>` — Conversation thread ID for comments inside a conversation.
 
 Examples:
 - `npx --package @notis_ai/cli@latest -- notis comments later <comment-id>`
@@ -1042,6 +1054,7 @@ When to use: Check the ordered conversation links (primary first) or outside-age
 
 Options:
 - `--space <space-id>` — Optional Space ID to pin the comment to one Space.
+- `--conversation <thread-id>` — Conversation thread ID for comments inside a conversation.
 
 Examples:
 - `npx --package @notis_ai/cli@latest -- notis comments links <comment-id>`
@@ -1058,6 +1071,7 @@ Options:
 - `--new-thread <harness>` — Start a new thread on this harness with the next reply (e.g. notis, codex, claude, none).
 - `--no-primary` — Add after existing links instead of putting it first.
 - `--space <space-id>` — Optional Space ID to pin the comment to one Space.
+- `--conversation <thread-id>` — Conversation thread ID for comments inside a conversation.
 
 Examples:
 - `npx --package @notis_ai/cli@latest -- notis comments link <comment-id> --thread <thread-id>`
@@ -1073,6 +1087,7 @@ Options:
 - `--thread <thread-id>` — Linked conversation thread ID to remove.
 - `--pending` — Remove the pending new-thread link (thread_id: null).
 - `--space <space-id>` — Optional Space ID to pin the comment to one Space.
+- `--conversation <thread-id>` — Conversation thread ID for comments inside a conversation.
 
 Examples:
 - `npx --package @notis_ai/cli@latest -- notis comments unlink <comment-id> --thread <thread-id>`
@@ -1080,47 +1095,58 @@ Examples:
 
 ### `npx --package @notis_ai/cli@latest -- notis comments page-link <comment-id>`
 
-Get the Portal path that opens a comment thread on its page.
+Get the Portal path that opens a comment thread on its page or conversation.
 
 When to use: Get the exact page link and in-place view link for a comment thread (root or reply ID).
 
 Options:
 - `--space <space-id>` — Optional Space ID to pin the comment to one Space.
+- `--conversation <thread-id>` — Conversation thread ID for comments inside a conversation.
 
 Examples:
 - `npx --package @notis_ai/cli@latest -- notis comments page-link <comment-id>`
 
-### `npx --package @notis_ai/cli@latest -- notis comments marks <space-id>`
+### `npx --package @notis_ai/cli@latest -- notis comments marks [space-id]`
 
-List a Space’s open comment threads marked Later or currently Running.
+List a Space’s or conversation’s open comment threads marked Later or currently Running.
 
-When to use: Match the Portal Comments switch’s Later and Running views for one Space.
+When to use: Match the Portal Comments switch’s Later and Running views for one Space or conversation.
+
+Options:
+- `--conversation <thread-id>` — Conversation thread ID for comments inside a conversation.
 
 Examples:
 - `npx --package @notis_ai/cli@latest -- notis comments marks <space-id>`
+- `npx --package @notis_ai/cli@latest -- notis comments marks --conversation <thread-id>`
 
-### `npx --package @notis_ai/cli@latest -- notis comments viewer <space-id>`
+### `npx --package @notis_ai/cli@latest -- notis comments viewer [space-id]`
 
-Inspect your comment permissions, Space people and outside agents for a Space.
+Inspect your comment permissions, people and outside agents for a Space or conversation.
 
-When to use: Check whether you can edit/comment on a Space and see who can be @mentioned there.
+When to use: Check whether you can edit/comment on a Space or conversation and see who can be @mentioned there.
+
+Options:
+- `--conversation <thread-id>` — Conversation thread ID for comments inside a conversation.
 
 Examples:
 - `npx --package @notis_ai/cli@latest -- notis comments viewer <space-id>`
+- `npx --package @notis_ai/cli@latest -- notis comments viewer --conversation <thread-id>`
 
-### `npx --package @notis_ai/cli@latest -- notis comments best-match <space-id>`
+### `npx --package @notis_ai/cli@latest -- notis comments best-match [space-id]`
 
-Find the conversation thread a new comment on a Space or page would route to.
+Find the conversation thread a new comment on a Space, page, or conversation would route to.
 
 When to use: Preview the Portal’s default routing target for a new comment before creating or linking one.
 
 Options:
+- `--conversation <thread-id>` — Conversation thread ID for comments inside a conversation.
 - `--page <record-key>` — Optional record key of the page.
 - `--page-context <json>` — Optional page context JSON object.
 
 Examples:
 - `npx --package @notis_ai/cli@latest -- notis comments best-match <space-id>`
 - `npx --package @notis_ai/cli@latest -- notis comments best-match <space-id> --page <record-key>`
+- `npx --package @notis_ai/cli@latest -- notis comments best-match --conversation <thread-id>`
 
 ### `npx --package @notis_ai/cli@latest -- notis comments thread-ranks`
 

@@ -13,9 +13,10 @@ const HARNESSES = new Set([
   'none',
 ]);
 
-const spaceArgument = { token: '<space-id>', key: 'spaceId', description: 'Exact Space ID.' };
+const spaceArgument = { token: '[space-id]', key: 'spaceId', description: 'Exact Space ID (omit when passing --conversation).' };
 const commentArgument = { token: '<comment-id>', key: 'commentId', description: 'Exact comment ID (first comment ID for thread-level actions).' };
 const optionalSpaceOption = { flags: '--space <space-id>', description: 'Optional Space ID to pin the comment to one Space.' };
+const optionalConversationOption = { flags: '--conversation <thread-id>', description: 'Conversation thread ID for comments inside a conversation.' };
 
 function compact(object) {
   return Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined));
@@ -187,8 +188,11 @@ function readCommentFiles(filePaths) {
   });
 }
 
-async function uploadCommentFiles(ctx, spaceId, preparedFiles) {
+async function uploadCommentFiles(ctx, target, preparedFiles) {
   if (!Array.isArray(preparedFiles) || preparedFiles.length === 0) return undefined;
+  const targetBody = typeof target === 'string'
+    ? { space_id: target }
+    : compact({ space_id: target?.spaceId, conversation_id: target?.conversationId });
   const uploaded = [];
   for (const file of preparedFiles) {
     const result = await httpRequest({
@@ -197,7 +201,7 @@ async function uploadCommentFiles(ctx, spaceId, preparedFiles) {
       path: '/portal_comments',
       body: {
         mode: 'upload',
-        space_id: spaceId,
+        ...targetBody,
         name: file.name,
         size: file.size,
         content_base64: file.content_base64,
@@ -245,7 +249,8 @@ function commentHeader(comment) {
 
 function formatOpenThreads(payload) {
   const spaces = payload?.spaces || [];
-  if (!spaces.length) return 'No matching comment threads.';
+  const conversations = payload?.conversations || [];
+  if (!spaces.length && !conversations.length) return 'No matching comment threads.';
   const lines = [];
   for (const space of spaces) {
     lines.push(`${space.name || 'Space'} (${space.space_id})`);
@@ -265,7 +270,21 @@ function formatOpenThreads(payload) {
       }
     }
   }
-  lines.push(`Total: ${payload?.total ?? 0}${payload?.truncated ? ' (truncated; filter with --waiting, --later, --thread or --space)' : ''}`);
+  for (const conv of conversations) {
+    lines.push(`${conv.title || 'Conversation'} (${conv.conversation_id})`);
+    for (const entry of conv.threads || []) {
+      const flags = [];
+      if (entry.waiting) flags.push('waiting');
+      if (entry.later) flags.push('later');
+      if (entry.replies) flags.push(`${entry.replies} ${entry.replies === 1 ? 'reply' : 'replies'}`);
+      const badge = flags.length ? ` (${flags.join(', ')})` : '';
+      lines.push(`  - ${commentHeader(entry.comment)}${badge}`);
+      if (entry.comment?.options?.length && !entry.comment?.answer) {
+        lines.push(`    options: ${entry.comment.options.join(' | ')}`);
+      }
+    }
+  }
+  lines.push(`Total: ${payload?.total ?? 0}${payload?.truncated ? ' (truncated; filter with --waiting, --later, --thread, --space or --conversation)' : ''}`);
   return lines.join('\n');
 }
 
@@ -291,11 +310,15 @@ function formatSpaceComments(payload) {
 function formatWaiting(payload) {
   const total = payload?.total ?? 0;
   const spaces = Object.entries(payload?.spaces || {});
-  if (!total || !spaces.length) return '0 waiting comment threads.';
-  const lines = [`${total} waiting comment ${total === 1 ? 'thread' : 'threads'} across ${spaces.length} ${spaces.length === 1 ? 'Space' : 'Spaces'}:`];
+  const conversations = Object.entries(payload?.conversations || {});
+  if (!total || (!spaces.length && !conversations.length)) return '0 waiting comment threads.';
+  const lines = [`${total} waiting comment ${total === 1 ? 'thread' : 'threads'} across ${spaces.length} ${spaces.length === 1 ? 'Space' : 'Spaces'}${conversations.length ? ` and ${conversations.length} ${conversations.length === 1 ? 'conversation' : 'conversations'}` : ''}:`];
   for (const [spaceId, count] of spaces.sort((a, b) => b[1] - a[1])) {
     const pageCount = Object.keys(payload?.pages?.[spaceId] || {}).length || 1;
     lines.push(`- ${spaceId}: ${count} waiting across ${pageCount} ${pageCount === 1 ? 'page' : 'pages'}`);
+  }
+  for (const [convId, count] of conversations.sort((a, b) => b[1] - a[1])) {
+    lines.push(`- conversation ${convId}: ${count} waiting`);
   }
   return lines.join('\n');
 }
@@ -336,7 +359,11 @@ function filterOpenThreadsBySpace(payload, spaceId, pageFilter) {
     (sum, space) => sum + (space.pages || []).reduce((pageSum, page) => pageSum + (page.threads || []).length, 0),
     0,
   );
-  return { ...payload, spaces, total };
+  const filtered = { ...payload, spaces, total };
+  if ('conversations' in filtered) {
+    filtered.conversations = [];
+  }
+  return filtered;
 }
 
 const questionOptions = [
@@ -356,23 +383,24 @@ const attachmentOption = {
 export const commentsCommandSpecs = [
   {
     command_path: ['comments', 'list'],
-    summary: 'List Space comment threads across all Spaces, for one conversation thread, or inside one Space/page.',
+    summary: 'List comment threads across all Spaces and conversations, for one conversation thread, or inside one Space/conversation.',
     when_to_use: 'Inspect open, waiting (Focus), Later, Done, or conversation-linked comment threads with the same filters as the Portal.',
     args_schema: {
       arguments: [],
       options: [
         { flags: '--space <space-id>', description: 'List comments of one Space (paginated by thread, or all comments of one --page).' },
+        { flags: '--conversation <thread-id>', description: 'List comments written inside one conversation.' },
         { flags: '--page <record-key|home|all>', description: 'Page of the Space: a record key, "home" for the Space home, or "all" (default).' },
         { flags: '--thread <thread-id>', description: 'Filter to comment threads linked to one of your conversation threads.' },
         { flags: '--waiting', description: 'Focus: list only open comment threads waiting for you (not Later), without truncation by non-waiting threads.' },
         { flags: '--later', description: 'Later: list only open comment threads you put off with Later.' },
         { flags: '--done', description: 'With --thread: include archived (Done) comment threads linked to that conversation too.' },
-        { flags: '--status <open|done|all>', description: 'With --space: thread status filter (open by default).' },
-        { flags: '--limit <count>', description: 'With --space: maximum comment threads to return (1 to 200; default 50).' },
-        { flags: '--before <cursor>', description: 'With --space: pagination cursor from the previous response’s next field.' },
-        { flags: '--since-revision <n>', description: 'With --space: read only comments changed after this revision number.' },
-        { flags: '--root <comment-id>', description: 'With --space: fetch only specific comment thread(s) by comment ID (repeatable).', collect: true },
-        { flags: '--include <comment-id>', description: 'With --space: include specific comment thread(s) regardless of status/page (repeatable).', collect: true },
+        { flags: '--status <open|done|all>', description: 'With --space or --conversation: thread status filter (open by default).' },
+        { flags: '--limit <count>', description: 'With --space or --conversation: maximum comment threads to return (1 to 200; default 50).' },
+        { flags: '--before <cursor>', description: 'With --space or --conversation: pagination cursor from the previous response’s next field.' },
+        { flags: '--since-revision <n>', description: 'With --space or --conversation: read only comments changed after this revision number.' },
+        { flags: '--root <comment-id>', description: 'With --space or --conversation: fetch only specific comment thread(s) by comment ID (repeatable).', collect: true },
+        { flags: '--include <comment-id>', description: 'With --space or --conversation: include specific comment thread(s) regardless of status/page (repeatable).', collect: true },
       ],
     },
     examples: [
@@ -381,6 +409,7 @@ export const commentsCommandSpecs = [
       'notis comments list --thread <thread-id> --done',
       'notis comments list --space <space-id> --status open --limit 50',
       'notis comments list --space <space-id> --page home',
+      'notis comments list --conversation <thread-id>',
     ],
     mutates: false,
     idempotent: true,
@@ -393,6 +422,10 @@ export const commentsCommandSpecs = [
       const done = Boolean(options.done);
       const threadId = options.thread;
       const spaceId = options.space;
+      const conversationId = options.conversation;
+      if (spaceId && conversationId) {
+        throw usageError('Pass either --space <space-id> or --conversation <thread-id>, not both.');
+      }
       if (waiting && later) {
         throw usageError('Choose either --waiting or --later, not both.');
       }
@@ -400,7 +433,7 @@ export const commentsCommandSpecs = [
         throw usageError('--done cannot be combined with --waiting or --later (waiting and later only apply to open threads).');
       }
       if (done && !threadId) {
-        throw usageError('--done requires --thread <thread-id>. For one Space, pass --space <space-id> --status done (or all).');
+        throw usageError('--done requires --thread <thread-id>. For one Space or conversation, pass --space/--conversation with --status done (or all).');
       }
       if (options.status !== undefined && !THREAD_STATUSES.has(options.status)) {
         throw usageError('Pass --status as open, done or all.');
@@ -409,17 +442,17 @@ export const commentsCommandSpecs = [
       const sinceRevision = parseWholeNumber(options.sinceRevision, '--since-revision', { min: 0 });
       const roots = Array.isArray(options.root) && options.root.length ? options.root : undefined;
       const include = Array.isArray(options.include) && options.include.length ? options.include : undefined;
-      const hasSpaceOnlyFlags = Boolean(
+      const hasTargetOnlyFlags = Boolean(
         options.status !== undefined || limit !== undefined || options.before !== undefined
         || sinceRevision !== undefined || roots || include,
       );
-      if (!spaceId && (hasSpaceOnlyFlags || options.page !== undefined)) {
-        throw usageError('--page, --status, --limit, --before, --since-revision, --root and --include require --space <space-id>.');
+      if (!spaceId && !conversationId && (hasTargetOnlyFlags || options.page !== undefined)) {
+        throw usageError('--page, --status, --limit, --before, --since-revision, --root and --include require --space <space-id> or --conversation <thread-id>.');
       }
 
-      // Cross-Space, conversation-filtered, waiting, or later view -> open_threads
-      if (!spaceId || threadId || waiting || later) {
-        if (hasSpaceOnlyFlags) {
+      // Cross-target, conversation-filtered, waiting, or later view -> open_threads
+      if ((!spaceId && !conversationId) || threadId || waiting || later) {
+        if (hasTargetOnlyFlags) {
           throw usageError('--status, --limit, --before, --since-revision, --root and --include cannot be combined with --thread, --waiting or --later.');
         }
         const pageFilter = options.page !== undefined ? parsePage(options.page, { allowAll: true }) : undefined;
@@ -430,6 +463,8 @@ export const commentsCommandSpecs = [
           body: compact({
             mode: 'open_threads',
             thread_id: threadId,
+            space_id: spaceId,
+            conversation_id: conversationId,
             done: done || undefined,
             waiting: waiting || undefined,
             later: later || undefined,
@@ -442,6 +477,24 @@ export const commentsCommandSpecs = [
           humanSummary: formatOpenThreads(data),
           meta: { mutating: false, request_id: result.requestId },
         });
+      }
+
+      if (conversationId) {
+        if (!options.status && limit === undefined && !options.before && !roots && !include) {
+          return postComments(ctx, 'list', {
+            conversation_id: conversationId,
+            since_revision: sinceRevision,
+          }, { humanSummary: formatSpaceComments });
+        }
+        return postComments(ctx, 'threads', {
+          conversation_id: conversationId,
+          status: options.status,
+          limit,
+          before: options.before,
+          roots,
+          include,
+          since_revision: sinceRevision,
+        }, { humanSummary: formatSpaceComments });
       }
 
       // Single-Space page-whole read vs bounded threads read (matching Portal & LOCAL_NOTIS_SPACE_COMMENT_THREADS)
@@ -467,8 +520,8 @@ export const commentsCommandSpecs = [
   },
   {
     command_path: ['comments', 'waiting'],
-    summary: 'Count unanswered comment threads waiting for you across all Spaces and pages.',
-    when_to_use: 'Quickly see which Spaces and pages have comments waiting for you, matching the Portal sidebar counts.',
+    summary: 'Count unanswered comment threads waiting for you across all Spaces, pages and conversations.',
+    when_to_use: 'Quickly see which Spaces, pages and conversations have comments waiting for you, matching the Portal sidebar counts.',
     args_schema: { arguments: [], options: [] },
     examples: ['notis comments waiting', 'notis comments waiting --json'],
     mutates: false,
@@ -495,11 +548,12 @@ export const commentsCommandSpecs = [
   },
   {
     command_path: ['comments', 'create'],
-    summary: 'Start a new comment thread on a Space or page.',
-    when_to_use: 'Post a new comment or question (check, choice or input) on a Space page. Requires a named agent (--agent-name / NOTIS_AGENT_NAME or a managed session).',
+    summary: 'Start a new comment thread on a Space, page, or conversation.',
+    when_to_use: 'Post a new comment or question (check, choice or input) on a Space page or inside a conversation. Requires a named agent (--agent-name / NOTIS_AGENT_NAME or a managed session).',
     args_schema: {
       arguments: [spaceArgument],
       options: [
+        optionalConversationOption,
         { flags: '--body <text>', description: 'Comment text (required unless --file is attached).' },
         { flags: '--page <record-key|home>', description: 'Target page record key, or "home" for the Space home (default).' },
         { flags: '--view <path>', description: 'Optional view path the page shows in.' },
@@ -522,6 +576,7 @@ export const commentsCommandSpecs = [
     },
     examples: [
       'notis comments create <space-id> --body "Ready for review."',
+      'notis comments create --conversation <thread-id> --body "Please clarify step 2."',
       'notis comments create <space-id> --page <record-key> --body "Ship today?" --needs choice --option "Ship" --option "Wait" --recommended "Ship"',
     ],
     mutates: true,
@@ -530,6 +585,11 @@ export const commentsCommandSpecs = [
     backend_call: { type: 'http', path: '/portal_comments' },
     async handler(ctx) {
       const { options, args } = ctx;
+      const spaceId = args.spaceId;
+      const conversationId = options.conversation;
+      if (Boolean(spaceId) === Boolean(conversationId)) {
+        throw usageError('Pass either <space-id> or --conversation <thread-id>, not both.');
+      }
       const files = options.file || [];
       if ((!options.body || !options.body.trim()) && files.length === 0) {
         throw usageError('Pass --body <text> or at least one --file <path>.');
@@ -538,10 +598,11 @@ export const commentsCommandSpecs = [
       const anchor = buildAnchorFields(options);
       const pageKey = options.page !== undefined ? parsePage(options.page) : undefined;
       const preparedFiles = readCommentFiles(files);
-      const attachments = await uploadCommentFiles(ctx, args.spaceId, preparedFiles);
+      const attachments = await uploadCommentFiles(ctx, { spaceId, conversationId }, preparedFiles);
       const requestId = options.requestId || nextIdempotencyKey(ctx.globalOptions || {});
       return postComments(ctx, 'insert', {
-        space_id: args.spaceId,
+        space_id: spaceId,
+        conversation_id: conversationId,
         page_key: pageKey,
         view: options.view,
         body: options.body ?? '',
@@ -561,6 +622,7 @@ export const commentsCommandSpecs = [
       options: [
         { flags: '--body <text>', description: 'Reply text (required unless --file is attached).' },
         optionalSpaceOption,
+        optionalConversationOption,
         { flags: '--answer-to <comment-id>', description: 'Comment ID of the question in this thread that this reply answers.' },
         ...questionOptions,
         attachmentOption,
@@ -584,10 +646,11 @@ export const commentsCommandSpecs = [
       const question = buildQuestionFields(options);
       const preparedFiles = readCommentFiles(files);
       let spaceId = options.space;
+      let conversationId = options.conversation;
       let rootId = args.commentId;
       let attachments;
       if (preparedFiles.length > 0) {
-        if (!spaceId) {
+        if (!spaceId && !conversationId) {
           const threadRes = await httpRequest({
             runtime: ctx.runtime,
             method: 'POST',
@@ -595,17 +658,19 @@ export const commentsCommandSpecs = [
             body: { mode: 'thread', comment_id: args.commentId },
           });
           const root = threadRes.payload?.comments?.[0];
-          if (!root?.space_id) {
-            throw usageError('Could not resolve the comment thread’s Space for file upload; pass --space <space-id>.');
+          if (!root?.space_id && !root?.conversation_thread_id) {
+            throw usageError('Could not resolve the comment thread’s Space or conversation for file upload; pass --space or --conversation.');
           }
-          spaceId = root.space_id;
+          spaceId = root.space_id || undefined;
+          conversationId = root.conversation_thread_id || undefined;
           rootId = root.id || rootId;
         }
-        attachments = await uploadCommentFiles(ctx, spaceId, preparedFiles);
+        attachments = await uploadCommentFiles(ctx, { spaceId, conversationId }, preparedFiles);
       }
       const requestId = options.requestId || nextIdempotencyKey(ctx.globalOptions || {});
       return postComments(ctx, 'reply', {
         space_id: spaceId,
+        conversation_id: conversationId,
         root_id: rootId,
         body: options.body ?? '',
         answer_to: options.answerTo,
@@ -624,6 +689,7 @@ export const commentsCommandSpecs = [
       options: [
         { flags: '--answer <text>', description: 'The answer value (must match one of the options for needs=choice).' },
         optionalSpaceOption,
+        optionalConversationOption,
       ],
     },
     examples: ['notis comments answer <comment-id> --answer "Ship"'],
@@ -637,6 +703,7 @@ export const commentsCommandSpecs = [
         id: ctx.args.commentId,
         answer,
         space_id: ctx.options.space,
+        conversation_id: ctx.options.conversation,
       }, { mutating: true, humanSummary: formatSingleComment });
     },
   },
@@ -649,6 +716,7 @@ export const commentsCommandSpecs = [
       options: [
         { flags: '--body <text>', description: 'Replacement comment text.' },
         optionalSpaceOption,
+        optionalConversationOption,
       ],
     },
     examples: ['notis comments edit <comment-id> --body "Updated wording."'],
@@ -662,14 +730,15 @@ export const commentsCommandSpecs = [
         id: ctx.args.commentId,
         body,
         space_id: ctx.options.space,
+        conversation_id: ctx.options.conversation,
       }, { mutating: true, humanSummary: formatSingleComment });
     },
   },
   {
     command_path: ['comments', 'delete'],
     summary: 'Delete a comment (soft delete; first comments move to the Bin).',
-    when_to_use: 'Delete a comment you authored (or, as a person with edit rights, another comment in the Space).',
-    args_schema: { arguments: [commentArgument], options: [optionalSpaceOption] },
+    when_to_use: 'Delete a comment you authored (or, as a person with edit rights, another comment in the Space or conversation).',
+    args_schema: { arguments: [commentArgument], options: [optionalSpaceOption, optionalConversationOption] },
     examples: ['notis comments delete <comment-id>'],
     mutates: true,
     idempotent: true,
@@ -679,6 +748,7 @@ export const commentsCommandSpecs = [
       return postComments(ctx, 'delete', {
         id: ctx.args.commentId,
         space_id: ctx.options.space,
+        conversation_id: ctx.options.conversation,
       }, { mutating: true, humanSummary: formatSingleComment });
     },
   },
@@ -686,7 +756,7 @@ export const commentsCommandSpecs = [
     command_path: ['comments', 'restore'],
     summary: 'Restore a deleted comment back to open.',
     when_to_use: 'Undo deleting a comment.',
-    args_schema: { arguments: [commentArgument], options: [optionalSpaceOption] },
+    args_schema: { arguments: [commentArgument], options: [optionalSpaceOption, optionalConversationOption] },
     examples: ['notis comments restore <comment-id>'],
     mutates: true,
     idempotent: true,
@@ -696,6 +766,7 @@ export const commentsCommandSpecs = [
       return postComments(ctx, 'restore', {
         id: ctx.args.commentId,
         space_id: ctx.options.space,
+        conversation_id: ctx.options.conversation,
       }, { mutating: true, humanSummary: formatSingleComment });
     },
   },
@@ -703,7 +774,7 @@ export const commentsCommandSpecs = [
     command_path: ['comments', 'archive'],
     summary: 'Mark a comment thread Done (archived).',
     when_to_use: 'Archive an open comment thread by its first comment ID (people only; agents are refused by policy).',
-    args_schema: { arguments: [commentArgument], options: [optionalSpaceOption] },
+    args_schema: { arguments: [commentArgument], options: [optionalSpaceOption, optionalConversationOption] },
     examples: ['notis comments archive <comment-id>'],
     mutates: true,
     idempotent: true,
@@ -713,6 +784,7 @@ export const commentsCommandSpecs = [
       return postComments(ctx, 'archive', {
         root_id: ctx.args.commentId,
         space_id: ctx.options.space,
+        conversation_id: ctx.options.conversation,
       }, { mutating: true, humanSummary: formatSingleComment });
     },
   },
@@ -720,7 +792,7 @@ export const commentsCommandSpecs = [
     command_path: ['comments', 'unarchive'],
     summary: 'Reopen an archived (Done) comment thread.',
     when_to_use: 'Move a Done comment thread back to open (people only; agents are refused by policy).',
-    args_schema: { arguments: [commentArgument], options: [optionalSpaceOption] },
+    args_schema: { arguments: [commentArgument], options: [optionalSpaceOption, optionalConversationOption] },
     examples: ['notis comments unarchive <comment-id>'],
     mutates: true,
     idempotent: true,
@@ -730,6 +802,7 @@ export const commentsCommandSpecs = [
       return postComments(ctx, 'unarchive', {
         root_id: ctx.args.commentId,
         space_id: ctx.options.space,
+        conversation_id: ctx.options.conversation,
       }, { mutating: true, humanSummary: formatSingleComment });
     },
   },
@@ -742,6 +815,7 @@ export const commentsCommandSpecs = [
       options: [
         { flags: '--undo', description: 'Bring the thread back from Later immediately (sends later: false).' },
         optionalSpaceOption,
+        optionalConversationOption,
       ],
     },
     examples: [
@@ -757,6 +831,7 @@ export const commentsCommandSpecs = [
         root_id: ctx.args.commentId,
         later: !ctx.options.undo,
         space_id: ctx.options.space,
+        conversation_id: ctx.options.conversation,
       }, {
         mutating: true,
         humanSummary: (payload) => (payload?.later_at
@@ -771,7 +846,7 @@ export const commentsCommandSpecs = [
     when_to_use: 'Check the ordered conversation links (primary first) or outside-agent claims for comment threads.',
     args_schema: {
       arguments: [{ token: '<comment-id...>', key: 'commentIds', description: 'One or more first-comment IDs (up to 200).' }],
-      options: [optionalSpaceOption],
+      options: [optionalSpaceOption, optionalConversationOption],
     },
     examples: ['notis comments links <comment-id>', 'notis comments links <comment-id-1> <comment-id-2>'],
     mutates: false,
@@ -786,6 +861,7 @@ export const commentsCommandSpecs = [
       return postComments(ctx, 'links', {
         root_ids: ids,
         space_id: ctx.options.space,
+        conversation_id: ctx.options.conversation,
       });
     },
   },
@@ -800,6 +876,7 @@ export const commentsCommandSpecs = [
         { flags: '--new-thread <harness>', description: 'Start a new thread on this harness with the next reply (e.g. notis, codex, claude, none).' },
         { flags: '--no-primary', description: 'Add after existing links instead of putting it first.' },
         optionalSpaceOption,
+        optionalConversationOption,
       ],
     },
     examples: [
@@ -826,6 +903,7 @@ export const commentsCommandSpecs = [
         new_thread: options.newThread,
         primary: options.primary !== false,
         space_id: options.space,
+        conversation_id: options.conversation,
       }, { mutating: true });
     },
   },
@@ -839,6 +917,7 @@ export const commentsCommandSpecs = [
         { flags: '--thread <thread-id>', description: 'Linked conversation thread ID to remove.' },
         { flags: '--pending', description: 'Remove the pending new-thread link (thread_id: null).' },
         optionalSpaceOption,
+        optionalConversationOption,
       ],
     },
     examples: [
@@ -860,14 +939,15 @@ export const commentsCommandSpecs = [
         root_id: args.commentId,
         thread_id: pending ? null : options.thread,
         space_id: options.space,
+        conversation_id: options.conversation,
       }, { mutating: true });
     },
   },
   {
     command_path: ['comments', 'page-link'],
-    summary: 'Get the Portal path that opens a comment thread on its page.',
+    summary: 'Get the Portal path that opens a comment thread on its page or conversation.',
     when_to_use: 'Get the exact page link and in-place view link for a comment thread (root or reply ID).',
-    args_schema: { arguments: [commentArgument], options: [optionalSpaceOption] },
+    args_schema: { arguments: [commentArgument], options: [optionalSpaceOption, optionalConversationOption] },
     examples: ['notis comments page-link <comment-id>'],
     mutates: false,
     idempotent: true,
@@ -877,6 +957,7 @@ export const commentsCommandSpecs = [
       return postComments(ctx, 'page_link', {
         root_id: ctx.args.commentId,
         space_id: ctx.options.space,
+        conversation_id: ctx.options.conversation,
       }, {
         humanSummary: (payload) => (payload?.view_link && payload.view_link !== payload.link
           ? `link: ${payload.link}\nview_link: ${payload.view_link}`
@@ -886,55 +967,76 @@ export const commentsCommandSpecs = [
   },
   {
     command_path: ['comments', 'marks'],
-    summary: 'List a Space’s open comment threads marked Later or currently Running.',
-    when_to_use: 'Match the Portal Comments switch’s Later and Running views for one Space.',
-    args_schema: { arguments: [spaceArgument], options: [] },
-    examples: ['notis comments marks <space-id>'],
+    summary: 'List a Space’s or conversation’s open comment threads marked Later or currently Running.',
+    when_to_use: 'Match the Portal Comments switch’s Later and Running views for one Space or conversation.',
+    args_schema: { arguments: [spaceArgument], options: [optionalConversationOption] },
+    examples: ['notis comments marks <space-id>', 'notis comments marks --conversation <thread-id>'],
     mutates: false,
     idempotent: true,
     require_auth: true,
     backend_call: { type: 'http', path: '/portal_comments' },
     handler(ctx) {
-      return postComments(ctx, 'thread_marks', { space_id: ctx.args.spaceId });
+      const spaceId = ctx.args.spaceId;
+      const conversationId = ctx.options.conversation;
+      if (Boolean(spaceId) === Boolean(conversationId)) {
+        throw usageError('Pass either <space-id> or --conversation <thread-id>, not both.');
+      }
+      return postComments(ctx, 'thread_marks', { space_id: spaceId, conversation_id: conversationId });
     },
   },
   {
     command_path: ['comments', 'viewer'],
-    summary: 'Inspect your comment permissions, Space people and outside agents for a Space.',
-    when_to_use: 'Check whether you can edit/comment on a Space and see who can be @mentioned there.',
-    args_schema: { arguments: [spaceArgument], options: [] },
-    examples: ['notis comments viewer <space-id>'],
+    summary: 'Inspect your comment permissions, people and outside agents for a Space or conversation.',
+    when_to_use: 'Check whether you can edit/comment on a Space or conversation and see who can be @mentioned there.',
+    args_schema: { arguments: [spaceArgument], options: [optionalConversationOption] },
+    examples: ['notis comments viewer <space-id>', 'notis comments viewer --conversation <thread-id>'],
     mutates: false,
     idempotent: true,
     require_auth: true,
     backend_call: { type: 'http', path: '/portal_comments' },
     handler(ctx) {
-      return postComments(ctx, 'viewer', { space_id: ctx.args.spaceId });
+      const spaceId = ctx.args.spaceId;
+      const conversationId = ctx.options.conversation;
+      if (Boolean(spaceId) === Boolean(conversationId)) {
+        throw usageError('Pass either <space-id> or --conversation <thread-id>, not both.');
+      }
+      return postComments(ctx, 'viewer', { space_id: spaceId, conversation_id: conversationId });
     },
   },
   {
     command_path: ['comments', 'best-match'],
-    summary: 'Find the conversation thread a new comment on a Space or page would route to.',
+    summary: 'Find the conversation thread a new comment on a Space, page, or conversation would route to.',
     when_to_use: 'Preview the Portal’s default routing target for a new comment before creating or linking one.',
     args_schema: {
       arguments: [spaceArgument],
       options: [
+        optionalConversationOption,
         { flags: '--page <record-key>', description: 'Optional record key of the page.' },
         { flags: '--page-context <json>', description: 'Optional page context JSON object.' },
       ],
     },
-    examples: ['notis comments best-match <space-id>', 'notis comments best-match <space-id> --page <record-key>'],
+    examples: [
+      'notis comments best-match <space-id>',
+      'notis comments best-match <space-id> --page <record-key>',
+      'notis comments best-match --conversation <thread-id>',
+    ],
     mutates: false,
     idempotent: true,
     require_auth: true,
     backend_call: { type: 'http', path: '/portal_comments' },
     handler(ctx) {
+      const spaceId = ctx.args.spaceId;
+      const conversationId = ctx.options.conversation;
+      if (Boolean(spaceId) === Boolean(conversationId)) {
+        throw usageError('Pass either <space-id> or --conversation <thread-id>, not both.');
+      }
       const pageContext = parseMaybeJson(ctx.options.pageContext, '--page-context');
       if (pageContext !== undefined && (!pageContext || typeof pageContext !== 'object' || Array.isArray(pageContext))) {
         throw usageError('--page-context must be a JSON object.');
       }
       return postComments(ctx, 'best_match', {
-        space_id: ctx.args.spaceId,
+        space_id: spaceId,
+        conversation_id: conversationId,
         record_key: ctx.options.page !== undefined ? parsePage(ctx.options.page) : undefined,
         page_context: pageContext,
       });

@@ -20,7 +20,7 @@ import {
 import { clearCommentDrafts, commentDraftKey, readCommentDraft, writeCommentDraft } from './commentDrafts';
 import { clearCommentRoutingCache } from './useCommentRouting';
 import { CommentPageRootProvider } from './pageRoot';
-import { PASSAGE_COMMENT_EVENT } from './passageModel';
+import { PASSAGE_COMMENT_EVENT, PASSAGE_MAX_QUOTE } from './passageModel';
 
 const doc = dom.window.document;
 Object.defineProperty(globalThis, 'HTMLTextAreaElement', { configurable: true, writable: true, value: dom.window.HTMLTextAreaElement });
@@ -45,6 +45,67 @@ test('locatePassage: white space ignored, the surrounding words pick among repea
   assert.equal(text.slice(across!.start, across!.end), 'it   tomorrow,');
   assert.equal(locatePassage(text, { quote: 'next week', prefix: '', suffix: '' }), null);
   assert.equal(locatePassage(text, { quote: '   ', prefix: '', suffix: '' }), null);
+});
+
+test('locatePassage can require all saved context while a Space still tolerates edited surroundings', () => {
+  const passage = { quote: 'ship it', prefix: 'We can ', suffix: ' on Tuesday' };
+  const strict = { requireContext: true };
+  for (const text of ['ship it on Tuesday', 'We can ship it', 'You can ship it on Tuesday', 'We can ship it on Thursday',
+    'They ship it tomorrow', 'can ship it on Tue']) {
+    assert.equal(locatePassage(text, passage, strict), null, text);
+    assert.ok(locatePassage(text, passage), 'the default still finds a quote after edits');
+  }
+  const repeated = 'You can ship it on Tuesday. We\ncan  ship\tit on\u00a0Tuesday';
+  const hit = locatePassage(repeated, passage, { ...strict, boundaries: [repeated.indexOf('We')] })!;
+  assert.equal(repeated.slice(hit.start, hit.end), 'ship\tit');
+  assert.equal(locatePassage('ship it on Tuesday', { ...passage, prefix: '' }, strict)?.start, 0);
+  assert.equal(locatePassage('We can ship it', { ...passage, suffix: '' }, strict)?.end, 14);
+  assert.equal(locatePassage('ship it', { ...passage, prefix: '', suffix: '' }, strict)?.start, 0);
+});
+
+test('strict passage lookup respects empty and short context at the edges of each message', () => {
+  for (const [copy, original] of [
+    ['Can we ship it today?', 'ship it today?'],
+    ['We can ship it today.', 'We can ship it'],
+    ['Please ship it tomorrow.', 'ship it'],
+    ['Did you say We can ship it today. Really?', 'We can ship it today.'],
+  ] as const) {
+    const start = original.indexOf('ship it');
+    const passage = passageAt(original, start, start + 'ship it'.length, [])!;
+    assert.equal(locatePassage(copy, passage, { requireContext: true }), null, copy);
+    assert.ok(locatePassage(copy, passage), 'Space lookup remains tolerant of edits');
+    const middle = ` \n${original}  `;
+    const text = copy + middle + 'Next message';
+    const boundaries = [copy.length, copy.length + middle.length];
+    const hit = locatePassage(text, passage, { requireContext: true, boundaries });
+    assert.equal(hit?.start, copy.length + middle.indexOf('ship it'), 'edges belong to the message, ignoring white space');
+  }
+});
+
+test('a full context window can sit inside a longer message', () => {
+  const text = 'Earlier ' + 'abc '.repeat(15) + 'ship it' + ' def'.repeat(15) + ' later';
+  const start = text.indexOf('ship it');
+  const passage = passageAt(text, start, start + 'ship it'.length, [])!;
+  assert.equal(locatePassage(text, passage, { requireContext: true, boundaries: [] })?.start, start);
+});
+
+test('long white space inside a message does not look like a message edge', () => {
+  const gap = ' '.repeat(100);
+  const text = `Before${gap}ship it${gap}after`;
+  const start = text.indexOf('ship it');
+  const passage = passageAt(text, start, start + 'ship it'.length, [])!;
+  assert.deepEqual(passage, { quote: 'ship it', prefix: 'Before ', suffix: ' after' });
+  assert.equal(locatePassage(text, passage, { requireContext: true, boundaries: [] })?.start, start);
+});
+
+test('a transcript selection longer than the saved quote still matches its own context', () => {
+  const selection = 'first   ' + 'word '.repeat(PASSAGE_MAX_QUOTE / 5) + 'last';
+  const text = `Prior messageBefore ${selection} after.Next message`;
+  const start = text.indexOf('first');
+  const boundaries = [text.indexOf('Before'), text.indexOf('Next')];
+  const passage = passageAt(text, start, start + selection.length, boundaries)!;
+  assert.equal(passage.quote.length, PASSAGE_MAX_QUOTE);
+  assert.equal(locatePassage(text, passage, { requireContext: true, boundaries })?.start, start);
 });
 
 test('passageAt keeps 40 characters around the quote and refuses a blank selection', () => {

@@ -5,7 +5,7 @@
  * and grouped list, and E / Shift+E.
  */
 
-import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import React, { forwardRef, type ComponentPropsWithoutRef, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ShortcutScope } from '../engine/KeyboardEngine';
 import { useShortcuts } from '../engine/hooks';
 import { SHELL_WORDS } from '../../words';
@@ -61,6 +61,16 @@ export interface CommentPaneBarProps {
   runCount?: number | null;
 }
 
+/** The New comment control used in the pane and in host-drawn headers. */
+export const CommentAddButton = forwardRef<HTMLButtonElement, ComponentPropsWithoutRef<'button'> & {
+  label: string;
+  iconClassName?: string;
+}>(function CommentAddButton({ label, className = 'nui-comment-bar-btn', iconClassName, ...props }, ref) {
+  return <button ref={ref} type="button" className={className} aria-label={label} data-part="new-comment-button" {...props}>
+    <Icon name="plus" className={iconClassName} />
+  </button>;
+});
+
 /**
  * The pane's one header row, the same on a phone and a computer: the host's Chat | Comments switch (`lead` slot), then
  * New comment (+), All items on a page with items, then the host's close button (`trail` slot). There is no "..." and
@@ -113,12 +123,7 @@ export function CommentPaneBar({ controller, rootRef, waitingCount: listed = con
   const newLabel = controller.say('newCommentMenu');
   const wholeAnchor = scoped && controller.anchor ? controller.anchor : null;
   const oneMode = modes.length === 1 && !wholeAnchor ? modes[0]! : null;
-  const newButton = (
-    <button type="button" className="nui-comment-bar-btn" aria-label={newLabel} data-part="new-comment-button"
-      onClick={oneMode ? () => controller.startMode(oneMode) : undefined}>
-      <Icon name="plus" />
-    </button>
-  );
+  const newButton = <CommentAddButton label={newLabel} onClick={oneMode ? () => controller.startMode(oneMode) : undefined} />;
   return (
     <div className="nui-comment-bar" data-part="pane-bar">
       <slot name="lead" />

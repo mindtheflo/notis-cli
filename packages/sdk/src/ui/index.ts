@@ -84,3 +84,5 @@ export { CloudComputerWaking } from './cloud/CloudComputerWaking';
 export type { CloudComputerWakingProps } from './cloud/CloudComputerWaking';
 export { CloudComputerFrame } from './cloud/CloudComputerFrame';
 export type { CloudComputerFrameProps } from './cloud/CloudComputerFrame';
+
+export { CommentAddButton } from './comments/paneParts';

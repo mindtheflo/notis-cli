@@ -41,12 +41,24 @@ export const PASSAGE_MAX_QUOTE = 1000;
 const collapse = (value: string) => value.replace(/\s+/g, ' ');
 const squeeze = (value: string) => value.replace(/\s+/g, '');
 
+/** A selection can span messages, but the context on each side ends at that message's edge. */
+function contextBounds(text: string, start: number, end: number, boundaries?: readonly number[]) {
+  let from = 0;
+  for (const offset of boundaries ?? []) {
+    if (offset <= start) from = offset;
+    if (offset >= end) return { from, to: offset };
+  }
+  return { from, to: text.length };
+}
+
 /**
  * Finds a passage in `text`, white space ignored (line breaks and block gaps move with edits). With several matches,
  * the one whose surrounding words best match the stored prefix and suffix. Offsets in `text`, or null when the quoted
- * words are gone.
+ * words are gone. A partial transcript must match all saved context: the real quote might not be loaded yet.
  */
-export function locatePassage(text: string, passage: TextPassage): { start: number; end: number } | null {
+export function locatePassage(text: string, passage: TextPassage, options: {
+  requireContext?: boolean; boundaries?: readonly number[];
+} = {}): { start: number; end: number } | null {
   const quote = squeeze(passage.quote);
   if (!quote) return null;
   const at: number[] = [];
@@ -57,10 +69,22 @@ export function locatePassage(text: string, passage: TextPassage): { start: numb
   let best = -1;
   let bestScore = -1;
   for (let k = flat.indexOf(quote); k !== -1; k = flat.indexOf(quote, k + 1)) {
+    const end = k + quote.length;
+    if (options.requireContext) {
+      const left = k - before.length;
+      const right = end + after.length;
+      if (left < 0 || !flat.startsWith(before, left) || !flat.startsWith(after, end)) continue;
+      const { from, to } = contextBounds(text, at[k]!, at[end - 1]! + 1, options.boundaries);
+      if (at[left]! < from || at[right - 1]! >= to) continue;
+      // Short context (including an empty side) reached the message edge. A longer message may
+      // repeat the entire original sentence. Check the neighbouring non-space characters too.
+      if (passage.prefix.length < PASSAGE_CONTEXT && left > 0 && at[left - 1]! >= from) continue;
+      if (passage.suffix.length < PASSAGE_CONTEXT && right < flat.length && at[right]! < to) continue;
+      return { start: at[k]!, end: at[end - 1]! + 1 };
+    }
     let score = 0;
     while (score < before.length && k - 1 - score >= 0 && flat[k - 1 - score] === before[before.length - 1 - score]) score += 1;
     let tail = 0;
-    const end = k + quote.length;
     while (tail < after.length && end + tail < flat.length && flat[end + tail] === after[tail]) tail += 1;
     if (score + tail > bestScore) { best = k; bestScore = score + tail; }
   }
@@ -69,11 +93,26 @@ export function locatePassage(text: string, passage: TextPassage): { start: numb
 }
 
 /** The passage between two offsets of `text`, with its prefix and suffix; null when only white space is selected. */
-export function passageAt(text: string, start: number, end: number): TextPassage | null {
-  const quote = collapse(text.slice(start, end)).trim().slice(0, PASSAGE_MAX_QUOTE);
-  if (!squeeze(quote)) return null;
-  const prefix = collapse(text.slice(Math.max(0, start - PASSAGE_CONTEXT * 2), start)).trimStart().slice(-PASSAGE_CONTEXT);
-  const suffix = collapse(text.slice(end, end + PASSAGE_CONTEXT * 2)).trimEnd().slice(0, PASSAGE_CONTEXT);
+export function passageAt(text: string, start: number, end: number, boundaries?: readonly number[]): TextPassage | null {
+  const selected = collapse(text.slice(start, end)).trim();
+  const quote = selected.slice(0, PASSAGE_MAX_QUOTE);
+  if (!quote) return null;
+  // Strict transcript lookup checks the words immediately after the saved (possibly shortened) quote.
+  let quoteEnd = end;
+  if (boundaries && selected.length > quote.length) {
+    let remaining = squeeze(quote).length;
+    quoteEnd = start;
+    while (quoteEnd < end && remaining > 0) {
+      if (!/\s/.test(text[quoteEnd]!)) remaining -= 1;
+      quoteEnd += 1;
+    }
+  }
+  // Only short transcript context proves a message edge. Collapse white space before capping it
+  // so a long gap within the message cannot manufacture an empty prefix or suffix.
+  const { from, to } = boundaries ? contextBounds(text, start, quoteEnd, boundaries)
+    : { from: Math.max(0, start - PASSAGE_CONTEXT * 2), to: quoteEnd + PASSAGE_CONTEXT * 2 };
+  const prefix = collapse(text.slice(from, start)).trimStart().slice(-PASSAGE_CONTEXT);
+  const suffix = collapse(text.slice(quoteEnd, to)).trimEnd().slice(0, PASSAGE_CONTEXT);
   return { quote, prefix, suffix };
 }
 

@@ -1414,6 +1414,7 @@ function newCommentTo(controller: CommentController): HostComposerTo | null {
 }
 
 export interface NewCommentFrameProps {
+  focusToken?: number;
   controller: CommentController;
   /** The box's accessible name: what the new comment is on ("New comment on Slide 2"). */
   label: string;
@@ -1451,7 +1452,7 @@ export interface NewCommentFrameProps {
  * this plain box with the same parts, where an @ typed first opens the thread picker.
  */
 export function NewCommentFrame({ controller, label, quote, place, where, body, setBody, files, save, cancel, failed = false,
-  sending = false, draftKey = null, removePlace }: NewCommentFrameProps) {
+  sending = false, draftKey = null, removePlace, focusToken = 0 }: NewCommentFrameProps) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const marker = useRef<HTMLSpanElement>(null);
@@ -1469,12 +1470,12 @@ export function NewCommentFrame({ controller, label, quote, place, where, body, 
       return ok;
     }),
     dismiss: drop, canWrite: controller.canWrite, attach: controller.attach === 'on', transcribe: controller.transcribe ?? null,
-    focusToken: 0, autoFocus: true, removePlace,
+    focusToken, autoFocus: true, removePlace,
   }, [where, label, to?.label, to?.outside, to?.harness, Boolean(to?.pick), to?.hidden, Boolean(to?.remove), quote, place,
-    Boolean(removePlace), controller.canWrite, controller.attach, controller.transcribe]);
-  useEffect(() => { if (!slot) ref.current?.focus({ preventScroll: true }); }, [where, slot]);
+    Boolean(removePlace), controller.canWrite, controller.attach, controller.transcribe, focusToken]);
+  useEffect(() => { if (!slot) ref.current?.focus({ preventScroll: true }); }, [where, slot, focusToken]);
   // The box opens at the top of the list: a list scrolled down scrolls up to show it whole, with its pills.
-  useRevealOnOpen(boxRef, where);
+  useRevealOnOpen(boxRef, `${where}|${focusToken}`);
   // Escape drops the new comment: one step in the host's Escape chain. The engine leaves Escape to a focused text
   // field, so the field handles its own Escape.
   useEscapeLayer('comments.new', () => { drop(); return true; }, { priority: ESCAPE_PRIORITY.selection + 1 });
@@ -1543,11 +1544,12 @@ export function NewCommentFrame({ controller, label, quote, place, where, body, 
 }
 
 export interface NewCommentBoxProps {
+  focusToken?: number;
   controller: CommentController;
 }
 
 /** The box for the comment `controller.draftPin` started: a pin, a zone, items, a moment or the whole page. */
-export function NewCommentBox({ controller }: NewCommentBoxProps) {
+export function NewCommentBox({ controller, focusToken }: NewCommentBoxProps) {
   const pin = controller.draftPin;
   useSwipeDownToDismiss();
   // Text and files outlive the box while the pane is away (`commentDrafts`); the controller brings the pin back.
@@ -1576,7 +1578,7 @@ export function NewCommentBox({ controller }: NewCommentBoxProps) {
     : anchor ? commentItemNames(controller, [anchor]) : controller.say('placeWholePage');
   const placed = Boolean(pin.anchorKey || pin.items?.length || pin.time != null || pin.x != null || pin.text?.quote);
   return (
-    <NewCommentFrame controller={controller} label={heading} quote={pin.text?.quote ?? null}
+    <NewCommentFrame controller={controller} focusToken={focusToken} label={heading} quote={pin.text?.quote ?? null}
       place={!placed && placeGone === where ? null : place} where={where}
       body={body} setBody={setBody} files={files} draftKey={draftKey} cancel={() => controller.cancelPin()}
       // A comment on a place leaves it with Backspace on its pill, like on any text: it is on the whole page then.
@@ -2161,6 +2163,7 @@ function ShownCommentToolBar({ controller, toggleKey = 'c', pinned = false, plac
 // ---------------------------------------------------------------------------
 
 export interface CommentPaneProps extends CommentListOptions {
+  draftFocusToken?: number;
   controller: CommentController;
   /** The heading. Default "Comments". */
   title?: string;
@@ -2189,7 +2192,7 @@ export const CommentPane = markHostPane(function CommentPane(props: CommentPaneP
   );
 });
 
-function CommentPaneBody({ controller, title, className, order, groupBy, groupHeadings }: CommentPaneProps) {
+function CommentPaneBody({ controller, title, className, order, groupBy, groupHeadings, draftFocusToken }: CommentPaneProps) {
   const rootRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   useThreadScroller(controller, scrollRef);
@@ -2212,7 +2215,7 @@ function CommentPaneBody({ controller, title, className, order, groupBy, groupHe
 
         {/* The pane scrolls its own list; the toast below stays at the bottom of what shows (C7). */}
         <div ref={scrollRef} className="nui-comment-pane-scroll" data-comment-scroll="">
-        {draftPin ? <NewCommentBox controller={controller} /> : controller.commentMode ? (
+        {draftPin ? <NewCommentBox controller={controller} focusToken={draftFocusToken} /> : controller.commentMode ? (
           <div className="nui-comment-start"><CommentModeHint controller={controller} /></div>
         ) : null}
 
