@@ -4,7 +4,7 @@
  * by `toolkit.css`. Every text prop takes EN/FR words or a plain string.
  */
 
-import { forwardRef, useEffect, useRef, type ButtonHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { forwardRef, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
 import { SHELL_WORDS, fillWords, type Words } from '../../words';
 import { Icon, renderIcon } from '../icons';
 import { cx, revealInline, useT } from '../util';
@@ -169,6 +169,41 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   );
 });
 
+// ---- loose runtime prop helpers for saved/generated views ----
+
+type LooseOption<V> = {
+  value?: V;
+  id?: V;
+  label?: Text;
+  icon?: ReactNode | string;
+  count?: number;
+  disabled?: boolean;
+};
+
+/**
+ * Generated views are compiled without type checks and saved as-is: accept `options` or `items`, and option keys
+ * named `value` or `id`, preserving the original value type (e.g. numbers) instead of coercing to string.
+ */
+function looseOptions<V extends string>(props: object): SegmentedOption<V>[] {
+  const record = props as { options?: unknown; items?: unknown };
+  const raw = Array.isArray(record.options) ? record.options : Array.isArray(record.items) ? record.items : [];
+  return raw
+    .filter((option): option is LooseOption<V> => Boolean(option) && typeof option === 'object')
+    .map((option) => ({
+      ...option,
+      value: (option.value ?? option.id ?? '') as V,
+      label: (option.label ?? '') as Text,
+    }));
+}
+
+function looseOnChange<A>(props: object, ...aliases: string[]): ((arg: A) => void) | null {
+  const record = props as Record<string, unknown>;
+  for (const key of ['onChange', 'onValueChange', ...aliases]) {
+    if (typeof record[key] === 'function') return record[key] as (arg: A) => void;
+  }
+  return null;
+}
+
 // ---- ToggleGroup ----
 
 export interface ToggleGroupProps<V extends string> {
@@ -189,16 +224,19 @@ export interface ToggleGroupProps<V extends string> {
  * one option on or off; the caller decides what an empty set means (keep the last one on, or turn them all on).
  * For one choice out of several use SegmentedControl.
  */
-export function ToggleGroup<V extends string>({ options, value, onChange, label, size = 'sm', className }: ToggleGroupProps<V>) {
+export function ToggleGroup<V extends string>(props: ToggleGroupProps<V>) {
+  const { value, label, size = 'sm', className } = props;
+  const options = looseOptions<V>(props);
+  const change = looseOnChange<V[]>(props);
   const t = useT();
-  const on = new Set<V>(value);
+  const on = new Set<V>(Array.isArray(value) ? value : []);
   return (
     <div role="group" className={cx('nui-toggles', className)} aria-label={label !== undefined ? t(label) : undefined}>
       {options.map((option) => {
         const pressed = on.has(option.value);
         return (
-          <Button key={option.value} size={size} pressed={pressed} disabled={option.disabled} icon={option.icon}
-            onClick={() => onChange(options
+          <Button key={String(option.value)} size={size} pressed={pressed} disabled={option.disabled} icon={option.icon}
+            onClick={() => change?.(options
               .filter((other) => (other.value === option.value ? !pressed : on.has(other.value)))
               .map((other) => other.value))}>
             {t(option.label)}
@@ -230,17 +268,29 @@ export interface SegmentedControlProps<V extends string> {
 }
 
 /** Pills for a mode switch inside a section (a chart's Bars, Line, Area; the period bar's presets); never a TabRow. */
-export function SegmentedControl<V extends string>({ options, value, onChange, label, className }: SegmentedControlProps<V>) {
+export function SegmentedControl<V extends string>(props: SegmentedControlProps<V>) {
+  const { value, label, className } = props;
+  const options = looseOptions<V>(props);
+  const change = looseOnChange<V>(props);
+  const loose = props as unknown as { defaultValue?: V };
+  const controlled = value !== undefined;
+  const [picked, setPicked] = useState<V | undefined>(loose.defaultValue);
+  const current = controlled ? value : picked;
   const t = useT();
   const groupRef = useRef<HTMLDivElement>(null);
   // In a toolbar that scrolls sideways on a phone, the chosen option stays in view.
-  useEffect(() => { revealInline(groupRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]')); }, [value]);
+  useEffect(() => { revealInline(groupRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]')); }, [current]);
   return (
     <div ref={groupRef} role="group" className={cx('nui-seg', className)}
       aria-label={label !== undefined ? t(label) : undefined}>
       {options.map((option) => (
-        <button key={option.value} type="button" aria-pressed={option.value === value} disabled={option.disabled}
-          onClick={() => { if (option.value !== value) onChange(option.value); }}>
+        <button key={String(option.value)} type="button" aria-pressed={option.value === current} disabled={option.disabled}
+          onClick={() => {
+            if (option.value !== current) {
+              if (!controlled) setPicked(option.value);
+              change?.(option.value);
+            }
+          }}>
           {option.icon !== undefined && renderIcon(option.icon)}
           {t(option.label)}
           {typeof option.count === 'number' && <span className="nui-seg-count">{option.count}</span>}
@@ -271,8 +321,9 @@ export interface SwitchProps {
  * An on/off switch (role switch). Clicks on it never reach the row under it, so it sits inside a list row without
  * opening the row.
  */
-export function Switch({ checked, onChange, label, hideLabel = false, disabled = false, busy = false, size = 'sm',
-  className }: SwitchProps) {
+export function Switch(props: SwitchProps) {
+  const { checked, label, hideLabel = false, disabled = false, busy = false, size = 'sm', className } = props;
+  const change = looseOnChange<boolean>(props, 'onCheckedChange');
   const t = useT();
   const name = t(label);
   return (
@@ -282,7 +333,7 @@ export function Switch({ checked, onChange, label, hideLabel = false, disabled =
       onClick={(event) => {
         event.stopPropagation();
         if (disabled || busy) return;
-        onChange(!checked);
+        change?.(!checked);
       }}>
       <span className="nui-switch-track" aria-hidden="true"><span className="nui-switch-thumb" /></span>
       {!hideLabel && <span className="nui-switch-label">{name}</span>}
@@ -307,7 +358,9 @@ export interface PaginationProps {
 }
 
 /** Previous and next page buttons with "Page 2 of 5" (or "21 to 40 of 134" when the total is known). */
-export function Pagination({ page, pageCount, total, pageSize, onChange, busy = false, className }: PaginationProps) {
+export function Pagination(props: PaginationProps) {
+  const { page, pageCount, total, pageSize, busy = false, className } = props;
+  const change = looseOnChange<number>(props, 'onPageChange');
   const t = useT();
   const count = Math.max(1, pageCount ?? (total !== undefined && pageSize ? Math.ceil(total / pageSize) : 1));
   const current = Math.min(Math.max(1, Math.floor(page)), count);
@@ -322,11 +375,11 @@ export function Pagination({ page, pageCount, total, pageSize, onChange, busy = 
     <nav className={cx('nui-pagination', className)} aria-label={t(BLOCK_WORDS.pagination)}>
       <span className="nui-pagination-label" aria-live="polite">{t(label)}</span>
       <button type="button" className="nui-icon-btn" aria-label={t(BLOCK_WORDS.previousPage)}
-        disabled={busy || current <= 1} onClick={() => onChange(current - 1)}>
+        disabled={busy || current <= 1} onClick={() => change?.(current - 1)}>
         <Icon name="caret-left" />
       </button>
       <button type="button" className="nui-icon-btn" aria-label={t(BLOCK_WORDS.nextPage)}
-        disabled={busy || current >= count} onClick={() => onChange(current + 1)}>
+        disabled={busy || current >= count} onClick={() => change?.(current + 1)}>
         <Icon name="caret-right" />
       </button>
     </nav>
@@ -351,13 +404,17 @@ export interface NativeSelectProps<V extends string>
 }
 
 /** The platform select, styled flat: the right control on phones and in narrow toolbars. */
-export function NativeSelect<V extends string>({ options, value, onChange, label, className, ...rest }: NativeSelectProps<V>) {
+export function NativeSelect<V extends string>(props: NativeSelectProps<V>) {
+  const { options: _options, value, onChange: _onChange, label, className, ...rawRest } = props;
+  const { items: _items, onValueChange: _onValueChange, ...rest } = rawRest as Record<string, unknown>;
+  const options = looseOptions<V>(props);
+  const change = looseOnChange<V>(props);
   const t = useT();
   return (
     <select className={cx('nui-select', className)} value={value} aria-label={label !== undefined ? t(label) : undefined}
-      onChange={(event) => onChange(event.target.value as V)} {...rest}>
+      onChange={(event) => change?.(event.target.value as V)} {...(rest as Omit<SelectHTMLAttributes<HTMLSelectElement>, 'value' | 'onChange' | 'children'>)}>
       {options.map((option) => (
-        <option key={option.value} value={option.value} disabled={option.disabled}>{t(option.label)}</option>
+        <option key={String(option.value)} value={option.value} disabled={option.disabled}>{t(option.label)}</option>
       ))}
     </select>
   );

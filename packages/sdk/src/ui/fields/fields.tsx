@@ -418,9 +418,16 @@ export interface FieldTextProps {
   className?: string;
 }
 
-export function FieldText({
-  value, onChange, label, placeholder, readOnly, size = 'default', maxLength, invalid, describedBy, className,
-}: FieldTextProps) {
+function looseOnChange<A>(props: object): ((arg: A) => void) | null {
+  const record = props as { onChange?: unknown; onValueChange?: unknown };
+  if (typeof record.onChange === 'function') return record.onChange as (arg: A) => void;
+  if (typeof record.onValueChange === 'function') return record.onValueChange as (arg: A) => void;
+  return null;
+}
+
+export function FieldText(props: FieldTextProps) {
+  const { value, label, placeholder, readOnly, size = 'default', maxLength, invalid, describedBy, className } = props;
+  const change = looseOnChange<string>(props);
   const t = useT();
   const description = useTextDescription(invalid, describedBy);
   return (
@@ -434,7 +441,7 @@ export function FieldText({
       placeholder={placeholder ? t(placeholder) : undefined}
       readOnly={readOnly}
       maxLength={maxLength}
-      onChange={(event: ChangeEvent<HTMLInputElement>) => onChange(event.target.value)}
+      onChange={(event: ChangeEvent<HTMLInputElement>) => change?.(event.target.value)}
       onKeyDown={blurOnEscape}
     />
   );
@@ -448,9 +455,9 @@ export interface FieldLongTextProps extends Omit<FieldTextProps, 'size'> {
   rows?: number;
 }
 
-export function FieldLongText({
-  value, onChange, label, placeholder, readOnly, maxLength, rows = 4, invalid, describedBy, className,
-}: FieldLongTextProps) {
+export function FieldLongText(props: FieldLongTextProps) {
+  const { value, label, placeholder, readOnly, maxLength, rows = 4, invalid, describedBy, className } = props;
+  const change = looseOnChange<string>(props);
   const t = useT();
   const description = useTextDescription(invalid, describedBy);
   return (
@@ -463,7 +470,7 @@ export function FieldLongText({
       placeholder={placeholder ? t(placeholder) : undefined}
       readOnly={readOnly}
       maxLength={maxLength}
-      onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onChange(event.target.value)}
+      onChange={(event: ChangeEvent<HTMLTextAreaElement>) => change?.(event.target.value)}
       onKeyDown={blurOnEscape}
     />
   );
@@ -504,9 +511,9 @@ export interface FieldSelectProps<V extends string> {
   className?: string;
 }
 
-export function FieldSelect<V extends string>({
-  value, options, onChange, label, placeholder, readOnly, menuHeader, className,
-}: FieldSelectProps<V>) {
+export function FieldSelect<V extends string>(props: FieldSelectProps<V>) {
+  const { value, options, label, placeholder, readOnly, menuHeader, className } = props;
+  const change = looseOnChange<V>(props);
   const t = useT();
   const labelled = useLabelValue();
   const describedBy = useRowDescribedBy();
@@ -534,7 +541,7 @@ export function FieldSelect<V extends string>({
           icon={option.icon}
           checked={option.value === value}
           disabled={option.disabled}
-          onSelect={() => { if (option.value !== value) onChange(option.value); }}
+          onSelect={() => { if (option.value !== value) change?.(option.value); }}
         >
           {t(option.label)}
           {option.hint ? <span className="nui-field-hint">{` ${t(option.hint)}`}</span> : null}
@@ -576,13 +583,13 @@ export function toggleFieldValue<V extends string>(
   return order.filter((candidate) => candidate === value || values.includes(candidate));
 }
 
-export function FieldMultiSelect<V extends string>({
-  values, options, onChange, label, placeholder, minOne, onNeedOne, readOnly, searchable, onAdd, className,
-}: FieldMultiSelectProps<V>) {
+export function FieldMultiSelect<V extends string>(props: FieldMultiSelectProps<V>) {
+  const { values, options, label, placeholder, minOne, onNeedOne, readOnly, searchable, onAdd, className } = props;
+  const change = looseOnChange<V[]>(props);
   const t = useT();
   const labelled = useLabelValue();
   const describedBy = useRowDescribedBy();
-  const latest = useLatest({ values, options, onChange, minOne, onNeedOne });
+  const latest = useLatest({ values, options, change, minOne, onNeedOne });
   const selected = options.filter((option) => values.includes(option.value));
   const names = selected.map((option) => t(option.label)).join(', ');
   // Names up to two; beyond, the icons alone (the names stay in the accessible name).
@@ -614,7 +621,7 @@ export function FieldMultiSelect<V extends string>({
       const next = toggleFieldValue(current.values, value,
         currentOrder.includes(value) ? currentOrder : [...currentOrder, value], current.minOne);
       if (next === null) current.onNeedOne?.();
-      else current.onChange(next);
+      else current.change?.(next);
     };
     const added = (value: V) => {
       if (!latest.current.values.includes(value)) toggle(value);
@@ -644,7 +651,7 @@ export function FieldMultiSelect<V extends string>({
           onSelect={() => {
             const next = toggleFieldValue(values, option.value, order, minOne);
             if (next === null) onNeedOne?.();
-            else onChange(next);
+            else change?.(next);
           }}
         >
           {t(option.label)}

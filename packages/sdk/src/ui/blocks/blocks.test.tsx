@@ -339,6 +339,219 @@ test('a saved view that spells the lists its own way still draws instead of fail
   assert.equal(log.mock.calls.some(call => /TypeError|Cannot read/.test(String(call.arguments[0]))), false);
 });
 
+test('interactive controls still switch when given onValueChange, items, id keys, defaultValue, or numeric values', async (t) => {
+  const log = t.mock.method(console, 'error');
+  const Seg = uiExports.SegmentedControl as unknown as (props: Record<string, unknown>) => ReactNode;
+  const Toggles = uiExports.ToggleGroup as unknown as (props: Record<string, unknown>) => ReactNode;
+  const Sw = uiExports.Switch as unknown as (props: Record<string, unknown>) => ReactNode;
+  const Page = uiExports.Pagination as unknown as (props: Record<string, unknown>) => ReactNode;
+  const Select = uiExports.NativeSelect as unknown as (props: Record<string, unknown>) => ReactNode;
+  const Row = uiExports.TabRow as unknown as (props: Record<string, unknown>) => ReactNode;
+  const FText = uiExports.FieldText as unknown as (props: Record<string, unknown>) => ReactNode;
+  const FLong = uiExports.FieldLongText as unknown as (props: Record<string, unknown>) => ReactNode;
+  const FSelect = uiExports.FieldSelect as unknown as (props: Record<string, unknown>) => ReactNode;
+  const FMulti = uiExports.FieldMultiSelect as unknown as (props: Record<string, unknown>) => ReactNode;
+  const Picker = uiExports.PeriodPicker as unknown as (props: Record<string, unknown>) => ReactNode;
+
+  const events: unknown[] = [];
+  function Harness() {
+    const [mode, setMode] = useState('top-slot');
+    const [days, setDays] = useState<number>(7);
+    const [nums, setNums] = useState<number[]>([7]);
+    const [on, setOn] = useState(false);
+    const [page, setPage] = useState(1);
+    const [choice, setChoice] = useState('a');
+    const [tab, setTab] = useState('all');
+    const [text, setText] = useState('hello');
+    const [note, setNote] = useState('body');
+    const [sel, setSel] = useState<string | null>('x');
+    const [multi, setMulti] = useState<string[]>(['x']);
+    const [period, setPeriod] = useState<{ preset: 'last7' | 'last30'; compare: 'none' }>({ preset: 'last7', compare: 'none' });
+
+    return (
+      <>
+        <Seg
+          label="Proposal"
+          value={mode}
+          onValueChange={(next: string) => { setMode(next); events.push(['seg', next]); }}
+          items={[
+            { id: 'top-slot', label: 'Top-slot' },
+            { id: 'trace', label: 'Silhouette trace' },
+          ]}
+        />
+        <Seg
+          label="Defaulted"
+          defaultValue="b"
+          onValueChange={(next: string) => events.push(['seg-default', next])}
+          options={[
+            { value: 'a', label: 'Alpha' },
+            { value: 'b', label: 'Beta' },
+          ]}
+        />
+        <Seg
+          label="Unset"
+          onValueChange={(next: string) => events.push(['seg-unset', next])}
+          options={[
+            { value: 'first', label: 'First choice' },
+            { value: 'second', label: 'Second choice' },
+          ]}
+        />
+        <Seg
+          label="Window"
+          value={days}
+          onValueChange={(next: number) => { setDays(next); events.push(['seg-num', next]); }}
+          options={[
+            { value: 7, label: '7d' },
+            { value: 30, label: '30d' },
+          ]}
+        />
+        <Toggles
+          label="Series"
+          value={nums}
+          onValueChange={(next: number[]) => { setNums(next); events.push(['toggles-num', next]); }}
+          items={[
+            { id: 7, label: 'Seven' },
+            { id: 30, label: 'Thirty' },
+          ]}
+        />
+        <Sw
+          label="Autoplay"
+          checked={on}
+          onCheckedChange={(next: boolean) => { setOn(next); events.push(['switch', next]); }}
+        />
+        <Page
+          page={page}
+          pageCount={3}
+          onValueChange={(next: number) => { setPage(next); events.push(['page', next]); }}
+        />
+        <Select
+          label="Sort"
+          value={choice}
+          onValueChange={(next: string) => { setChoice(next); events.push(['select', next]); }}
+          items={[
+            { id: 'a', label: 'Asc' },
+            { id: 'd', label: 'Desc' },
+          ]}
+        />
+        <Row
+          role="tabs"
+          value={tab}
+          onValueChange={(next: string) => { setTab(next); events.push(['tabrow', next]); }}
+          options={[
+            { value: 'all', label: 'All' },
+            { value: 'open', label: 'Open' },
+          ]}
+        />
+        <FText label="Title" value={text} onValueChange={(next: string) => { setText(next); events.push(['ftext', next]); }} />
+        <FLong label="Notes" value={note} onValueChange={(next: string) => { setNote(next); events.push(['flong', next]); }} />
+        <FSelect
+          label="Stage"
+          value={sel}
+          onValueChange={(next: string) => { setSel(next); events.push(['fselect', next]); }}
+          options={[{ value: 'x', label: 'One' }, { value: 'y', label: 'Two' }]}
+        />
+        <FMulti
+          label="Tags"
+          values={multi}
+          onValueChange={(next: string[]) => { setMulti(next); events.push(['fmulti', next]); }}
+          options={[{ value: 'x', label: 'One' }, { value: 'y', label: 'Two' }]}
+        />
+        <Picker
+          value={period}
+          compare={false}
+          presets={['last7', 'last30']}
+          onValueChange={(next: { preset: 'last7' | 'last30'; compare: 'none' }) => { setPeriod(next); events.push(['period', next.preset]); }}
+        />
+        {/* Missing handler must not crash on click */}
+        <Seg label="Noop" value="x" options={[{ value: 'x', label: 'X' }, { value: 'y', label: 'Y' }]} />
+      </>
+    );
+  }
+
+  await mount(<Harness />);
+
+  // Controlled SegmentedControl with onValueChange + items/id
+  const proposal = doc.querySelector('[aria-label="Proposal"]')!;
+  const [topBtn, traceBtn] = [...proposal.querySelectorAll('button')];
+  assert.equal(topBtn!.getAttribute('aria-pressed'), 'true');
+  await click(traceBtn!);
+  assert.equal(traceBtn!.getAttribute('aria-pressed'), 'true');
+
+  // Uncontrolled SegmentedControl with defaultValue
+  const defaulted = doc.querySelector('[aria-label="Defaulted"]')!;
+  const [alphaBtn, betaBtn] = [...defaulted.querySelectorAll('button')];
+  assert.equal(betaBtn!.getAttribute('aria-pressed'), 'true');
+  await click(alphaBtn!);
+  assert.equal(alphaBtn!.getAttribute('aria-pressed'), 'true');
+
+  // Uncontrolled SegmentedControl without value or defaultValue starts unselected and fires on first click
+  const unset = doc.querySelector('[aria-label="Unset"]')!;
+  const [firstBtn, secondBtn] = [...unset.querySelectorAll('button')];
+  assert.equal(firstBtn!.getAttribute('aria-pressed'), 'false');
+  assert.equal(secondBtn!.getAttribute('aria-pressed'), 'false');
+  await click(firstBtn!);
+  assert.equal(firstBtn!.getAttribute('aria-pressed'), 'true');
+
+  // Numeric option values preserved without string coercion
+  const winGroup = doc.querySelector('[aria-label="Window"]')!;
+  const [, d30Btn] = [...winGroup.querySelectorAll('button')];
+  await click(d30Btn!);
+  const series = doc.querySelector('[aria-label="Series"]')!;
+  const [, thirtyBtn] = [...series.querySelectorAll('button')];
+  await click(thirtyBtn!);
+
+  // Switch, Pagination, NativeSelect, TabRow
+  await click(doc.querySelector('[role="switch"]')!);
+  await click(doc.querySelector('[aria-label="Next page"]')!);
+  const selEl = doc.querySelector('select[aria-label="Sort"]') as HTMLSelectElement;
+  await act(async () => {
+    selEl.value = 'd';
+    selEl.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  });
+  await click(doc.querySelector('[data-item-id="open"]')!);
+
+  // FieldText, FieldLongText, FieldSelect, FieldMultiSelect, PeriodPicker
+  const setNativeValue = (el: HTMLInputElement | HTMLTextAreaElement, val: string) => {
+    const proto = el instanceof dom.window.HTMLTextAreaElement
+      ? dom.window.HTMLTextAreaElement.prototype
+      : dom.window.HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, val);
+    el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  };
+  await act(async () => { setNativeValue(doc.querySelector('input[aria-label="Title"]') as HTMLInputElement, 'updated'); });
+  await act(async () => { setNativeValue(doc.querySelector('textarea[aria-label="Notes"]') as HTMLTextAreaElement, 'more'); });
+  await click(doc.querySelector('button[aria-label^="Stage"]')!);
+  await click([...doc.querySelectorAll('[role="menuitemcheckbox"], [role="menuitemradio"], [role="menuitem"]')].find((el) => el.textContent?.includes('Two'))!);
+  await click(doc.querySelector('button[aria-label^="Tags"]')!);
+  await click([...doc.querySelectorAll('[role="menuitemcheckbox"], [role="menuitemradio"], [role="menuitem"]')].find((el) => el.textContent?.includes('Two'))!);
+  await click(doc.querySelector('[data-pp-open="range"]')!);
+  await click(doc.querySelector('[data-pp-preset="last30"]')!);
+
+  // Missing handler does not throw
+  await click(doc.querySelector('[aria-label="Noop"] button:last-child')!);
+
+  assert.deepEqual(events, [
+    ['seg', 'trace'],
+    ['seg-default', 'a'],
+    ['seg-unset', 'first'],
+    ['seg-num', 30],
+    ['toggles-num', [7, 30]],
+    ['switch', true],
+    ['page', 2],
+    ['select', 'd'],
+    ['tabrow', 'open'],
+    ['ftext', 'updated'],
+    ['flong', 'more'],
+    ['fselect', 'y'],
+    ['fmulti', ['x', 'y']],
+    ['period', 'last30'],
+  ]);
+  assert.equal(
+    log.mock.calls.some((call) => /TypeError|Cannot read|Unknown event handler|React does not recognize/i.test(String(call.arguments[0]))),
+    false,
+  );
+});
+
 test('stored field rows without ids keep distinct keys and all their values', async t => {
   const log = t.mock.method(console, 'error');
   await mount(<DataTable rows={[{ step: 'Layout' }, { step: 'Tests' }, { step: 'Merge' }]}

@@ -330,9 +330,29 @@ function px(...values: (string | undefined)[]): number {
  * for, and those past `maxVisible`, go into a More menu, the active pill kept in the last place. When even the active
  * pill alone has no room beside More and the end content, its label shortens with an ellipsis (its count stays).
  */
-export function TabRow<V extends string>({
-  role, items, value, onChange, label, maxVisible, lead, end, inset = 'list', keys = false, id, className,
-}: TabRowProps<V>) {
+type LooseTabRowItem<V extends string> = {
+  id?: V;
+  value?: V;
+  label?: Text;
+  count?: number;
+  icon?: ReactNode | string;
+  disabled?: boolean;
+};
+
+export function TabRow<V extends string>(props: TabRowProps<V>) {
+  const {
+    role, items: rawItems, value, onChange: rawOnChange, label, maxVisible, lead, end, inset = 'list', keys = false, id, className,
+  } = props;
+  const loose = props as unknown as { options?: unknown; onValueChange?: unknown };
+  const source = Array.isArray(rawItems) ? rawItems : Array.isArray(loose.options) ? loose.options : [];
+  const items = useMemo<TabRowItem<V>[]>(() => source
+    .filter((item): item is LooseTabRowItem<V> => Boolean(item) && typeof item === 'object')
+    .map((item) => ({ ...item, id: String(item.id ?? item.value ?? '') as V, label: (item.label ?? '') as Text })), [source]);
+  const onChange = typeof rawOnChange === 'function'
+    ? rawOnChange
+    : typeof loose.onValueChange === 'function'
+      ? (loose.onValueChange as (next: NoInfer<V>) => void)
+      : null;
   const t = useT();
   const generated = useId();
   const prefix = id ?? `nui-tabrow${generated.replace(/[^A-Za-z0-9_-]/g, '')}`;
@@ -516,7 +536,7 @@ export function TabRow<V extends string>({
 
   const select = useCallback((next: V, focus: boolean) => {
     const { value: current, onChange: change } = latest.current;
-    if (next !== current) change(next);
+    if (next !== current) change?.(next);
     if (!focus) return;
     // A pill chosen from the More menu joins the strip on the next render: focus it there.
     const target = pill(next);

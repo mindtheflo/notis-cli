@@ -75,8 +75,14 @@ function pageWidth(from: Element | null): number {
   return root.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1200);
 }
 
-export function PeriodPicker({ value, onChange, compare = true, presets = PRESETS, locale: localeProp, className }:
-  PeriodPickerProps) {
+export function PeriodPicker(props: PeriodPickerProps) {
+  const { value, onChange: rawOnChange, compare = true, presets = PRESETS, locale: localeProp, className } = props;
+  const loose = props as unknown as { onValueChange?: unknown };
+  const onChange = typeof rawOnChange === 'function'
+    ? rawOnChange
+    : typeof loose.onValueChange === 'function'
+      ? (loose.onValueChange as (next: Period) => void)
+      : null;
   const locale = useDateLocale(localeProp);
   const t = (words: Parameters<typeof pick>[0]) => pick(words, locale);
   const barRef = React.useRef<HTMLDivElement | null>(null);
@@ -109,7 +115,7 @@ export function PeriodPicker({ value, onChange, compare = true, presets = PRESET
       focusSoon(() => rangePanel.current, '.nui-dp-range-end .nui-dp-day-btn, .nui-dp-selected .nui-dp-day-btn, .nui-dp-day-btn');
       return;
     }
-    onChange({ preset, compare: value.compare });
+    onChange?.({ preset, compare: value.compare });
     close();
   };
 
@@ -120,7 +126,7 @@ export function PeriodPicker({ value, onChange, compare = true, presets = PRESET
 
   const apply = (close: () => void) => {
     if (!draft?.b) return;
-    onChange(customPeriod(draft.a, draft.b, value.compare));
+    onChange?.(customPeriod(draft.a, draft.b, value.compare));
     close();
   };
 
@@ -222,7 +228,7 @@ export function PeriodPicker({ value, onChange, compare = true, presets = PRESET
                 return (
                   <button key={id} type="button" role="option" className="nui-pp-opt nui-pp-opt-2" data-pp-cmp={id}
                     aria-selected={on} tabIndex={on ? 0 : -1}
-                    onClick={() => { onChange({ ...value, compare: id }); close(); }}>
+                    onClick={() => { onChange?.({ ...value, compare: id }); close(); }}>
                     <span className="nui-pp-opt-text">
                       <span className="nui-pp-opt-name">{t(COMPARE_WORDS[id])}</span>
                       {r && <span className="nui-pp-opt-dates">{formatDateRange(r, locale)}</span>}
