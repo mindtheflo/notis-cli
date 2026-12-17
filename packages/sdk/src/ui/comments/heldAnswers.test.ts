@@ -45,3 +45,51 @@ test('importing the hold does nothing to the page; the first held answer listens
     }
   }
 });
+
+test('holdAnswer coordinates with notify: undo cancels silently, expire sends once, and sendHeldAnswers/clearHeldAnswers revoke cleanly', async () => {
+  const { holdAnswer, sendHeldAnswers, undoHeldAnswer, clearHeldAnswers, answerHeld } = await import('./heldAnswers');
+  const events: string[] = [];
+  let controls: { undo: () => void; expire: () => void } | null = null;
+  holdAnswer('n1', 'Keep', () => events.push('send:n1'), {
+    notify(given) {
+      controls = given;
+      events.push('notify:n1');
+      return () => { events.push('revoke:n1'); };
+    },
+  });
+  assert.equal(answerHeld('n1'), true);
+  // Undo via the notification cancels without sending and revokes once.
+  controls!.undo();
+  assert.equal(answerHeld('n1'), false);
+  assert.deepEqual(events, ['notify:n1', 'revoke:n1']);
+  // Calling expire after undo does nothing.
+  controls!.expire();
+  assert.deepEqual(events, ['notify:n1', 'revoke:n1']);
+
+  // Expire sends once and revokes; calling sendHeldAnswers afterwards does not double-send.
+  events.length = 0;
+  holdAnswer('n2', 'Move', () => events.push('send:n2'), {
+    notify(given) {
+      controls = given;
+      events.push('notify:n2');
+      return () => { events.push('revoke:n2'); };
+    },
+  });
+  controls!.expire();
+  sendHeldAnswers();
+  assert.deepEqual(events, ['notify:n2', 'revoke:n2', 'send:n2']);
+
+  // External cancellation (undoHeldAnswer) and clearHeldAnswers revoke without sending.
+  events.length = 0;
+  holdAnswer('n3', 'A', () => events.push('send:n3'), {
+    notify() { return () => { events.push('revoke:n3'); }; },
+  });
+  holdAnswer('n4', 'B', () => events.push('send:n4'), {
+    notify() { return () => { events.push('revoke:n4'); }; },
+  });
+  assert.equal(undoHeldAnswer('n3'), true);
+  clearHeldAnswers();
+  assert.equal(answerHeld('n3'), false);
+  assert.equal(answerHeld('n4'), false);
+  assert.deepEqual(events, ['revoke:n3', 'revoke:n4']);
+});

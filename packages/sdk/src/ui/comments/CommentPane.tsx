@@ -64,7 +64,7 @@ import { markHostPane, useHostCommentSource, useHostComments } from './hostComme
 import { useHostComposer, type HostComposerTo } from './hostPanel';
 import { useHandedPaneKey } from './handover';
 import { usePaneOutlet } from './paneOutlet';
-import { answerHeld, coarsePointer, holdAnswer, undoHeldAnswer, useHeldAnswer } from './heldAnswers';
+import { answerHeld, holdCommentAnswer, undoHeldAnswer, useHeldAnswer } from './heldAnswers';
 import { archiveThenNext, holdReviewRunKeys, notifyReviewRunAction, selectedCardTakesKeys, useNextCardComesIntoPlace, useReviewRunPane } from './reviewRun';
 import {
   advanceCommentCard, COMMENT_MODE_ICON, COMMENT_MODE_WORD, commentHarnessName, commentMentionName, commentOutsideClaim, commentOutsideName, commentOutsideUnread,
@@ -274,14 +274,14 @@ function CommentBody({ body, say, folded, open: shownOpen, onToggle }: {
  * The pictures and files shown with a comment. A picture opens in the image viewer, with every picture of the comment.
  * While an ask waits, an option named like a picture is answered from under it and from the viewer's bar.
  */
-function CommentAttachments({ controller, comment, choices = [], onAnswer }: {
-  controller: CommentController; comment: CommentRecord; choices?: readonly string[]; onAnswer?: (answer: string) => void;
+function CommentAttachments({ controller, comment, choices = [], held = null, onAnswer }: {
+  controller: CommentController; comment: CommentRecord; choices?: readonly string[]; held?: string | null; onAnswer?: (answer: string) => void;
 }) {
   const [viewing, setViewing] = useState<number | null>(null);
   const images = comment.attachments.filter(item => item.image);
   const files = comment.attachments.filter(item => !item.image);
   if (!images.length && !files.length) return null;
-  const busy = controller.busy.has(comment.recordKey);
+  const busy = controller.busy.has(comment.recordKey) || held != null;
   const optionOf = (item: CommentAttachment | undefined) =>
     item ? choices.find(option => commentAttachmentFor(option, [item]) === item) : undefined;
   return (
@@ -290,7 +290,7 @@ function CommentAttachments({ controller, comment, choices = [], onAnswer }: {
         <div className="nui-comment-pictures" data-count={Math.min(images.length, 2)}>
           {images.map((item, index) => {
             const option = optionOf(item);
-            const chosen = option != null && comment.answer === option;
+            const chosen = option != null && (comment.answer === option || held === option);
             return (
               <figure key={item.url} className="nui-comment-figure" data-chosen={chosen ? '' : undefined}>
                 <button type="button" className="nui-comment-thumb" aria-label={controller.say('enlarge', { name: item.label })}
@@ -457,9 +457,6 @@ export function commentWaitingChoices(thread: CommentThread, opened?: ReadonlySe
  * An input ask has no field of its own: the card's reply box
  * answers it (`actions.reply` names the latest open input ask), and the reply fills that comment's Answer.
  */
-/** Room kept under the held answer's line when it scrolls into view: a phone's tab bar floats over the panel's foot. */
-const HELD_LINE_FOOT_ROOM = 96;
-
 function CommentAsk({ controller, thread, comment, onOther, enter, mark }: {
   controller: CommentController; thread: CommentThread; comment: CommentRecord;
   /** Other: the reply box takes the caret. */
@@ -473,27 +470,24 @@ function CommentAsk({ controller, thread, comment, onOther, enter, mark }: {
   const held = useHeldAnswer(comment.recordKey);
   const latest = useRef(comment);
   latest.current = comment;
-  // The line with Undo comes into view as it appears: only the pane's list scrolls, never the page, and it stops clear
-  // of what a host floats over the panel's foot (a phone's tab bar).
-  const heldLine = useRef<HTMLDivElement>(null);
+  // An answer given meanwhile elsewhere (another pane, another device) wins: drop the held pick and its Undo toast.
   useEffect(() => {
-    const line = heldLine.current;
-    const list = line?.closest<HTMLElement>('.nui-comment-pane-scroll');
-    if (!line || !list) return;
-    const below = line.getBoundingClientRect().bottom - (list.getBoundingClientRect().bottom - HELD_LINE_FOOT_ROOM);
-    if (below > 0) list.scrollBy?.({ top: below, behavior: 'smooth' });
-  }, [held]);
-  // An option picked answers the question; in a review run the next card then takes its place, or the answer stays.
-  const send = (choice: string, late = false) => {
-    const saved = actions.answer(comment, choice);
-    notifyReviewRunAction({ kind: 'answered', key: thread.root.recordKey, saved, late });
-  };
-  // On a touch screen it is held a moment first, with Undo (SPC-2910); a computer's click and keys send at once. An
-  // answer given meanwhile elsewhere (another pane, another device) wins: the held one is then dropped.
+    if (comment.answer && held != null) undoHeldAnswer(comment.recordKey);
+  }, [comment.answer, comment.recordKey, held]);
+  // Every choice/check pick (mobile and desktop) holds 5 seconds with the shared Undo notification before sending
+  // (SPC-2910); in a review run the late answer moves on only while its card is still selected.
   const pick = (choice: string) => {
-    if (held || answerHeld(comment.recordKey)) return;
-    if (coarsePointer()) holdAnswer(comment.recordKey, choice, () => { if (!latest.current.answer) send(choice, true); });
-    else send(choice);
+    const wasWaiting = controller.waits(thread);
+    holdCommentAnswer({
+      controller,
+      comment,
+      choice,
+      latestAnswer: () => latest.current.answer,
+      send: picked => {
+        const saved = actions.answer(comment, picked);
+        notifyReviewRunAction({ kind: 'answered', key: thread.root.recordKey, saved, wasWaiting, late: true });
+      },
+    });
   };
   if (comment.needs === 'none') return null;
   const busy = controller.busy.has(comment.recordKey) || held != null;
@@ -512,8 +506,8 @@ function CommentAsk({ controller, thread, comment, onOther, enter, mark }: {
   return (
     <div className="nui-comment-ask" data-ask={comment.recordKey} data-needs={comment.needs} onClick={stop} onKeyDown={stopButNumbers}>
       {pictureAsk ? (
-        <CommentAttachments controller={controller} comment={comment} choices={choices}
-          onAnswer={waiting && !held ? pick : undefined} />
+        <CommentAttachments controller={controller} comment={comment} choices={choices} held={held}
+          onAnswer={waiting ? pick : undefined} />
       ) : null}
       {comment.answer ? (
         <p className="nui-comment-answer">
@@ -554,17 +548,6 @@ function CommentAsk({ controller, thread, comment, onOther, enter, mark }: {
               <span className="nui-comment-option-label">{controller.say('otherOption')}</span>
               <span className="nui-comment-option-detail">{controller.say('otherOptionHint')}</span>
             </span>
-          </button>
-        </div>
-      ) : null}
-      {held != null && !comment.answer ? (
-        <div ref={heldLine} className="nui-comment-answer-held" role="status">
-          <Icon name="check" />
-          <span className="nui-comment-answer-held-text">
-            {controller.say('answerSending', { answer: answerLabel(controller, held).replace(/[\s.,;:!?…]+$/, '') })}
-          </span>
-          <button type="button" className="nui-comment-answer-undo" onClick={() => undoHeldAnswer(comment.recordKey)}>
-            {controller.say('undoAnswer')}
           </button>
         </div>
       ) : null}
@@ -886,12 +869,25 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
     return () => card.removeEventListener('notis-comment-reply', onReply);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const threadRef = useRef(thread);
+  threadRef.current = thread;
   const answer = (comment: CommentRecord, choice: string) => {
-    // One answer per question: a second key or press in the same instant, before the first shows, does nothing.
-    if (actions.answering(comment.recordKey)) return;
+    // One answer per question: every pick (click, tap, Enter, 1–9) holds 5 seconds with the Undo notification (SPC-2910).
     const wasWaiting = controller.waits(thread);
-    const saved = actions.answer(comment, choice);
-    notifyReviewRunAction({ kind: 'answered', key: root.recordKey, saved, wasWaiting });
+    holdCommentAnswer({
+      controller,
+      comment,
+      choice,
+      latestAnswer: () => {
+        const live = threadRef.current;
+        if (live.root.recordKey === comment.recordKey) return live.root.answer;
+        return live.replies.find(reply => reply.recordKey === comment.recordKey)?.answer ?? '';
+      },
+      send: picked => {
+        const saved = actions.answer(comment, picked);
+        notifyReviewRunAction({ kind: 'answered', key: root.recordKey, saved, wasWaiting, late: true });
+      },
+    });
   };
   // Done: in a review run the run archives and moves on; else the card archives and the next one takes the selection.
   const done = () => {
@@ -921,8 +917,8 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
     // A question folded away (SPC-2220) is never answered unseen: its key works once the fold is opened.
     if (!onScreen.has(asking.comment.recordKey)) return false;
     if (controller.busy.has(asking.comment.recordKey)) return false;
-    // An answer already on its way (two keys in the same instant), or held with Undo on a touch screen (SPC-2910): the
-    // key is spent, nothing more is sent.
+    // An answer already on its way (two keys in the same instant), or held with Undo (SPC-2910): the key is spent,
+    // nothing more is sent.
     if (actions.answering(asking.comment.recordKey) || answerHeld(asking.comment.recordKey)) {
       event.preventDefault(); event.stopPropagation(); return true;
     }

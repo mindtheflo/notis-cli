@@ -22,8 +22,9 @@ import {
 } from '../../space';
 import { clearCommentDrafts } from './commentDrafts';
 import {
-  COMMENT_VIEWS_ATTRIBUTE, commentPaneView, listHostComposers, registerHostComposerHost, setCommentLaterAction, setCommentThreadMarks,
-  setCommentUsageLimitAction, setWaitingCommentCount, setWaitingCommentThreads,
+  COMMENT_VIEWS_ATTRIBUTE, commentPaneView, listHostComposers, registerHostComposerHost, registerHostUndoToast,
+  setCommentLaterAction, setCommentThreadMarks, setCommentUsageLimitAction, setWaitingCommentCount,
+  setWaitingCommentThreads, type HostUndoToastInput,
 } from './hostPanel';
 import type { UsageLimitSnooze } from './usageLimitTypes';
 import {
@@ -34,7 +35,7 @@ import {
 } from './reviewRun';
 import { clearCommentRoutingCache } from './useCommentRouting';
 import { commentThreadHolder } from './CommentPane';
-import { sendHeldAnswers, TOUCH_ANSWER_HOLD_MS } from './heldAnswers';
+import { clearHeldAnswers, sendHeldAnswers, TOUCH_ANSWER_HOLD_MS } from './heldAnswers';
 import { CommentPageRootProvider } from './pageRoot';
 import { isCommentOnAnchor } from './commentModel';
 import { commentRow, memoryCommentStore, type MemoryCommentOp, type MemoryCommentStore } from '../../../design-system/runtime/memoryComments';
@@ -601,6 +602,7 @@ let root: Root | null = null;
 let controller: CommentController | null = null;
 
 test.afterEach(() => {
+  clearHeldAnswers();
   resetReviewRunAnswered();
 });
 
@@ -652,6 +654,7 @@ let engine = new KeyboardEngineCore();
 async function mount(node: ReactNode, runtime: NotisRuntime, locale: 'en' | 'fr' = 'en') {
   if (root) await act(async () => { root!.unmount(); });
   clearCommentDrafts();
+  clearHeldAnswers();
   clearCommentRoutingCache();
   doc.body.innerHTML = '<div id="app"></div><div id="panel"></div>';
   root = createRoot(doc.getElementById('app')!);
@@ -675,6 +678,11 @@ async function rerender(node: ReactNode, runtime: NotisRuntime, locale: 'en' | '
 
 async function settle() {
   for (let i = 0; i < 4; i += 1) await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); });
+}
+
+async function flushHeld() {
+  await act(async () => { sendHeldAnswers(); });
+  await settle();
 }
 
 async function click(el: Element) {
@@ -826,8 +834,9 @@ test('CommentPane: threads of this anchor, pins, replies and the asks', async ()
   assert.equal(doc.querySelector('.nui-comment-ask-label'), null);
   assert.doesNotMatch(ask.textContent!, /needs/);
   assert.deepEqual(optionLabels(ask), ['Looks good', 'Undo']);
-  // The check ask answers through the store's answer.
+  // The check ask answers through the store's answer (held briefly with Undo).
   await click(option('Looks good')!);
+  await flushHeld();
   assert.deepEqual(calls.at(-1), { op: 'answer', input: { id: 'c2', answer: 'Looks good' } });
   assert.match(doc.querySelector('[data-thread="c2"] .nui-comment-answer')!.textContent!, /Looks good, sent to the agent/);
   assert.ok(!controller!.isNew(rootOf('c2')), 'an answered ask is no longer new');
@@ -2448,8 +2457,9 @@ test('CommentPane: a choice is answered from under its picture or its larger vie
   await click(button('Open B larger')!);
   assert.equal(doc.querySelector('.nui-viewer img')!.getAttribute('src'), AFTER);
   await click([...doc.querySelectorAll('.nui-viewer-bar button')].find(el => el.textContent === 'B')!);
-  assert.deepEqual(calls.at(-1), { op: 'answer', input: { id: 'p2', answer: 'B' } });
   assert.equal(doc.querySelector('.nui-viewer'), null, 'answering closes the viewer');
+  await flushHeld();
+  assert.deepEqual(calls.at(-1), { op: 'answer', input: { id: 'p2', answer: 'B' } });
   const chosen = doc.querySelector('.nui-comment-figure[data-chosen]')!;
   assert.equal(chosen.querySelector('img')!.getAttribute('src'), AFTER);
   assert.equal(doc.querySelectorAll('.nui-comment-figure button.nui-btn').length, 0, 'an answered ask offers no more buttons');
@@ -2459,6 +2469,7 @@ test('CommentPane: a choice is answered from under its picture or its larger vie
     options: 'A | B', files: [{ name: 'A.png', url: BEFORE }, { name: 'B.png', url: AFTER }] })], calls));
   assert.equal(doc.querySelector('.nui-comment-options'), null, 'no rows when every option has its picture');
   await click([...doc.querySelectorAll('.nui-comment-figure button.nui-btn')].find(el => el.textContent === 'A')!);
+  await flushHeld();
   assert.deepEqual(calls.at(-1), { op: 'answer', input: { id: 'p3', answer: 'A' } });
 });
 
@@ -2485,8 +2496,9 @@ test('A question with choices reads like a question in a conversation: one row p
   assert.equal(controller!.threadKey, 'q1');
   assert.ok(cap().hasAttribute('data-shown'));
   assert.equal(card().querySelector('.nui-comment-option[data-recommended]')!.getAttribute('aria-keyshortcuts'), 'Enter');
-  // Enter picks the recommended option.
+  // Enter picks the recommended option (held briefly with Undo).
   await key(card(), 'Enter');
+  await flushHeld();
   assert.deepEqual(calls.at(-1), { op: 'answer', input: { id: 'q1', answer: 'Keep the date' } });
   assert.match(card().querySelector('.nui-comment-answer')!.textContent!, /Keep the date, sent to the agent/);
   assert.equal(card().querySelector('.nui-comment-options'), null, 'an answered question offers no more rows');
@@ -2503,6 +2515,7 @@ test('A question with choices reads like a question in a conversation: one row p
   await key(card(), '5');
   assert.equal(calls.length, 0, 'a number past Other does nothing');
   await key(card(), '2');
+  await flushHeld();
   assert.deepEqual(calls.at(-1), { op: 'answer', input: { id: 'q1', answer: 'Move it' } });
 
   // A press on Other opens the reply box too; a row answers on a press.
@@ -2511,6 +2524,7 @@ test('A question with choices reads like a question in a conversation: one row p
   await click(card().querySelector('.nui-comment-option[data-other]')!);
   assert.equal(doc.activeElement, card().querySelector('.nui-comment-reply-box textarea'));
   await click(option('Cancel')!);
+  await flushHeld();
   assert.deepEqual(calls.at(-1), { op: 'answer', input: { id: 'q1', answer: 'Cancel' } });
 
   // No recommended option (or one that is not an option): no tag, and Enter only selects the card.
@@ -2540,6 +2554,7 @@ test('CommentPane: a check offers the labels its author gave, and Looks good or 
   await mount(<Harness {...base} />, fakeRuntime(rows, calls));
   assert.deepEqual(optionLabels(), ['Approve exact change', 'Hold']);
   await click(option('Hold')!);
+  await flushHeld();
   assert.deepEqual(calls.at(-1), { op: 'answer', input: { id: 'k1', answer: 'Hold' } });
   await mount(<Harness {...base} />, fakeRuntime(ROWS, []));
   assert.deepEqual(optionLabels(doc.querySelector('[data-thread="c2"]')!), ['Looks good', 'Undo']);
@@ -3342,47 +3357,265 @@ test('Older Spaces keep working: deleting, cancelDelete, confirmDelete and the r
   assert.equal(controller!.statusFilter, 'done');
 });
 
-test('On a touch screen a choice picked is held a moment with Undo before it is sent; Undo writes nothing (SPC-2910)', async () => {
+test('A choice picked on mobile or desktop is held 5 seconds with the Undo notification before sending; Undo and Z write nothing (SPC-4240)', async () => {
   const win = dom.window as unknown as { matchMedia?: (query: string) => unknown };
   const before = win.matchMedia;
-  win.matchMedia = query => ({ matches: query === '(pointer: coarse)', media: query, addEventListener() {}, removeEventListener() {} });
+  assert.equal(TOUCH_ANSWER_HOLD_MS, 5000);
+  const asked = () => [{ ...row('q1', { body: 'Which date?', author: 'Claude', slide: 'slide-1', needs: 'choice',
+    options: 'Keep the date | Move it | Cancel' }), recommended: 'Keep the date' }];
+
   try {
-    const calls: Call[] = [];
-    await mount(<Harness {...base} />, fakeRuntime([row('q1', { body: 'Which date?', author: 'Claude', slide: 'slide-1', needs: 'choice',
-      options: 'Keep the date | Move it | Cancel' })], calls));
-    const card = () => doc.querySelector('[data-thread="q1"]') as HTMLElement;
-    const held = () => card().querySelector('.nui-comment-answer-held');
-    assert.equal(TOUCH_ANSWER_HOLD_MS, 5000);
-    await click(option('Move it')!);
-    assert.equal(calls.filter(call => call.op === 'answer').length, 0, 'nothing is written while the answer is held');
-    assert.ok(option('Move it')!.hasAttribute('data-chosen'), 'the row picked reads as chosen');
-    assert.equal(option('Move it')!.getAttribute('aria-pressed'), 'true');
-    assert.equal(option('Cancel')!.getAttribute('aria-pressed'), 'false');
-    assert.ok(option('Cancel')!.hasAttribute('disabled'), 'another row cannot be picked on top of it');
-    assert.equal(held()!.getAttribute('role'), 'status');
-    assert.match(held()!.textContent!, /“Move it” sends in a moment/);
-    // A key that answers (a touch screen with a keyboard) is spent on the held question: nothing more is sent.
-    card().focus();
-    await settle();
-    await key(card(), '3');
-    await key(card(), 'Enter');
-    assert.equal(calls.filter(call => call.op === 'answer').length, 0, 'no second answer while one is held');
-    // Undo: the answer is dropped, nothing was sent, and the question waits as before.
-    await click(held()!.querySelector('.nui-comment-answer-undo')!);
-    assert.equal(held(), null);
-    assert.equal(calls.filter(call => call.op === 'answer').length, 0, 'Undo writes nothing');
-    assert.equal(option('Move it')!.hasAttribute('data-chosen'), false);
-    assert.equal(option('Cancel')!.hasAttribute('disabled'), false);
-    // Picked again, then the hold ends (or the page is hidden): the answer is sent once.
-    await click(option('Cancel')!);
-    assert.ok(held());
-    await act(async () => { sendHeldAnswers(); });
-    await settle();
-    assert.deepEqual(calls.filter(call => call.op === 'answer'), [{ op: 'answer', input: { id: 'q1', answer: 'Cancel' } }]);
-    assert.equal(held(), null);
-    assert.match(card().querySelector('.nui-comment-answer')!.textContent!, /Cancel, sent to the agent/);
+    // Works identically on desktop (fine pointer) and mobile (coarse pointer), with zero inline held banner.
+    for (const coarse of [false, true]) {
+      win.matchMedia = query => ({ matches: coarse && query === '(pointer: coarse)', media: query, addEventListener() {}, removeEventListener() {} });
+      const calls: Call[] = [];
+      await mount(<Harness {...base} />, fakeRuntime(asked(), calls));
+      const card = () => doc.querySelector('[data-thread="q1"]') as HTMLElement;
+      await click(option('Move it')!);
+      assert.equal(calls.filter(call => call.op === 'answer').length, 0, `${coarse ? 'mobile' : 'desktop'}: nothing written while held`);
+      assert.equal(doc.querySelector('.nui-comment-answer-held'), null, 'never draws an inline held banner');
+      assert.ok(option('Move it')!.hasAttribute('data-chosen'), 'the picked row stays highlighted');
+      assert.equal(option('Move it')!.getAttribute('aria-pressed'), 'true');
+      assert.equal(option('Cancel')!.getAttribute('aria-pressed'), 'false');
+      assert.ok(option('Cancel')!.hasAttribute('disabled'), 'other rows cannot be picked while held');
+      assert.ok(card().querySelector('.nui-comment-option[data-other]')!.hasAttribute('disabled'), 'Other is disabled while held');
+      assert.match(doc.querySelector('.nui-toast')!.textContent!, /“Move it” sends in a moment/);
+
+      // While held, number keys and Enter on the card send nothing.
+      card().focus();
+      await settle();
+      await key(card(), '3');
+      await key(card(), 'Enter');
+      assert.equal(calls.filter(call => call.op === 'answer').length, 0, 'no second answer while held');
+
+      // Undo via the toast button drops the hold and writes nothing.
+      await click(toastUndo()!);
+      assert.equal(calls.filter(call => call.op === 'answer').length, 0, 'Undo writes nothing');
+      assert.equal(option('Move it')!.hasAttribute('data-chosen'), false);
+      assert.equal(option('Cancel')!.hasAttribute('disabled'), false);
+
+      // Keyboard pick (Enter) also holds, and Z undoes without writing.
+      card().focus();
+      await settle();
+      await key(card(), 'Enter');
+      assert.equal(calls.filter(call => call.op === 'answer').length, 0, 'Enter holds before sending');
+      assert.ok(option('Keep the date')!.hasAttribute('data-chosen'));
+      await key(card(), 'z');
+      assert.equal(calls.filter(call => call.op === 'answer').length, 0, 'Z undoes the held answer');
+      assert.equal(option('Keep the date')!.hasAttribute('data-chosen'), false);
+
+      // Dismissing the standalone toast commits and sends once.
+      await click(option('Cancel')!);
+      await click(doc.querySelector('.nui-toast-x')!);
+      assert.deepEqual(calls.filter(call => call.op === 'answer'), [{ op: 'answer', input: { id: 'q1', answer: 'Cancel' } }]);
+      assert.match(card().querySelector('.nui-comment-answer')!.textContent!, /Cancel, sent to the agent/);
+    }
+
+    // Hosted in Portal: uses the shared host Undo notification (not the pane's ActionToast), in EN and FR, supports Z,
+    // batches multiple holds, revokes if an external answer arrives, and sends once on expiry.
+    win.matchMedia = () => ({ matches: false, media: '', addEventListener() {}, removeEventListener() {} });
+    for (const locale of ['en', 'fr'] as const) {
+      const pushed: Array<HostUndoToastInput & { revoked: boolean; settled: boolean }> = [];
+      const unregister = registerHostUndoToast({
+        push(input) {
+          const entry = { ...input, revoked: false, settled: false };
+          pushed.push(entry);
+          return () => { entry.revoked = true; entry.settled = true; };
+        },
+        async undoAll() {
+          const active = pushed.filter(item => !item.settled);
+          for (const item of active) item.settled = true;
+          for (const item of [...active].reverse()) await item.undo();
+        },
+        hasActive: () => pushed.some(item => !item.settled),
+      });
+      try {
+        const calls: Call[] = [];
+        const two = [
+          ...asked(),
+          row('q2', { body: 'Ship today?', author: 'Claude', slide: 'slide-1', needs: 'check', createdAt: '2026-10-21T10:05:00.000Z' }),
+        ];
+        const runtime = fakeRuntime(two, calls, { locale });
+        await mount(<Harness {...base} />, runtime, locale);
+        await click(option('Move it')!);
+        assert.equal(doc.querySelector('.nui-toast'), null, `${locale}: hosted mode uses Portal's Undo notification, not ActionToast`);
+        assert.equal(doc.querySelector('.nui-comment-answer-held'), null);
+        assert.equal(pushed.length, 1);
+        assert.equal(pushed[0]!.durationMs, 5000);
+        assert.equal(pushed[0]!.undoLabel, locale === 'fr' ? 'Annuler' : 'Undo');
+        assert.match(pushed[0]!.label, locale === 'fr' ? /«\u202fMove it\u202f» part dans un instant/ : /“Move it” sends in a moment/);
+
+        // Batch a second held answer on another question, then press Z: both cancel with zero writes.
+        await click(option(locale === 'fr' ? 'Ça me va' : 'Looks good')!);
+        assert.equal(pushed.length, 2);
+        const card1 = doc.querySelector('[data-thread="q1"]') as HTMLElement;
+        card1.focus();
+        await settle();
+        await key(card1, 'z');
+        assert.equal(calls.filter(call => call.op === 'answer').length, 0, `${locale}: Z cancels every held answer via host Undo`);
+        assert.equal(option('Move it')!.hasAttribute('data-chosen'), false);
+
+        // External answer arriving while held cancels the hold and revokes its host toast without writing.
+        await click(option('Cancel')!);
+        const third = pushed.at(-1)!;
+        assert.equal(third.revoked, false);
+        await act(async () => {
+          storeOf(runtime).rows.find(item => item.id === 'q1')!.answer = 'Keep the date';
+          storeOf(runtime).emit();
+        });
+        await settle();
+        assert.equal(third.revoked, true, `${locale}: external answer revokes the held toast`);
+        assert.equal(calls.filter(call => call.op === 'answer').length, 0, 'nothing written for the superseded pick');
+
+        // Expiry on q2 sends once and revokes.
+        await click(option(locale === 'fr' ? 'Ça me va' : 'Looks good')!);
+        const fourth = pushed.at(-1)!;
+        await act(async () => { fourth.onExpire?.(); });
+        await settle();
+        assert.deepEqual(calls.filter(call => call.op === 'answer'), [{ op: 'answer', input: { id: 'q2', answer: 'Looks good' } }]);
+        assert.equal(fourth.revoked, true);
+      } finally {
+        unregister();
+      }
+    }
   } finally {
     win.matchMedia = before;
+  }
+});
+
+test('External answer arriving after a held question card unmounts revokes the host toast and never overwrites on expiry', async () => {
+  const pushed: Array<HostUndoToastInput & { revoked: boolean; settled: boolean }> = [];
+  const unregister = registerHostUndoToast({
+    push(input) {
+      const entry = { ...input, revoked: false, settled: false };
+      pushed.push(entry);
+      return () => { entry.revoked = true; entry.settled = true; };
+    },
+    async undoAll() {
+      const active = pushed.filter(item => !item.settled);
+      for (const item of active) item.settled = true;
+      for (const item of [...active].reverse()) await item.undo();
+    },
+    hasActive: () => pushed.some(item => !item.settled),
+  });
+  try {
+    const calls: Call[] = [];
+    const asked = [{ ...row('q1', { body: 'Which date?', author: 'Claude', slide: 'slide-1', needs: 'choice',
+      options: 'Keep the date | Move it | Cancel' }), recommended: 'Keep the date' }];
+    const runtime = fakeRuntime(asked, calls);
+    await mount(<Harness {...base} />, runtime);
+
+    await click(option('Move it')!);
+    assert.equal(pushed.length, 1);
+    assert.equal(pushed[0]!.revoked, false);
+
+    // Switch filter to Done so q1's card unmounts while the pane stays mounted.
+    await act(async () => { controller!.setStatusFilter('done'); });
+    await settle();
+    assert.equal(doc.querySelector('[data-thread="q1"]'), null, 'q1 card unmounted after switching to Done');
+
+    // External answer arrives while q1 is unmounted: toast revokes silently and expiry writes nothing.
+    await act(async () => {
+      storeOf(runtime).rows.find(item => item.id === 'q1')!.answer = 'Keep the date';
+      storeOf(runtime).emit();
+    });
+    await settle();
+    assert.equal(pushed[0]!.revoked, true, 'external answer revokes host toast even while card is unmounted');
+
+    await act(async () => {
+      pushed[0]!.onExpire?.();
+      sendHeldAnswers();
+    });
+    await settle();
+    assert.equal(calls.filter(call => call.op === 'answer').length, 0, 'expired or pagehide flush never overwrites the external answer');
+
+    // Also survives closing the host Comments panel (source.show(null) unmounts CommentPaneBody and PaneKeys while
+    // useComments stays mounted and live-subscribed on the Space page).
+    let attached: { show(el: HTMLElement | null): void } | null = null;
+    const panelCalls: Call[] = [];
+    const asked2 = [{ ...row('q2', { body: 'Ship today?', author: 'Claude', slide: 'slide-1', needs: 'choice',
+      options: 'Yes | Later' }), recommended: 'Yes' }];
+    const panelRuntime = fakeRuntime(asked2, panelCalls, {
+      comments: {
+        attach(source) {
+          attached = source;
+          source.show(doc.getElementById('panel'));
+          return () => { attached = null; source.show(null); };
+        },
+      },
+    });
+    await mount(<Harness {...base} />, panelRuntime);
+    await click(option('Later')!);
+    const panelEntry = pushed.at(-1)!;
+    assert.equal(panelEntry.revoked, false);
+
+    // Close the host Comments panel: pane body and PaneKeys unmount, outer CommentPane + useComments remain mounted.
+    await act(async () => { attached!.show(null); });
+    await settle();
+    assert.equal(doc.querySelector('.nui-comment-pane'), null, 'Comments panel body unmounted on show(null)');
+
+    // External answer arrives while the panel is closed: host toast revokes and expiry writes nothing.
+    await act(async () => {
+      storeOf(panelRuntime).rows.find(item => item.id === 'q2')!.answer = 'Yes';
+      storeOf(panelRuntime).emit();
+    });
+    await settle();
+    assert.equal(panelEntry.revoked, true, 'external answer revokes host toast even after Comments panel closes');
+
+    await act(async () => {
+      panelEntry.onExpire?.();
+      sendHeldAnswers();
+    });
+    await settle();
+    assert.equal(panelCalls.filter(call => call.op === 'answer').length, 0, 'expiry after panel close never overwrites external answer');
+  } finally {
+    clearHeldAnswers();
+    unregister();
+  }
+});
+
+test('Pressing Z in CommentPane undoes only the pane ActionToast when both pane and host Undo toasts are active, including while undoing', async () => {
+  let hostUndoAllCalls = 0;
+  let hostActive = true;
+  const unregister = registerHostUndoToast({
+    push() { return () => {}; },
+    async undoAll() { hostUndoAllCalls += 1; hostActive = false; },
+    hasActive: () => hostActive,
+  });
+  try {
+    const calls: Call[] = [];
+    const runtime = fakeRuntime(ROWS, calls);
+    await mount(<Harness {...base} />, runtime);
+
+    // Archive c1 so the pane ActionToast has an active Undo, then hold the unarchive RPC so `undoing` stays true.
+    const c1 = controller!.threads.find(thread => thread.root.recordKey === 'c1')!.root;
+    await act(async () => { await controller!.actions.archive(c1); });
+    await settle();
+    assert.ok(controller!.toaster.toast?.undo, 'pane ActionToast has Undo after archive');
+
+    const heldUnarchive = storeOf(runtime).hold('unarchive');
+    const focusTarget = doc.querySelector('[data-thread]') as HTMLElement;
+    focusTarget.focus();
+    await settle();
+
+    // First Z undoes only the pane ActionToast, never the host Undo toast.
+    await key(focusTarget, 'z');
+    assert.equal(controller!.toaster.toast?.undoing, true, 'pane ActionToast is mid-undo');
+    assert.equal(hostUndoAllCalls, 0, 'first Z does not also trigger hostUndoToast().undoAll()');
+
+    // Second Z while pane undo is still in flight is absorbed and does not fall through to hostUndoToast().
+    await key(focusTarget, 'z');
+    assert.equal(hostUndoAllCalls, 0, 'second Z while undoing does not fall through to hostUndoToast()');
+
+    // Finish pane undo so pane ActionToast clears its Undo; a subsequent Z now reaches hostUndoToast().
+    await act(async () => { heldUnarchive.release(); });
+    await settle();
+    assert.equal(controller!.toaster.toast?.undo, null, 'pane ActionToast has no Undo after undo settled');
+
+    await key(focusTarget, 'z');
+    assert.equal(hostUndoAllCalls, 1, 'Z reaches hostUndoToast() once pane ActionToast has no Undo');
+  } finally {
+    unregister();
   }
 });
 
@@ -4226,6 +4459,7 @@ test('A question others came after folds its options into Show more, and takes n
     await act(async () => { root().querySelector<HTMLElement>('[data-part="show-more"]')!.click(); });
     await settle();
     await key(doc.body, '2');
+    await flushHeld();
     assert.deepEqual(calls.at(-1), { op: 'answer', input: { id: 'q1', answer: 'Calmer' } });
     // With nothing after it, the question keeps its options in view.
     await mount(<Harness {...base} />, fakeRuntime([{ ...row('q2', { body: 'Which?', author: 'Claude', slide: 'slide-1', needs: 'choice',
@@ -4332,7 +4566,7 @@ test('Dropping a reply on a question with buttons collapses them into Show more 
     assert.ok(doc.querySelector('[data-comment="q1"] .nui-comment-options'));
     failNextAnswer = true;
     await act(async () => { doc.querySelector<HTMLButtonElement>('[data-comment="q1"] .nui-comment-options button')!.click(); });
-    await settle();
+    await flushHeld();
     assert.deepEqual(events, [{ type: 'answered', key: 'q1' }], 'failed follow-up option pick does not emit restored');
     assert.equal(reviewRunAnswered('q1'), true, 'earlier reply waiting clearance stays intact');
 
@@ -4383,6 +4617,7 @@ test('A selected card\'s question takes 1 to 9 and Enter wherever the focus is, 
   assert.ok(card().querySelector('.nui-comment-option[data-recommended] .nui-comment-option-enter[data-shown]'), 'the Enter cap shows');
   assert.ok(card().querySelector('.nui-comment-option-enter kbd.nui-kbd')?.textContent, 'with its cap drawn in it');
   await key(doc.body, '2');
+  await flushHeld();
   assert.deepEqual(calls.at(-1), { op: 'answer', input: { id: 'q1', answer: 'Move it' } });
   // Enter picks the recommended option, the focus on a button of the card's own (Done) keeps that button's Enter.
   calls.length = 0;
@@ -4412,6 +4647,7 @@ test('A selected card\'s question takes 1 to 9 and Enter wherever the focus is, 
   field.remove();
   (doc.activeElement as HTMLElement | null)?.blur();
   await key(doc.body, 'Enter');
+  await flushHeld();
   assert.deepEqual(calls.at(-1), { op: 'answer', input: { id: 'q1', answer: 'Keep the date' } });
   // A question folded away between the first comment and the latest reply takes no key: what is answered shows.
   calls.length = 0;
@@ -4428,6 +4664,7 @@ test('A selected card\'s question takes 1 to 9 and Enter wherever the focus is, 
   await act(async () => { doc.querySelector<HTMLElement>('[data-comment="h2"] [data-part="show-more"]')!.click(); });
   await settle();
   await key(doc.body, '1');
+  await flushHeld();
   assert.deepEqual(calls.at(-1), { op: 'answer', input: { id: 'h2', answer: 'A' } });
   // Browser proof, 2026-12-04: the numbers work from a button inside the card (an option, a header button: Later, Done) and
   // from the card itself.
@@ -4445,6 +4682,7 @@ test('A selected card\'s question takes 1 to 9 and Enter wherever the focus is, 
     await act(async () => { target.focus(); });
     assert.equal(doc.activeElement, target);
     await key(target, '2');
+    await flushHeld();
     assert.deepEqual(calls, [{ op: 'answer', input: { id: 'q1', answer: 'Move it' } }], `2 from ${target.className || target.tagName}`);
   }
   // Two presses in the same instant: the first is the answer, the second waits for nothing and sends nothing.
@@ -4458,7 +4696,7 @@ test('A selected card\'s question takes 1 to 9 and Enter wherever the focus is, 
       doc.body.dispatchEvent(new dom.window.KeyboardEvent('keyup', { key: name, bubbles: true }));
     }
   });
-  await settle();
+  await flushHeld();
   assert.deepEqual(calls, [{ op: 'answer', input: { id: 'q1', answer: 'Keep the date' } }], 'one answer per question');
   } finally {
     dom.window.HTMLElement.prototype.getClientRects = rects;
@@ -4984,6 +5222,7 @@ test('An agent question in a reply gets its answer controls, and the answer goes
   await settle();
   assert.ok(doc.querySelector('[data-thread="q1"] [data-ask="q2"]'), 'the choice ask shows under its reply');
   await click(option('Green', doc.querySelector('[data-ask="q2"]')!)!);
+  await flushHeld();
   assert.deepEqual(calls.at(-1), { op: 'answer', input: { id: 'q2', answer: 'Green' } });
   assert.equal(doc.querySelector('[data-ask="q3"] textarea'), null, 'the input ask has no field: the reply box answers it');
   await replyInCard('q1', 'Revenue');
@@ -5331,6 +5570,7 @@ test('Review run: Enter held, or pressed again while a reply sends through the h
       await act(async () => { runRoot().querySelector<HTMLElement>('[data-thread="c3"] [data-part="show-more"]')!.click(); });
       await settle();
       await key(doc.body, 'Enter');
+      await flushHeld();
       assert.deepEqual(writes(calls, 'answer').map(call => (call.input as { answer: string }).answer), ['Bar'],
         'opened again, a new press of Enter picks the recommended option');
     });
@@ -5348,7 +5588,7 @@ test('Review run: an answer the server refuses was never given: the card waits a
     assert.equal(controller!.waitingCount, 2);
     events.length = 0;
     await key(doc.body, '1');
-    await settle();
+    await flushHeld();
     assert.deepEqual(events.filter(event => event.type !== 'selected'), [{ type: 'answered', key: 'c3' }, { type: 'restored', key: 'c3' }],
       'the host hears the answer, then that it was taken back');
     assert.deepEqual(reviewRunPane()!.waitingKeys, ['c3', 'c2'], 'the card waits again');
@@ -5361,7 +5601,7 @@ test('Review run: an answer the server refuses was never given: the card waits a
   await withRun({ waiting: ['c3'], advance: true, calls, transport: refuse }, async (events) => {
     events.length = 0;
     await key(doc.body, '2');
-    await settle();
+    await flushHeld();
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 80)); });
     assert.deepEqual(events.map(event => event.type), ['end', 'answered', 'restored', 'selected']);
     assert.deepEqual(runCards(), ['c3'], 'the card is listed again, never "All caught up" on a refused answer');
@@ -5375,6 +5615,7 @@ test('Review run, setting off: an answer stays in view on its card until another
   await withRun({ waiting: ['c1', 'c2', 'c3'], advance: false, calls }, async (events) => {
     assert.equal(controller!.threadKey, 'c3');
     await key(doc.body, '2');
+    await flushHeld();
     assert.deepEqual(writes(calls, 'answer').length, 1, 'the second option, by its position');
     assert.deepEqual(runCards(), ['c3', 'c2', 'c1'], 'the answered card stays listed in its place');
     assert.equal(controller!.threadKey, 'c3', 'and selected: the answer stays in view');
@@ -5404,8 +5645,16 @@ test('Review run, setting off: an answer stays in view on its card until another
 test('Review run: Z is the toast\'s Undo and nothing else: after an answer it changes nothing, and it never reports the wrong card', async () => {
   const calls: Call[] = [];
   await withRun({ waiting: ['c1', 'c2', 'c3'], advance: false, calls }, async (events) => {
-    // An option picked has no undo: Z after it lists nothing again, counts nothing again and writes nothing.
+    // While the picked option is held (SPC-4240), Z cancels it through the Undo toast and writes nothing.
     await key(doc.body, '1');
+    assert.equal(writes(calls, 'answer').length, 0, 'held with Undo before sending');
+    await key(doc.body, 'z');
+    assert.equal(writes(calls, 'answer').length, 0, 'Z undoes the held answer before anything is written');
+    assert.deepEqual(reviewRunPane()!.waitingKeys, ['c3', 'c2', 'c1'], 'the card still waits');
+
+    // Once the answer is sent, it has no undo: Z after it lists nothing again, counts nothing again and writes nothing.
+    await key(doc.body, '1');
+    await flushHeld();
     assert.equal(writes(calls, 'answer').length, 1);
     assert.deepEqual(reviewRunPane()!.waitingKeys, ['c2', 'c1']);
     const before = calls.length;
@@ -5434,6 +5683,7 @@ test('Review run: Z is the toast\'s Undo and nothing else: after an answer it ch
     await key(doc.body, 'k');
     assert.equal(controller!.threadKey, 'c3');
     await key(doc.body, '2');
+    await flushHeld();
     assert.equal(writes(again, 'answer').length, 1, 'an answer on c3');
     events.length = 0;
     await key(doc.body, 'z');
@@ -5474,6 +5724,7 @@ test('Review run, setting on: an answer and a sent reply move to the next card, 
   await withRun({ waiting: ['c1', 'c3'], advance: true, calls }, async (events) => {
     assert.deepEqual(runCards(), ['c3', 'c1']);
     await key(doc.body, '1');
+    await flushHeld();
     assert.equal(writes(calls, 'answer').length, 1);
     assert.deepEqual(runCards(), ['c1'], 'the answered card leaves the list');
     assert.equal(controller!.threadKey, 'c1', 'the next one takes its place, selected');
@@ -5499,6 +5750,7 @@ test('Review run: Previous goes back to a card whatever happened to it: answered
   await withRun({ waiting: ['c1', 'c3'], advance: true, calls }, async () => {
     assert.equal(controller!.threadKey, 'c3');
     await key(doc.body, '1');
+    await flushHeld();
     assert.deepEqual(runCards(), ['c1'], 'the answered card left the list');
     // The host's way back answers first: it lists the answered card again and selects it.
     const asked: string[] = [];

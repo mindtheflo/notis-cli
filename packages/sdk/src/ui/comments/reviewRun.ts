@@ -25,11 +25,11 @@
  * in the pane.
  */
 
-import { answerHeld } from './heldAnswers';
+import { answerHeld, holdCommentAnswer } from './heldAnswers';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { CommentRecord, CommentThread } from './commentModel';
 import type { CommentController } from './useComments';
-import { useWaitingCommentThreads } from './hostPanel';
+import { hostUndoToast, useWaitingCommentThreads } from './hostPanel';
 
 // ---------- What the host tells the pane ----------
 
@@ -843,19 +843,27 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
         return;
       }
       if (key === 'z' && !event.shiftKey) {
-        // Z is the toast's Undo (a Done, a Delete) and nothing else: an option picked or a reply sent has no undo, so
-        // Z after one changes nothing, here or on the server.
-        if (!now.controller.toaster.toast?.undo) return;
+        // Z is the toast's Undo (a Done, a Delete, or a held choice answer — SPC-4240); a sent reply or an answer
+        // already sent has no undo, so Z after one changes nothing, here or on the server.
+        const host = hostUndoToast();
+        const hasHost = Boolean(host?.hasActive());
+        const hasPane = Boolean(now.controller.toaster.toast?.undo);
+        if (!hasPane && !hasHost) return;
         take();
-        const back = lastDone.current;
-        void now.controller.toaster.undo().then(() => {
-          // The Done this undid, if it is the last one: its card is selected again once it is listed.
-          view.setTimeout(() => {
-            if (!back || live.current.controller.threads.find(item => item.root.recordKey === back)?.root.status !== 'Open') return;
-            if (lastDone.current === back) lastDone.current = null;
-            if (cardOf(back)) select(back, 'previous', 'step');
-          }, 60);
-        });
+        if (hasPane) {
+          if (now.controller.toaster.toast?.undoing) return;
+          const back = lastDone.current;
+          void now.controller.toaster.undo().then(() => {
+            // The Done this undid, if it is the last one: its card is selected again once it is listed.
+            view.setTimeout(() => {
+              if (!back || live.current.controller.threads.find(item => item.root.recordKey === back)?.root.status !== 'Open') return;
+              if (lastDone.current === back) lastDone.current = null;
+              if (cardOf(back)) select(back, 'previous', 'step');
+            }, 60);
+          });
+          return;
+        }
+        void host!.undoAll();
         return;
       }
       if (!thread || event.shiftKey) return;
@@ -864,13 +872,34 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
       const ask = now.controller.canWrite ? now.asking(thread) : null;
       const reply = (other?: string) => cardOf(thread.root.recordKey)?.dispatchEvent(
         new view.CustomEvent('notis-comment-reply', { bubbles: false, detail: other ? { other } : null }));
+      const pickChoice = (choice: string) => {
+        if (!ask) return;
+        const wasWaiting = now.controller.waits(thread);
+        const askKey = ask.comment.recordKey;
+        const rootKey = thread.root.recordKey;
+        holdCommentAnswer({
+          controller: now.controller,
+          comment: ask.comment,
+          choice,
+          latestAnswer: () => {
+            const liveThread = live.current.controller.threads.find(item => item.root.recordKey === rootKey);
+            if (!liveThread) return '';
+            if (liveThread.root.recordKey === askKey) return liveThread.root.answer;
+            return liveThread.replies.find(item => item.recordKey === askKey)?.answer ?? '';
+          },
+          send: picked => {
+            const saved = live.current.controller.actions.answer(ask.comment, picked);
+            notifyReviewRunAction({ kind: 'answered', key: rootKey, saved, wasWaiting, late: true });
+          },
+        });
+      };
       // One answer per question: a key in the same instant as the one that answered is spent and sends nothing.
       if ((key === 'Enter' || /^[1-9]$/.test(key)) && ask && (now.controller.actions.answering(ask.comment.recordKey)
         || answerHeld(ask.comment.recordKey)) && !(key === 'Enter' && onControl)) { take(); return; }
       if (key === 'Enter') {
         if (onControl || !ask?.recommended) return;
         take();
-        notifyReviewRunAction({ kind: 'answered', key: thread.root.recordKey, saved: now.controller.actions.answer(ask.comment, ask.recommended) });
+        pickChoice(ask.recommended);
         return;
       }
       if (/^[1-9]$/.test(key)) {
@@ -878,10 +907,8 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
         const position = Number(key);
         if (position > ask.options.length + 1) return;
         take();
-        if (position <= ask.options.length) {
-          notifyReviewRunAction({ kind: 'answered', key: thread.root.recordKey,
-            saved: now.controller.actions.answer(ask.comment, ask.options[position - 1]!) });
-        } else reply(ask.comment.recordKey);
+        if (position <= ask.options.length) pickChoice(ask.options[position - 1]!);
+        else reply(ask.comment.recordKey);
         return;
       }
       if (key === 'r') {

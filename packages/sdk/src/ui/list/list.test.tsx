@@ -750,6 +750,89 @@ test('useToast: an Undo that ends after the page unmounts shows nothing and leav
   assert.ok(!started.includes(ACTION_TOAST_MS), 'no toast timer starts on an unmounted page');
 });
 
+test('useToast: onExpire runs once on timer end, dismiss, or replacement; never on undo or revoke (SPC-2910)', async () => {
+  const page: { toaster?: ToastController } = {};
+  function Page() {
+    const toaster = useToast();
+    page.toaster = toaster;
+    return <ActionToast toast={toaster.toast} onUndo={() => { void toaster.undo(); }} onDismiss={toaster.dismiss} />;
+  }
+  await mount(<Page />);
+  const log: string[] = [];
+
+  // Natural timer end calls onExpire once.
+  await act(async () => {
+    page.toaster!.notify('“Keep” sends in a moment.', {
+      durationMs: 30,
+      undo: () => { log.push('undo:1'); },
+      onExpire: () => { log.push('expire:1'); },
+    });
+  });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); });
+  assert.deepEqual(log, ['expire:1']);
+  assert.equal(q('.nui-toast'), null);
+
+  // Dismiss calls onExpire once; undo does not.
+  log.length = 0;
+  await act(async () => {
+    page.toaster!.notify('“Move” sends in a moment.', {
+      durationMs: 5000,
+      undo: () => { log.push('undo:2'); },
+      onExpire: () => { log.push('expire:2'); },
+    });
+  });
+  await act(async () => { page.toaster!.dismiss(); });
+  assert.deepEqual(log, ['expire:2']);
+
+  // Replacement by a non-undo toast calls onExpire once.
+  log.length = 0;
+  await act(async () => {
+    page.toaster!.notify('“Later” sends in a moment.', {
+      durationMs: 5000,
+      undo: () => { log.push('undo:3'); },
+      onExpire: () => { log.push('expire:3'); },
+    });
+  });
+  await act(async () => { page.toaster!.notify('Saved.'); });
+  assert.deepEqual(log, ['expire:3']);
+
+  // Undo runs undo and never calls onExpire.
+  log.length = 0;
+  await act(async () => {
+    page.toaster!.notify('“Cancel” sends in a moment.', {
+      durationMs: 5000,
+      undo: () => { log.push('undo:4'); },
+      onExpire: () => { log.push('expire:4'); },
+    });
+  });
+  await act(async () => { await page.toaster!.undo(); });
+  assert.deepEqual(log, ['undo:4']);
+
+  // Revoke removes its entry silently without calling undo or onExpire, leaving sibling undo entries intact.
+  log.length = 0;
+  let revokeA!: () => void;
+  let revokeB!: () => void;
+  await act(async () => {
+    revokeA = page.toaster!.notify('“A” sends in a moment.', {
+      durationMs: 5000,
+      undo: () => { log.push('undo:A'); },
+      onExpire: () => { log.push('expire:A'); },
+    });
+    revokeB = page.toaster!.notify('“B” sends in a moment.', {
+      durationMs: 5000,
+      undo: () => { log.push('undo:B'); },
+      onExpire: () => { log.push('expire:B'); },
+    });
+  });
+  assert.equal(page.toaster!.toast?.undoCount, 2);
+  await act(async () => { revokeA(); });
+  assert.equal(page.toaster!.toast?.undoCount, 1);
+  assert.deepEqual(log, []);
+  await act(async () => { revokeB(); });
+  assert.equal(q('.nui-toast'), null);
+  assert.deepEqual(log, []);
+});
+
 // ---- reader ----
 
 test('ActionToast: on a phone the toast is in the top layer while it shows, so no sheet or frame it sits in covers or cuts it; wider it stays in the page (LAY-036)', async () => {

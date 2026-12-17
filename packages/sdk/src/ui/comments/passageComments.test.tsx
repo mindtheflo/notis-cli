@@ -18,6 +18,7 @@ import {
   commentRow, memoryCommentStore, type MemoryCommentOp, type MemoryCommentStore,
 } from '../../../design-system/runtime/memoryComments';
 import { clearCommentDrafts, commentDraftKey, readCommentDraft, writeCommentDraft } from './commentDrafts';
+import { clearHeldAnswers, sendHeldAnswers } from './heldAnswers';
 import { clearCommentRoutingCache } from './useCommentRouting';
 import { CommentPageRootProvider } from './pageRoot';
 import { PASSAGE_COMMENT_EVENT, PASSAGE_MAX_QUOTE } from './passageModel';
@@ -262,6 +263,7 @@ let engine = new KeyboardEngineCore();
 async function mount(node: ReactNode, runtime: NotisRuntime) {
   if (root) await act(async () => { root!.unmount(); });
   clearCommentDrafts();
+  clearHeldAnswers();
   clearCommentRoutingCache();
   doc.body.innerHTML = '<div id="app"></div><div id="panel"></div>';
   root = createRoot(doc.getElementById('app')!);
@@ -975,6 +977,9 @@ test('An agent question in a reply shows its answer controls in the passage pane
   assert.ok(controls, 'the ask shows under the reply');
   await fire([...controls!.querySelectorAll('.nui-comment-option')].find(el => el.querySelector('.nui-comment-option-label')?.textContent === 'Plain')!,
     new dom.window.MouseEvent('click', { bubbles: true }));
+  assert.equal(calls.filter(call => call.op === 'answer').length, 0, 'held with Undo before sending (SPC-2910)');
+  await act(async () => { sendHeldAnswers(); });
+  await settle();
   assert.deepEqual(calls.at(-1), { op: 'answer', input: { id: 'q1', answer: 'Plain' } });
 });
 

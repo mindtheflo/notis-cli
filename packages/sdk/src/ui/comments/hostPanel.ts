@@ -377,3 +377,48 @@ export function useHostComposer(marker: RefObject<HTMLElement | null>, active: b
   useEffect(() => { if (name) emitComposers(); }, [name, ...watch]); // eslint-disable-line react-hooks/exhaustive-deps
   return name;
 }
+
+// ---------- Host Undo notification (LAY-035, SPC-2910) ----------
+
+/** One undoable action pushed into the host's Undo notification (the same one archiving a thread uses). */
+export interface HostUndoToastInput {
+  /** The words shown ("“Move it” sends in a moment"). */
+  label: string;
+  /** The Undo button's word ("Undo", "Annuler"). */
+  undoLabel: string;
+  /** How long this action stays undoable, in ms. */
+  durationMs?: number;
+  /** Undoes the action when the viewer presses Undo or Z. */
+  undo: () => unknown;
+  /** Called once when the hold ends without Undo (its timer ended or the notification was closed by hand). */
+  onExpire?: () => void;
+}
+
+/** The host's Undo notification queue, registered while the host's Toaster is mounted. */
+export interface HostUndoToastBridge {
+  /** Shows the action in the host's Undo notification; returns a revoke that removes it without Undo or onExpire. */
+  push(input: HostUndoToastInput): () => void;
+  /** Undoes every action still within its timer (for Z from a comment pane or review run). */
+  undoAll(): Promise<void>;
+  /** Whether the host's Undo notification currently holds any undoable action. */
+  hasActive(): boolean;
+}
+
+const undoToastStack: HostUndoToastBridge[] = [];
+
+/** Registers the host's Undo notification bridge until the returned cleanup runs. */
+export function registerHostUndoToast(bridge: HostUndoToastBridge): () => void {
+  undoToastStack.push(bridge);
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    const index = undoToastStack.lastIndexOf(bridge);
+    if (index !== -1) undoToastStack.splice(index, 1);
+  };
+}
+
+/** The active host Undo notification bridge, or null outside a host that registers one. */
+export function hostUndoToast(): HostUndoToastBridge | null {
+  return undoToastStack.length ? undoToastStack[undoToastStack.length - 1]! : null;
+}

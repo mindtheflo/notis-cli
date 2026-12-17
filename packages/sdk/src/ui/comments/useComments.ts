@@ -32,6 +32,7 @@ import {
 import { commentDraftKey, forgetCommentDraft, hasDraftContent, readCommentDraft, writeCommentDraft } from './commentDrafts';
 import { commentCopiedWords, commentWords, type CommentWordKey, type CommentWords } from './commentWords';
 import { inheritedCommentState, useCommentHandover } from './handover';
+import { useSyncHeldAnswers } from './heldAnswers';
 import { COMMENT_FOCUS_PARAM, useCommentFocusParam } from './hostComments';
 import {
   useCommentLaterAction, useCommentThreadMarks, useCommentUsageLimitAction, useWaitingCommentThreads, type CommentThreadView,
@@ -798,6 +799,7 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
     const kept = new Set(onlyKey ? onlyKey.split('\n') : []);
     return listed.filter(thread => kept.has(thread.root.recordKey));
   }, [inScope, anchors, onlyKey]);
+  useSyncHeldAnswers(threads);
   const threadsRef = useRef(threads);
   threadsRef.current = threads;
   const anchorsRef = useRef(anchors);

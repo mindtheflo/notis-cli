@@ -23,7 +23,7 @@ import { elsewhere, NO_THREAD, outsideClaim } from './useCommentRouting';
 import { COMMENT_HARNESS_NAMES, CommentHarnessLogo, isHarness } from './agentRuntime';
 import type { CommentMode } from './commentModel';
 import type { CommentController, CommentStatusView } from './useComments';
-import { commentsShadowHost, hostDrawsCommentViews, publishCommentPaneView, useWaitingCommentCount, withdrawCommentPaneView } from './hostPanel';
+import { commentsShadowHost, hostDrawsCommentViews, hostUndoToast, publishCommentPaneView, useWaitingCommentCount, withdrawCommentPaneView } from './hostPanel';
 
 export const COMMENT_MODE_ICON: Readonly<Record<CommentMode, string>> = {
   text: 'file-text', point: 'circle', box: 'square-center', items: 'copy', time: 'clock', page: 'file',
@@ -731,9 +731,16 @@ function PaneKeys({ controller, rootRef }: { controller: CommentController; root
       // Z sits above it and would take the key to undo nothing here: with the focus in the pane and its toast
       // offering Undo, Z is this pane's. A review run keeps its own Z (it selects the card again, reviewRun.ts).
       id: 'comments.undo', keys: 'z', scope: 'detail', label: SHELL_WORDS.undo, boost: PANE_UNDO_BOOST,
-      when: () => Boolean(controller.toaster.toast?.undo) && !controller.waitingFilter && focusInside(rootRef.current),
-      // A running Undo keeps the key: a second press neither undoes twice nor reaches the conversation.
-      run: () => { if (!controller.toaster.toast?.undoing) void controller.toaster.undo(); return true; },
+      when: () => (Boolean(controller.toaster.toast?.undo) || Boolean(hostUndoToast()?.hasActive())) && !controller.waitingFilter && focusInside(rootRef.current),
+      // A running Undo keeps the key: a second press neither undoes twice nor falls through to the host Undo toast.
+      run: () => {
+        if (controller.toaster.toast?.undo) {
+          if (!controller.toaster.toast.undoing) void controller.toaster.undo();
+          return true;
+        }
+        if (hostUndoToast()?.hasActive()) void hostUndoToast()!.undoAll();
+        return true;
+      },
     },
     {
       id: 'comments.advance', keys: 'mod+enter', scope: 'detail', group: 'notis', label: controller.words.nextComment,

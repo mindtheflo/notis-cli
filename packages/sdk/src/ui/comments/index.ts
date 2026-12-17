@@ -20,12 +20,14 @@ export { useCommentRouting, pickMentionText, withPickMention, type CommentRoutin
 export { commentGroupSlot, type CommentListOptions } from './paneParts';
 // What the host panel around a pane shares with it: the slots the pane leaves and the threads that wait for the viewer.
 export {
-  COMMENT_PANE_SLOTS, hostComposerAvailable, listHostComposers, registerHostComposerHost, setWaitingCommentCount,
+  COMMENT_PANE_SLOTS, hostComposerAvailable, hostUndoToast, listHostComposers, registerHostComposerHost,
+  registerHostUndoToast, setWaitingCommentCount,
   setWaitingCommentThreads, subscribeHostComposers, useWaitingCommentThreads, waitingCommentThreads,
   COMMENT_THREAD_VIEWS, COMMENT_VIEWS_ATTRIBUTE, commentThreadMarks, publishCommentPaneView, setCommentLaterAction,
   setCommentThreadMarks, setCommentUsageLimitAction, useCommentPaneView, useCommentThreadMarks, useCommentUsageLimitAction,
   type CommentLaterAction, type CommentPaneView, type CommentThreadMarks, type CommentThreadMarksInput, type CommentThreadView,
   type CommentUsageLimitAction, type HostComposerProps, type HostComposerRequest, type HostComposerTo,
+  type HostUndoToastBridge, type HostUndoToastInput,
 } from './hostPanel';
 // Usage limits on comment threads (NOT-504): the wire shapes, and the snoozed card's strip and reply line.
 export * from './usageLimitTypes';
