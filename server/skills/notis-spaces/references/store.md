@@ -1,10 +1,14 @@
 # Store publishing
 
-To share or publish a Space (or an update) in the Store, you prepare the
-submission and send its page link; the user picks the places (link, team Store,
-public Store) and presses Share. No agent tool publishes: do not search for one
-or press, simulate or script Share. Public listings go to review and Notis
-messages the publisher. Deploying the installed Space is separate ([Delivery](release.md)).
+To share or publish a Space (or an update) in the Store, prepare the submission
+first. Once `can_publish` is true, either send the submission page link so the
+user can review and press Share themselves, or — when the user explicitly asks
+or confirms which place to share to (`link`, `team` or `public`) — call
+`store_publish` with `confirmed: true`. Never share or publish without the
+user's explicit request or confirmation for that place. Link and team shares go
+live at once (`shared_link_url` holds the share link); public listings go to
+review and Notis messages the publisher. Deploying the installed Space is
+separate ([Delivery](release.md)).
 
 ## List what ships first
 
@@ -36,8 +40,16 @@ screenshots, `ships` with `shipped` and `private`, `can_publish`,
    Never real people, contacts, companies or the user's own content (invented
    first names only). Then `retake_screenshots: true` and look at them.
 4. Handle findings (below).
-5. When `can_publish` is true, say it is ready to share and give the `link`
-   with your fixes. Never say it is ready to publish or that it is published.
+5. When `can_publish` is true:
+   - If the user has not explicitly asked or confirmed which place to share to
+     (`link`, `team` or `public`), say it is ready to share and give the `link`
+     with your fixes, and offer to share it for them once they pick a place
+     (never say it is ready to publish or that it is already published).
+   - Once the user explicitly asks or confirms a place, call
+     `store_publish {submission_id, channel, request_id, confirmed: true}` (add
+     `team_id` from `submission.teams` for `team`, optional `notes`). Return
+     `shared_link_url` for `link`, the live status for `team`, or say it is in
+     review for `public`, along with the submission `portal_url`.
    Otherwise explain `blocked_reason`.
 
 ## Findings

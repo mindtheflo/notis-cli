@@ -59,7 +59,7 @@ permanent: only when the user asked, quoting them in `user_words`.
 - Build or change a Space: [View authoring](references/views.md), [Design](references/design.md), [Delivery](references/release.md); filters: [Params and declared lists](references/views.md#params-and-declared-lists).
 - Hooks, components, pieces: [SDK](references/sdk.md) ([Records and declared reads](references/sdk.md#records-and-declared-reads)); [Fixtures](references/fixtures.md); [Comments](references/comments.md); [Memory](references/memory.md).
 - Read or render a saved view or page: [Read and render](references/reading.md); pages and reports: [Reports](references/reports.md).
-- Access, sharing, lifecycle: [Platform boundaries](references/architecture.md); failures: [Troubleshooting](references/troubleshooting.md); Store submissions (the person publishes): [Store publishing](references/store.md).
+- Access, sharing, lifecycle: [Platform boundaries](references/architecture.md); failures: [Troubleshooting](references/troubleshooting.md); Store submissions (prepare and share after confirmation): [Store publishing](references/store.md).
 - Browser checks: the notis-browser-control skill (`notis://docs/notis-browser-control`).
 
 ## Three layers
@@ -120,8 +120,10 @@ links (`links` on the Skill, automation or database writer). Before any link, mo
 question about removing someone, Delete now or a Site, tell the user who gains or
 loses access and what happens to the data
 ([Consequences](references/architecture.md#consequences-to-explain-before-acting)).
-Store publishing needs the user's explicit authority; only the submission page's
-Share button publishes.
+Store publishing needs the user's explicit authority: prepare the submission
+first, then either send its page link so they can press Share themselves, or
+call `store_publish` with `confirmed: true` once they explicitly ask or confirm
+which place to share to (`link`, `team` or `public`).
 
 ## Install a shared Space
 
