@@ -99,6 +99,12 @@ not hand-roll what a piece already does well. A piece you rewrite stops receivin
 - A Space updates in place (same Space ID), never as a new Space or Store copy.
 - No credentials or private data in source or fixtures.
 
+## Storage
+
+- **Records and persistent files** go to Notis Databases or R2 (`LOCAL_NOTIS_FILES`), never the Cloud Computer root disk.
+- **Git repositories and worktrees** live in Coding `workspaces/`, never inside a non-coding Space folder.
+- **Temporary build and cache artifacts** go to `/var/tmp` scratch so Boat snapshots stay small.
+
 ## Author and deliver
 
 1. Read the exact Space (a name is not identity) and `notis spaces pull` it,
