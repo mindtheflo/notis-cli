@@ -641,6 +641,12 @@ export interface SpaceCloudComputerDeclaration {
    * `'space'`: a dedicated clean Space sandbox. Omitted: the platform default for the Space owner.
    */
   scope?: 'viewer' | 'space';
+  /**
+   * Optional starting sandbox size hint for this Space (`'auto'` starts on Small and scales up on demand;
+   * `'small' | 'default' | 'large' | 'xlarge'` requests a minimum tier). The Space owner's per-Space
+   * compute setting overrides this hint.
+   */
+  size?: 'auto' | 'small' | 'default' | 'large' | 'xlarge';
 }
 export type SpaceCloudComputerJobOperation = 'job.status' | 'job.logs' | 'job.cancel';
 /** A direct transfer session: the host uses these for `upload({ file })`; a page never calls them itself. */
