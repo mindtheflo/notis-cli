@@ -206,9 +206,16 @@ export function runScrubbedCommand(argv, env, variables, { stdout = process.stdo
 
 function formatKeyLine(key) {
   const tail = key.last_four ? `••••${key.last_four}` : '••••';
-  const scope = Array.isArray(key.links) && key.links.length
-    ? key.links.map(l => l.space_name || l.space_id).join(', ')
-    : (key.repository ? `repo:${key.repository}` : 'Only me');
+  const scopes = [];
+  if (Array.isArray(key.links) && key.links.length) {
+    scopes.push(...key.links.map(l => l.space_name || l.space_id));
+  }
+  if (Array.isArray(key.repositories) && key.repositories.length) {
+    scopes.push(...key.repositories.map(r => `repo:${r.repository}`));
+  } else if (key.repository) {
+    scopes.push(`repo:${key.repository}`);
+  }
+  const scope = scopes.length ? scopes.join(', ') : 'Only me';
   return `${key.name}  ${tail}  [${scope}]  ${key.id}`;
 }
 
@@ -226,12 +233,12 @@ async function resolveKeyIdByNameOrId(ctx, keyArg) {
 
 export const vaultCommandSpecs = [{
   command_path: ['vault', 'list'],
-  summary: 'List your Vault keys (personal, Space-linked, and repository secrets). Values are never shown.',
+  summary: 'List your Vault keys (personal, Space-linked, and repository-linked). Values are never shown.',
   when_to_use: 'Inspect stored Vault key names, masked last four characters, and linked Spaces or repositories.',
   args_schema: {
     options: [
       { flags: '--space <space_id>', description: 'Filter to keys linked to this Space.' },
-      { flags: '--repository <name>', description: 'Filter repository secrets to this repository.' },
+      { flags: '--repository <name>', description: 'Filter to keys linked to this repository.' },
     ],
   },
   examples: ['notis vault list', 'notis vault list --repository notis'],
@@ -259,17 +266,21 @@ export const vaultCommandSpecs = [{
 }, {
   command_path: ['vault', 'set'],
   summary: 'Store or replace a Vault key, encrypted. Reads from hidden prompt, --stdin or --file (never an argument).',
-  when_to_use: 'Save a personal or Space-linked API key into Notis Vault without putting the secret in shell history.',
+  when_to_use: 'Save a personal, Space-linked, or repository-linked API key into Notis Vault without putting the secret in shell history.',
   args_schema: {
     arguments: [{ token: '<name>', key: 'name', description: 'Variable name, such as STRIPE_SECRET_KEY.' }],
     options: [
       { flags: '--space <space_id>', description: 'Link the key to this Space.' },
+      { flags: '--repository <name>', description: 'Link the key to this repository.' },
       { flags: '--description <text>', description: 'Short note describing what this key is for.' },
       { flags: '--stdin', description: 'Read the secret value from standard input.' },
       { flags: '--file <path>', description: 'Read the secret value from a file.' },
     ],
   },
-  examples: ['notis vault set STRIPE_SECRET_KEY', 'printf %s "$KEY" | notis vault set STRIPE_SECRET_KEY --stdin'],
+  examples: [
+    'notis vault set STRIPE_SECRET_KEY',
+    'printf %s "$KEY" | notis vault set STRIPE_SECRET_KEY --repository notis --stdin',
+  ],
   mutates: true, idempotent: true, require_auth: true,
   backend_call: { type: 'http', path: PATH },
   async handler(ctx) {
@@ -282,6 +293,7 @@ export const vaultCommandSpecs = [{
       name,
       value,
       ...(ctx.options.space ? { space_id: ctx.options.space } : {}),
+      ...(ctx.options.repository ? { repository: ctx.options.repository } : {}),
       ...(ctx.options.description ? { description: ctx.options.description } : {}),
       source: 'cli',
     });
@@ -295,58 +307,76 @@ export const vaultCommandSpecs = [{
   },
 }, {
   command_path: ['vault', 'link'],
-  summary: 'Link an existing Vault key to a Space you edit.',
-  when_to_use: 'Share a stored Vault key with a Space so its commands or functions can use it.',
+  summary: 'Link an existing Vault key to a Space you edit or a repository.',
+  when_to_use: 'Share a stored Vault key with a Space or repository so its commands or functions can use it.',
   args_schema: {
     arguments: [
       { token: '<key>', key: 'key', description: 'Vault key name or UUID.' },
-      { token: '<space_id>', key: 'space_id', description: 'Space UUID to link.' },
+      { token: '[space_id]', key: 'space_id', description: 'Space UUID to link (omit when using --repository).' },
     ],
-    options: [{ flags: '--alias <name>', description: 'Optional variable name inside that Space.' }],
+    options: [
+      { flags: '--repository <name>', description: 'Repository short name to link instead of a Space.' },
+      { flags: '--alias <name>', description: 'Optional variable name inside that Space or repository.' },
+    ],
   },
-  examples: ['notis vault link STRIPE_SECRET_KEY <space_id>'],
+  examples: ['notis vault link STRIPE_SECRET_KEY <space_id>', 'notis vault link STRIPE_SECRET_KEY --repository notis'],
   mutates: true, idempotent: true, require_auth: true,
   backend_call: { type: 'http', path: PATH },
   async handler(ctx) {
     const keyId = await resolveKeyIdByNameOrId(ctx, ctx.args.key);
     const spaceId = String(ctx.args.space_id || '').trim();
-    if (!spaceId) throw usageError('Provide <space_id>.');
+    const repository = String(ctx.options.repository || '').trim();
+    if (spaceId && repository) throw usageError('Pass either <space_id> or --repository <name>, not both.');
+    if (!spaceId && !repository) throw usageError('Provide <space_id> or --repository <name>.');
     const { payload, requestId } = await call(ctx, {
       action: 'link',
       key_id: keyId,
-      space_id: spaceId,
+      ...(spaceId ? { space_id: spaceId } : { repository }),
       ...(ctx.options.alias ? { alias: ctx.options.alias } : {}),
     });
     return ctx.output.emitSuccess({
       command: 'vault link',
       data: payload,
       meta: { mutating: true, request_id: requestId },
-      humanSummary: `Linked ${ctx.args.key} to Space ${spaceId}.`,
+      humanSummary: spaceId
+        ? `Linked ${ctx.args.key} to Space ${spaceId}.`
+        : `Linked ${ctx.args.key} to repository ${repository}.`,
     });
   },
 }, {
   command_path: ['vault', 'unlink'],
-  summary: 'Unlink a Vault key from a Space.',
-  when_to_use: 'Remove a Space’s access to a Vault key without deleting the key itself.',
+  summary: 'Unlink a Vault key from a Space or a repository.',
+  when_to_use: 'Remove a Space or repository’s access to a Vault key without deleting the key itself.',
   args_schema: {
     arguments: [
       { token: '<key>', key: 'key', description: 'Vault key name or UUID.' },
-      { token: '<space_id>', key: 'space_id', description: 'Space UUID to unlink.' },
+      { token: '[space_id]', key: 'space_id', description: 'Space UUID to unlink (omit when using --repository).' },
+    ],
+    options: [
+      { flags: '--repository <name>', description: 'Repository short name to unlink instead of a Space.' },
     ],
   },
-  examples: ['notis vault unlink STRIPE_SECRET_KEY <space_id>'],
+  examples: ['notis vault unlink STRIPE_SECRET_KEY <space_id>', 'notis vault unlink STRIPE_SECRET_KEY --repository notis'],
   mutates: true, idempotent: true, require_auth: true,
   backend_call: { type: 'http', path: PATH },
   async handler(ctx) {
     const keyId = await resolveKeyIdByNameOrId(ctx, ctx.args.key);
     const spaceId = String(ctx.args.space_id || '').trim();
-    if (!spaceId) throw usageError('Provide <space_id>.');
-    const { payload, requestId } = await call(ctx, { action: 'unlink', key_id: keyId, space_id: spaceId });
+    const repository = String(ctx.options.repository || '').trim();
+    if (spaceId && repository) throw usageError('Pass either <space_id> or --repository <name>, not both.');
+    if (!spaceId && !repository) throw usageError('Provide <space_id> or --repository <name>.');
+    const { payload, requestId } = await call(ctx, {
+      action: 'unlink',
+      key_id: keyId,
+      ...(spaceId ? { space_id: spaceId } : { repository }),
+    });
     return ctx.output.emitSuccess({
       command: 'vault unlink',
       data: payload,
       meta: { mutating: true, request_id: requestId },
-      humanSummary: `Unlinked ${ctx.args.key} from Space ${spaceId}.`,
+      humanSummary: spaceId
+        ? `Unlinked ${ctx.args.key} from Space ${spaceId}.`
+        : `Unlinked ${ctx.args.key} from repository ${repository}.`,
     });
   },
 }, {
@@ -364,9 +394,11 @@ export const vaultCommandSpecs = [{
     if (!ctx.options.yes) throw usageError('Permanent deletion cannot be undone. Re-run with --yes to confirm.');
     const keyId = await resolveKeyIdByNameOrId(ctx, ctx.args.key);
     const { payload, requestId } = await call(ctx, { action: 'delete', key_id: keyId });
-    const affected = Array.isArray(payload?.affected_spaces) && payload.affected_spaces.length
-      ? ` (unlinked from: ${payload.affected_spaces.map(s => s.space_name).join(', ')})`
-      : '';
+    const unlinkedNames = [
+      ...(Array.isArray(payload?.affected_spaces) ? payload.affected_spaces.map(s => s.space_name) : []),
+      ...(Array.isArray(payload?.affected_repositories) ? payload.affected_repositories.map(r => `repo:${r.repository}`) : []),
+    ];
+    const affected = unlinkedNames.length ? ` (unlinked from: ${unlinkedNames.join(', ')})` : '';
     return ctx.output.emitSuccess({
       command: 'vault delete',
       data: payload,
@@ -438,29 +470,30 @@ export const vaultCommandSpecs = [{
   },
 }, {
   command_path: ['vault', 'run'],
-  summary: 'Run a command with named Vault keys injected into its environment and scrubbed stdout/stderr.',
+  summary: 'Run a command with named Vault keys (or all keys for a repository) injected into its environment and scrubbed stdout/stderr.',
   when_to_use: 'Execute any local or Cloud Computer command needing Vault keys without writing secrets to disk or leaking them to output.',
   args_schema: {
     arguments: [{ token: '[command...]', key: 'command', description: 'Command and arguments after --.' }],
     options: [
-      { flags: '--key <names>', description: 'Comma-separated Vault key names to inject (repeatable).', collect: true },
+      { flags: '--key <names>', description: 'Comma-separated Vault key names to inject (repeatable). Optional when --repository is given.', collect: true },
       { flags: '--space <space_id>', description: 'Resolve Space-linked keys for this Space.' },
-      { flags: '--repository <name>', description: 'Also resolve repository secrets from this repository.' },
+      { flags: '--repository <name>', description: 'Resolve keys linked to this repository (all of them when --key is omitted).' },
     ],
   },
-  examples: ['notis vault run --key STRIPE_SECRET_KEY -- python sync.py'],
+  examples: ['notis vault run --key STRIPE_SECRET_KEY -- python sync.py', 'notis vault run --repository notis -- npm test'],
   mutates: false, idempotent: true, require_auth: true,
   backend_call: { type: 'http', path: PATH },
   async handler(ctx) {
     const keys = splitCsv(ctx.options.key);
-    if (!keys.length) throw usageError('Pass --key KEY_NAME (or comma-separated names).');
+    const repository = String(ctx.options.repository || '').trim();
+    if (!keys.length && !repository) throw usageError('Pass --key KEY_NAME (or --repository <name>).');
     const argv = Array.isArray(ctx.args.command) ? ctx.args.command.map(String) : [];
     if (!argv.length) throw usageError('Give the command after --, e.g. notis vault run --key STRIPE_SECRET_KEY -- python sync.py');
     const { payload } = await call(ctx, {
       action: 'resolve',
       keys,
       ...(ctx.options.space ? { space_id: ctx.options.space } : {}),
-      ...(ctx.options.repository ? { repository: ctx.options.repository } : {}),
+      ...(repository ? { repository, ...(keys.length ? {} : { all_repository: true }) } : {}),
       machine: 'cli',
       command_preview: argv.join(' ').slice(0, 80),
     });
@@ -472,26 +505,27 @@ export const vaultCommandSpecs = [{
   },
 }, {
   command_path: ['vault', 'env'],
-  summary: 'Start an interactive subshell with named Vault keys in its environment (values are never printed).',
+  summary: 'Start an interactive subshell with named Vault keys (or all keys for a repository) in its environment (values are never printed).',
   when_to_use: 'Open a temporary shell session preloaded with specific Vault keys without writing a .env file.',
   args_schema: {
     options: [
-      { flags: '--key <names>', description: 'Comma-separated Vault key names to inject (repeatable).', collect: true },
+      { flags: '--key <names>', description: 'Comma-separated Vault key names to inject (repeatable). Optional when --repository is given.', collect: true },
       { flags: '--space <space_id>', description: 'Resolve Space-linked keys for this Space.' },
-      { flags: '--repository <name>', description: 'Also resolve repository secrets from this repository.' },
+      { flags: '--repository <name>', description: 'Resolve keys linked to this repository (all of them when --key is omitted).' },
     ],
   },
-  examples: ['notis vault env --key STRIPE_SECRET_KEY,RESEND_API_KEY'],
+  examples: ['notis vault env --key STRIPE_SECRET_KEY,RESEND_API_KEY', 'notis vault env --repository notis'],
   mutates: false, idempotent: true, require_auth: true,
   backend_call: { type: 'http', path: PATH },
   async handler(ctx) {
     const keys = splitCsv(ctx.options.key);
-    if (!keys.length) throw usageError('Pass --key KEY_NAME (or comma-separated names).');
+    const repository = String(ctx.options.repository || '').trim();
+    if (!keys.length && !repository) throw usageError('Pass --key KEY_NAME (or --repository <name>).');
     const { payload } = await call(ctx, {
       action: 'resolve',
       keys,
       ...(ctx.options.space ? { space_id: ctx.options.space } : {}),
-      ...(ctx.options.repository ? { repository: ctx.options.repository } : {}),
+      ...(repository ? { repository, ...(keys.length ? {} : { all_repository: true }) } : {}),
       machine: 'cli',
       command_preview: 'interactive vault subshell',
     });

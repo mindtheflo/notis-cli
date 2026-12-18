@@ -62,3 +62,15 @@ test('runScrubbedCommand scrubs a secret split across stdout chunks and flushes 
   assert.equal(combined.includes(secret), false);
   assert.match(combined, /head:MY_KEY hidden:tail/);
 });
+
+test('vault set, link, and unlink expose --repository option for unified repository keys', () => {
+  for (const name of ['vault set', 'vault link', 'vault unlink']) {
+    const spec = vaultCommandSpecs.find(s => s.command_path.join(' ') === name);
+    const repoOpt = spec.args_schema.options.find(o => o.flags.startsWith('--repository'));
+    assert.ok(repoOpt, `${name} should accept --repository <name>`);
+  }
+  const linkSpec = vaultCommandSpecs.find(s => s.command_path.join(' ') === 'vault link');
+  const unlinkSpec = vaultCommandSpecs.find(s => s.command_path.join(' ') === 'vault unlink');
+  assert.equal(linkSpec.args_schema.arguments[1].token, '[space_id]');
+  assert.equal(unlinkSpec.args_schema.arguments[1].token, '[space_id]');
+});
