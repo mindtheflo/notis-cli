@@ -9,9 +9,18 @@
 
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { constants } from 'node:os';
+import { constants, hostname } from 'node:os';
+import { resolve } from 'node:path';
 import { httpRequest } from '../runtime/transport.js';
 import { usageError } from '../runtime/errors.js';
+import {
+  applySyncResponseLocally,
+  buildSyncPayloadFiles,
+  defaultSyncMode,
+  discoverEnvFiles,
+  formatSyncHumanSummary,
+  listTrackedEnvPatterns,
+} from '../lib/env-file-sync.js';
 
 const PATH = '/repository_secrets';
 const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
@@ -168,4 +177,93 @@ export const repositorySecretsCommandSpecs = [{
     const env = { ...process.env, ...variables, NOTIS_REPOSITORY_SECRET_NAMES: keys.join(',') };
     return runWithEnvironment(argv, env);
   },
+}, {
+  command_path: ['repository-secrets', 'sync'],
+  summary: 'Append-only, hash-diffed sync of local .env* files with Notis Vault (never prints values).',
+  when_to_use: 'Keep local Mac .env files, Notis Vault, and Cloud Computer workspaces in sync. Defaults to two-way append-only on local machines and pull-only on Cloud Computer sandboxes.',
+  args_schema: {
+    options: [
+      repositoryOption,
+      { flags: '--dir <path>', description: 'Repository checkout directory to sync (default: current directory).' },
+      { flags: '--mode <mode>', description: 'Sync direction: sync (two-way append-only), pull (Vault -> local only), or push (local -> Vault only).' },
+      { flags: '--prefer <side>', description: 'Conflict policy for differing values: none (default, keep both), local (overwrite Vault), or vault (overwrite local).' },
+      { flags: '--file <path>', description: 'Sync only specific relative .env path(s), repeatable (e.g. server/.env).', collect: true },
+    ],
+  },
+  examples: [
+    'notis repository-secrets sync --repository notis',
+    'notis repository-secrets sync --repository notis --mode pull --file server/.env',
+    'notis repository-secrets sync --repository notis --prefer local',
+  ],
+  mutates: true, idempotent: true, require_auth: true,
+  backend_call: { type: 'http', path: PATH },
+  async handler(ctx) {
+    return runEnvFileSyncCommand(ctx, 'repository-secrets sync');
+  },
 }];
+
+function normalizeFileList(raw) {
+  if (!raw) return [];
+  const items = Array.isArray(raw) ? raw : [raw];
+  return items
+    .flatMap(entry => String(entry).split(','))
+    .map(part => part.trim().replace(/\\/g, '/').replace(/^(?:\.\/)+/, ''))
+    .filter(Boolean);
+}
+
+export async function runEnvFileSyncCommand(ctx, commandName = 'repository-secrets sync') {
+  const repository = String(ctx.options.repository || '').trim();
+  if (!repository) throw usageError('Pass --repository <name>.');
+  const mode = String(ctx.options.mode || defaultSyncMode()).trim().toLowerCase();
+  if (!['sync', 'pull', 'push'].includes(mode)) throw usageError('Pass --mode sync, pull, or push.');
+  const prefer = String(ctx.options.prefer || 'none').trim().toLowerCase();
+  if (!['none', 'local', 'vault'].includes(prefer)) throw usageError('Pass --prefer none, local, or vault.');
+  const dir = resolve(ctx.options.dir || process.cwd());
+  const onlyFiles = normalizeFileList(ctx.options.file);
+
+  const { files: discovered, gitError } = discoverEnvFiles(dir, { onlyFiles: onlyFiles.length ? onlyFiles : null });
+  const includeLines = mode === 'sync' || mode === 'push';
+  const payloadFiles = buildSyncPayloadFiles(dir, discovered, { includeLines });
+  const skip = listTrackedEnvPatterns(dir);
+
+  const { payload, requestId } = await call(ctx, {
+    action: 'sync_env_files',
+    repository,
+    mode,
+    prefer,
+    files: payloadFiles,
+    skip,
+    ...(onlyFiles.length ? { only_files: onlyFiles } : {}),
+    machine: hostname().slice(0, 40) || 'cli',
+  });
+
+  const localResult = (mode === 'sync' || mode === 'pull')
+    ? applySyncResponseLocally(dir, payload)
+    : { pulled: {}, replacedLocal: {}, waiting: {}, gitError: false };
+
+  // Strip raw values before emitting JSON or human output (names and counts only).
+  const safeData = {
+    status: 'success',
+    scope: payload?.scope || null,
+    repository,
+    mode,
+    prefer,
+    dir,
+    pushed: payload?.pushed || {},
+    replaced_in_vault: payload?.replaced_in_vault || {},
+    pulled: localResult.pulled,
+    replaced_local: localResult.replacedLocal,
+    differ: payload?.differ || {},
+    refused: payload?.refused || {},
+    waiting: localResult.waiting,
+    skipped_files: payload?.skipped_files || [],
+    git_error: Boolean(gitError || localResult.gitError),
+  };
+
+  return ctx.output.emitSuccess({
+    command: commandName,
+    data: safeData,
+    meta: { mutating: mode !== 'pull', request_id: requestId },
+    humanSummary: formatSyncHumanSummary(safeData),
+  });
+}

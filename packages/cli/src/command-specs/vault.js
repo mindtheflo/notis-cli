@@ -15,6 +15,7 @@ import { readFileSync } from 'node:fs';
 import { constants } from 'node:os';
 import { httpRequest } from '../runtime/transport.js';
 import { usageError } from '../runtime/errors.js';
+import { runEnvFileSyncCommand } from './repository-secrets.js';
 
 const PATH = '/vault';
 const KEY_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
@@ -576,5 +577,28 @@ export const vaultCommandSpecs = [{
       meta: { mutating: false, request_id: requestId },
       humanSummary: summary,
     });
+  },
+}, {
+  command_path: ['vault', 'sync-env'],
+  summary: 'Append-only, hash-diffed sync of local .env* files with Notis Vault (never prints values).',
+  when_to_use: 'Keep local .env files, Notis Vault, and Cloud Computer workspaces in sync. Defaults to two-way append-only locally and pull-only on Cloud Computer sandboxes.',
+  args_schema: {
+    options: [
+      { flags: '--repository <name>', description: 'Repository short name, such as notis.' },
+      { flags: '--dir <path>', description: 'Repository checkout directory to sync (default: current directory).' },
+      { flags: '--mode <mode>', description: 'Sync direction: sync (two-way append-only), pull (Vault -> local only), or push (local -> Vault only).' },
+      { flags: '--prefer <side>', description: 'Conflict policy for differing values: none (default, keep both), local (overwrite Vault), or vault (overwrite local).' },
+      { flags: '--file <path>', description: 'Sync only specific relative .env path(s), repeatable (e.g. server/.env).', collect: true },
+    ],
+  },
+  examples: [
+    'notis vault sync-env --repository notis',
+    'notis vault sync-env --repository notis --mode pull --file server/.env',
+    'notis vault sync-env --repository notis --prefer local',
+  ],
+  mutates: true, idempotent: true, require_auth: true,
+  backend_call: { type: 'http', path: '/repository_secrets' },
+  async handler(ctx) {
+    return runEnvFileSyncCommand(ctx, 'vault sync-env');
   },
 }];

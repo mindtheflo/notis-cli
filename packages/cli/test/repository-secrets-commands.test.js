@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, lstatSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { COMMAND_SPECS, GROUP_SUMMARIES } from '../src/command-specs/index.js';
@@ -66,10 +66,10 @@ async function runCli(answer, args) {
   }
 }
 
-test('repository-secrets is its own group with list, set, delete and exec, and no deliver', () => {
+test('repository-secrets is its own group with list, set, delete, exec and sync, and no deliver', () => {
   assert.ok(GROUP_SUMMARIES['repository-secrets']);
   const paths = COMMAND_SPECS.filter(spec => spec.command_path[0] === 'repository-secrets').map(spec => spec.command_path[1]);
-  assert.deepEqual(paths.sort(), ['delete', 'exec', 'list', 'set']);
+  assert.deepEqual(paths.sort(), ['delete', 'exec', 'list', 'set', 'sync']);
 });
 
 test('set reads the env file here and posts it to /repository_secrets, never to the tool pipeline or the summary', async t => {
@@ -141,4 +141,88 @@ test('exec needs a repository and a command', async () => {
   await assert.rejects(bare.spec.handler(bare), /--repository/);
   const ctx = context('repository-secrets exec', { options: { repository: 'notis' }, args: { command: [] } });
   await assert.rejects(ctx.spec.handler(ctx), /after --/);
+});
+
+test('sync appends Vault keys locally, preserves symlinks, skips backups/per-machine keys and prints no values', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'repo-secrets-sync-'));
+  const sharedDir = mkdtempSync(join(tmpdir(), 'repo-secrets-shared-'));
+  mkdirSync(join(dir, 'server'), { recursive: true });
+  mkdirSync(join(dir, 'portal'), { recursive: true });
+  const realEnv = join(sharedDir, 'server.env');
+  writeFileSync(realEnv, '# header\nLOCAL_KEY=sk_test_PLANTED_local\nNOTIS_CODING_ACCOUNT_KEYS=local-only\n', { mode: 0o600 });
+  symlinkSync(realEnv, join(dir, 'server', '.env'));
+  writeFileSync(join(dir, 'server', '.env.bak'), 'BAK=ignore\n');
+
+  const calls = mockServer(t, {
+    status: 'success',
+    scope: 'team',
+    repository: 'notis',
+    mode: 'sync',
+    prefer: 'none',
+    pushed: { 'server/.env': ['LOCAL_KEY'] },
+    replaced_in_vault: {},
+    pull: {
+      'server/.env': { VAULT_KEY: 'VAULT_KEY=sk_test_PLANTED_from_vault\n' },
+      'portal/.env': { NEXT_PUBLIC_APP: 'NEXT_PUBLIC_APP=portal-val\n' },
+    },
+    replace_local: {},
+    differ: {},
+    refused: {},
+    skipped_files: [],
+  });
+
+  const ctx = context('repository-secrets sync', { options: { repository: 'notis', dir, mode: 'sync' } });
+  const result = await ctx.spec.handler(ctx);
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.action, 'sync_env_files');
+  assert.equal(calls[0].body.mode, 'sync');
+  // Backup file and per-machine key never sent.
+  assert.equal(Object.prototype.hasOwnProperty.call(calls[0].body.files, 'server/.env.bak'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(calls[0].body.files['server/.env'].entries, 'NOTIS_CODING_ACCOUNT_KEYS'), false);
+  assert.ok(calls[0].body.files['server/.env'].entries.LOCAL_KEY.line);
+
+  // Symlink preserved and its real target received VAULT_KEY without losing comments or LOCAL_KEY.
+  assert.equal(lstatSync(join(dir, 'server', '.env')).isSymbolicLink(), true);
+  const updatedReal = readFileSync(realEnv, 'utf8');
+  assert.match(updatedReal, /^# header\nLOCAL_KEY=sk_test_PLANTED_local\n/);
+  assert.match(updatedReal, /VAULT_KEY=sk_test_PLANTED_from_vault\n/);
+  assert.equal(readFileSync(join(dir, 'portal', '.env'), 'utf8'), 'NEXT_PUBLIC_APP=portal-val\n');
+
+  // Output never leaks secret values.
+  assert.doesNotMatch(JSON.stringify(result), /PLANTED|portal-val/);
+  assert.deepEqual(result.data.pushed, { 'server/.env': ['LOCAL_KEY'] });
+  assert.deepEqual(result.data.pulled, { 'portal/.env': ['NEXT_PUBLIC_APP'], 'server/.env': ['VAULT_KEY'] });
+});
+
+test('sync in pull mode sends hashes only (never local values)', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'repo-secrets-pull-'));
+  mkdirSync(join(dir, 'server'), { recursive: true });
+  writeFileSync(join(dir, 'server', '.env'), 'ONLY_LOCAL=sk_test_PLANTED_never_sent\n');
+  const calls = mockServer(t, {
+    status: 'success', scope: 'team', repository: 'notis', mode: 'pull', prefer: 'none',
+    pushed: {}, replaced_in_vault: {}, pull: {}, replace_local: {}, differ: {}, refused: {}, skipped_files: [],
+  });
+  const ctx = context('repository-secrets sync', { options: { repository: 'notis', dir, mode: 'pull' } });
+  await ctx.spec.handler(ctx);
+  const sentEntry = calls[0].body.files['server/.env'].entries.ONLY_LOCAL;
+  assert.ok(sentEntry.hash);
+  assert.equal(sentEntry.line, undefined);
+  assert.doesNotMatch(JSON.stringify(calls[0].body), /PLANTED/);
+});
+
+test('sync replace_local skips keys absent on disk without false replaced_local reporting', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'repo-secrets-replace-absent-'));
+  mkdirSync(join(dir, 'server'), { recursive: true });
+  writeFileSync(join(dir, 'server', '.env'), 'EXISTING=1\n');
+  mockServer(t, {
+    status: 'success', scope: 'team', repository: 'notis', mode: 'sync', prefer: 'vault',
+    pushed: {}, replaced_in_vault: {}, pull: {},
+    replace_local: { 'server/.env': { GONE_KEY: 'GONE_KEY=2\n' } },
+    differ: {}, refused: {}, skipped_files: [],
+  });
+  const ctx = context('repository-secrets sync', { options: { repository: 'notis', dir, mode: 'sync', prefer: 'vault' } });
+  const result = await ctx.spec.handler(ctx);
+  assert.deepEqual(result.data.replaced_local, {});
+  assert.equal(readFileSync(join(dir, 'server', '.env'), 'utf8'), 'EXISTING=1\n');
 });

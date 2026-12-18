@@ -1452,6 +1452,24 @@ Examples:
 - `npx --package @notis_ai/cli@latest -- notis repository-secrets exec --repository notis -- ./dev.sh`
 - `npx --package @notis_ai/cli@latest -- notis repository-secrets exec --repository web -- npm run dev`
 
+### `npx --package @notis_ai/cli@latest -- notis repository-secrets sync`
+
+Append-only, hash-diffed sync of local .env* files with Notis Vault (never prints values).
+
+When to use: Keep local Mac .env files, Notis Vault, and Cloud Computer workspaces in sync. Defaults to two-way append-only on local machines and pull-only on Cloud Computer sandboxes.
+
+Options:
+- `--repository <name>` — The repository's short name, such as notis.
+- `--dir <path>` — Repository checkout directory to sync (default: current directory).
+- `--mode <mode>` — Sync direction: sync (two-way append-only), pull (Vault -> local only), or push (local -> Vault only).
+- `--prefer <side>` — Conflict policy for differing values: none (default, keep both), local (overwrite Vault), or vault (overwrite local).
+- `--file <path>` — Sync only specific relative .env path(s), repeatable (e.g. server/.env).
+
+Examples:
+- `npx --package @notis_ai/cli@latest -- notis repository-secrets sync --repository notis`
+- `npx --package @notis_ai/cli@latest -- notis repository-secrets sync --repository notis --mode pull --file server/.env`
+- `npx --package @notis_ai/cli@latest -- notis repository-secrets sync --repository notis --prefer local`
+
 
 ## Generic Tools
 
