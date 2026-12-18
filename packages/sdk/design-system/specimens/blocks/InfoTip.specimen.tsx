@@ -36,6 +36,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'in-a-figure',
+      review: false,
       label: 'In a StatRow figure, through `about`',
       render: ({ lang }) => <StatRow metrics={figures(lang)} compare="none" locale={lang} />,
     },

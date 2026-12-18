@@ -111,6 +111,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'line-year',
+      review: false,
       label: 'Line over 90 days by week against the same weeks last year, in thousands',
       render: ({ lang }) => {
         const metric = metricOf('messages');
@@ -124,6 +125,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'area-reader',
+      review: false,
       label: 'Area at 180 px with no comparison, as a reader page shows it (deck composition d)',
       render: ({ lang }) => {
         const metric = metricOf('active');
@@ -137,11 +139,13 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'series',
+      review: false,
       label: 'Three series as lines, one per channel',
       render: ({ lang }) => <Pad><Channels lang={lang} /></Pad>,
     },
     {
       id: 'series-bars',
+      review: false,
       label: 'Three series as bars over two weeks (only a single series dims past bars)',
       render: ({ lang }) => <Pad><Channels lang={lang} kind="bar" /></Pad>,
     },
@@ -158,6 +162,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'diverging',
+      review: false,
       label: 'Values above and below zero: the scale reaches under zero, with a line at zero',
       render: ({ lang }) => (
         <Pad>
@@ -168,6 +173,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'today-hours',
+      review: false,
       label: 'Today by hour against yesterday: the hours to come are empty',
       render: ({ lang }) => (
         <Pad>
@@ -178,6 +184,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'long-labels',
+      review: false,
       label: 'Series with long names: the legend wraps',
       render: ({ lang }) => (
         <Pad>
@@ -192,12 +199,14 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'horizontal-stacked-narrow',
+      review: false,
       label: 'Narrow (390): stacked horizontal bars, the axis keeps 40% at most and cuts what still does not fit',
       width: 390,
       render: ({ lang }) => <Pad><Asks lang={lang} stacked /></Pad>,
     },
     {
       id: 'empty-period',
+      review: false,
       label: 'Empty: nothing recorded in the period, every bin at zero',
       render: ({ lang }) => (
         <Pad>
@@ -207,11 +216,13 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'no-rows',
+      review: false,
       label: 'Empty: no rows at all',
       render: ({ lang }) => <Pad><Chart kind="line" data={[]} title={metricOf('spaces').label} locale={lang} /></Pad>,
     },
     {
       id: 'tooltip',
+      review: false,
       label: 'Hover on a bar: it lights up and the tooltip names the day and both values',
       height: 320,
       render: ({ lang }) => <Pad><Signups lang={lang} /></Pad>,
@@ -219,6 +230,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'tooltip-series',
+      review: false,
       label: 'Hover on a line chart with three series',
       height: 340,
       render: ({ lang }) => <Pad><Channels lang={lang} /></Pad>,
@@ -232,6 +244,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'data-table',
+      review: false,
       label: 'The hidden data table view Markdown reads, drawn in full under the chart',
       render: ({ lang }) => (
         <Pad className="grid gap-4">

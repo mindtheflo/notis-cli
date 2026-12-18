@@ -278,6 +278,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'composed-hover',
+      review: false,
       label: 'Hover: the toolkit tooltip names the day and each channel',
       height: 380,
       render: ({ lang }) => <Pad><Composed lang={lang} /></Pad>,
@@ -285,16 +286,19 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'lines',
+      review: false,
       label: 'A line chart, one line per channel',
       render: ({ lang }) => <Pad><Lines lang={lang} /></Pad>,
     },
     {
       id: 'stacked-areas',
+      review: false,
       label: 'Stacked areas',
       render: ({ lang }) => <Pad><StackedAreas lang={lang} /></Pad>,
     },
     {
       id: 'bar-cells',
+      review: false,
       label: 'Horizontal bars, each coloured by its own Cell',
       render: ({ lang }) => <Pad><ShareBars lang={lang} /></Pad>,
     },
@@ -310,6 +314,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'tooltip-options',
+      review: false,
       label: 'Tooltip box held open: dot, line and dashed indicators, no label, no indicator',
       height: 520,
       render: ({ lang }) => (
@@ -324,6 +329,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'chart-style',
+      review: false,
       label: 'ChartStyle alone: the colour variables it defines for a [data-chart] box',
       render: ({ lang }) => (
         <Pad>
@@ -338,6 +344,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'legend-long',
+      review: false,
       label: 'Legend with long names and config icons: it wraps',
       render: ({ lang }) => {
         const config = channelConfig(lang, true);
@@ -364,6 +371,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'empty',
+      review: false,
       label: 'Empty: no rows, the grid and the legend have nothing to draw',
       render: ({ lang }) => (
         <Pad className="grid gap-2">
@@ -383,6 +391,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'default-ratio',
+      review: false,
       label: 'No height given: the box keeps its 16:9 ratio',
       render: ({ lang }) => (
         <Pad className="max-w-[40rem]">
@@ -398,6 +407,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'responsive-only',
+      review: false,
       label: 'ResponsiveContainer alone, without the kit: plain token colours, no legend or tooltip box',
       render: ({ lang }) => (
         <Pad>
@@ -414,6 +424,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'narrow',
+      review: false,
       label: 'Narrow (390)',
       width: 390,
       render: ({ lang }) => <Pad><Composed lang={lang} height={260} /></Pad>,

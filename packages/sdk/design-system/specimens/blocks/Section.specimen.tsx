@@ -126,19 +126,21 @@ export const specimen = defineSpecimen({
   covers: ['Section'],
   summary: 'A full-width page section with no border, ring, background or radius; its kind (bar, stats, chart, data, form) sets the spacing.',
   states: [
-    { id: 'bar', label: 'bar: the period bar (px 24, pt 12)', render: ({ lang }) => <BarSection lang={lang} /> },
-    { id: 'stats', label: 'stats: a full-width StatRow strip', render: ({ lang }) => <StatsSection lang={lang} /> },
+    { id: 'bar', review: false, label: 'bar: the period bar (px 24, pt 12)', render: ({ lang }) => <BarSection lang={lang} /> },
+    { id: 'stats', review: false, label: 'stats: a full-width StatRow strip', render: ({ lang }) => <StatsSection lang={lang} /> },
     {
       id: 'chart',
+      review: false,
       label: 'chart: title, the range as meta and the type switch as tabs, then the chart (pt 32)',
       render: ({ lang }) => <ChartSection lang={lang} />,
     },
     {
       id: 'data',
+      review: false,
       label: 'data: title, count and the end actions, then a table (pt 40)',
       render: ({ lang, t }) => <DataSection lang={lang} t={t} />,
     },
-    { id: 'form', label: 'form: fields under a title (px 24, pt 24)', render: ({ t }) => <FormSection t={t} /> },
+    { id: 'form', review: false, label: 'form: fields under a title (px 24, pt 24)', render: ({ t }) => <FormSection t={t} /> },
     {
       id: 'page',
       label: 'A page of Sections: bar, stats, chart, then data (the stats strip is ruled above and below after a bar)',

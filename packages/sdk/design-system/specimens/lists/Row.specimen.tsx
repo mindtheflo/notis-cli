@@ -325,6 +325,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'in-list',
+      review: false,
       label: 'In a list: two selected, the cursor on NB-414, the pointer over NB-416',
       height: 440,
       render: (ctx) => (
@@ -333,6 +334,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'in-list-open',
+      review: false,
       label: 'In a list with the reader: open row, cursor on another',
       height: 440,
       render: (ctx) => <InList ctx={ctx} id="in-list-open" height={440} cursor="NB-414" open="NB-417" onOpenChange={() => undefined} />,
@@ -350,6 +352,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'tile-more',
+      review: false,
       label: 'RowMore placed by hand in a tile, its menu open',
       height: 520,
       render: (ctx) => (
@@ -364,6 +367,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'table-more',
+      review: false,
       label: 'RowMore placed by hand in the last table cell',
       height: 420,
       render: (ctx) => (
@@ -378,37 +382,44 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'status-icons',
+      review: false,
       label: 'StatusIcon: the ten groups and how Space statuses map to them',
       render: (ctx) => <StatusGallery ctx={ctx} />,
     },
     {
       id: 'times',
+      review: false,
       label: 'Time: clock time today, day this year, full date before',
       render: (ctx) => <Times ctx={ctx} />,
     },
     {
       id: 'long-title',
+      review: false,
       label: 'Long title: one line with an ellipsis, or two lines',
       render: (ctx) => <LongTitles ctx={ctx} />,
     },
     {
       id: 'now',
+      review: false,
       label: 'now: the clock a row reads its time against (12m, 2h, 1d), and the same row two days later',
       render: (ctx) => <NowTimes ctx={ctx} />,
     },
     {
       id: 'now-phone',
+      review: false,
       label: 'Phone width: compact times beside the avatar',
       width: 390,
       render: (ctx) => <NowTimes ctx={ctx} />,
     },
     {
       id: 'leads-and-labels',
+      review: false,
       label: 'A picture lead (iconSize) and labels that hold while the meta truncates (keepLabels)',
       render: (ctx) => <LeadsAndLabels ctx={ctx} />,
     },
     {
       id: 'compact',
+      review: false,
       label: 'Compact density',
       render: (ctx) => <StackOf ctx={ctx} compact />,
     },
@@ -421,6 +432,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'wide-labels',
+      review: false,
       label: 'The same rows at full width with every label',
       height: 440,
       render: (ctx) => <InList ctx={ctx} id="wide-labels" height={440} row={labelledRow(ctx)} cursor="NB-413" />,
@@ -433,6 +445,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'dark-status',
+      review: false,
       label: 'Dark theme: status icons',
       theme: 'dark',
       render: (ctx) => <StatusGallery ctx={ctx} />,

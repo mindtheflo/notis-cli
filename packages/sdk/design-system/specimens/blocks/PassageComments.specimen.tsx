@@ -120,6 +120,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'empty',
+      review: false,
       label: 'No comments yet: select a passage to comment on it',
       height: 520,
       render: ctx => <Demo ctx={ctx} empty />,

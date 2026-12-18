@@ -151,6 +151,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'no-resource',
+      review: false,
       label: 'Copied without a resource',
       height: 460,
       render: (ctx) => <Page ctx={ctx} resource={false} note={COPY.noResource} />,
@@ -158,6 +159,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'in-a-field',
+      review: false,
       label: 'Copied inside a text field',
       height: 460,
       render: (ctx) => <Page ctx={ctx} input note={COPY.inputNote} />,
@@ -173,6 +175,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'dark',
+      review: false,
       label: 'Dark',
       theme: 'dark',
       height: 520,

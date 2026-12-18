@@ -199,6 +199,7 @@ export const specimen = defineSpecimen({
   states: [
     {
       id: 'closed',
+      review: false,
       label: 'Closed: one more button per row',
       render: (ctx) => <TicketList ctx={ctx} />,
     },
@@ -211,6 +212,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'keyboard-open',
+      review: false,
       label: 'Opened with the keyboard: the first item has focus',
       height: 380,
       render: (ctx) => <TicketList ctx={ctx} />,
@@ -229,6 +231,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'submenu-assignee',
+      review: false,
       label: 'Assignee submenu: people with the current owner checked',
       height: 380,
       render: (ctx) => <TicketList ctx={ctx} only={NB_418} />,
@@ -244,6 +247,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'accelerators',
+      review: false,
       label: 'Keys while closed: S starred the ticket without opening the menu',
       render: (ctx) => <AcceleratorDemo ctx={ctx} />,
       interact: async (root) => {
@@ -257,6 +261,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'context-menu',
+      review: false,
       label: 'Context menu: opened at a row with anchor and open, first item focused',
       height: 440,
       render: (ctx) => <ContextMenuDemo ctx={ctx} />,

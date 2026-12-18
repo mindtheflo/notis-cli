@@ -90,6 +90,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'tabs',
+      review: false,
       label: 'Tabs role with icons and a count, controlling the panel below',
       render: ({ t }) => (
         <div className={frame}>
@@ -109,11 +110,13 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'max-visible',
+      review: false,
       label: 'maxVisible 3: the other skill filters go into More',
       render: () => <div className={frame}><Live role="filter" items={SKILL_ITEMS} start="all" maxVisible={3} /></div>,
     },
     {
       id: 'more-open',
+      review: false,
       label: 'The More menu open, with each hidden filter and its count',
       height: 420,
       render: () => <div className={frame}><Live role="filter" items={SKILL_ITEMS} start="all" maxVisible={3} /></div>,
@@ -125,6 +128,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'more-active',
+      review: false,
       label: 'A filter picked from More stays shown in the row',
       render: () => <div className={frame}><Live role="filter" items={SKILL_ITEMS} start="community" maxVisible={3} /></div>,
     },
@@ -140,6 +144,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'overflow-folded',
+      review: false,
       label: 'Phone width with the last filter active: it keeps its place, the cut ones are in More',
       width: 390,
       render: ({ t }) => (
@@ -150,6 +155,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'page-inset',
+      review: false,
       label: 'Page inset (20px each side), with a lead and the end slot',
       width: 768,
       render: ({ t }) => (
@@ -161,6 +167,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'disabled',
+      review: false,
       label: 'A disabled pill and a zero count',
       render: () => (
         <div className={frame}>
@@ -171,6 +178,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'dark',
+      review: false,
       label: 'Dark theme: lead, pills, More and the end slot',
       theme: 'dark',
       render: ({ t }) => (

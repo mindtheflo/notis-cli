@@ -81,6 +81,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'month-day-expanded',
+      review: false,
       label: 'Month with the busy day expanded from its More link',
       width: 1440,
       render: ({ lang }) => <Calendar lang={lang} />,
@@ -91,6 +92,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'item-open',
+      review: false,
       label: 'An item open (with the cursor on it)',
       render: ({ lang }) => <Calendar lang={lang} />,
       interact: async (root) => {
@@ -110,26 +112,31 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'agenda-empty',
+      review: false,
       label: 'Agenda with nothing planned',
       render: ({ lang }) => <Calendar lang={lang} items={NOTHING} view="agenda" />,
     },
     {
       id: 'month-empty',
+      review: false,
       label: 'Empty month (no items, no tray button)',
       render: ({ lang }) => <Calendar lang={lang} items={NOTHING} />,
     },
     {
       id: 'custom-row',
+      review: false,
       label: 'A Space\'s own row: status glyphs on chips and cards',
       render: ({ lang }) => <Calendar lang={lang} custom />,
     },
     {
       id: 'custom-row-week',
+      review: false,
       label: 'A Space\'s own row in the week view',
       render: ({ lang }) => <Calendar lang={lang} custom view="week" />,
     },
     {
       id: 'tray-below',
+      review: false,
       label: 'Tablet: the tray goes under the grid',
       width: 768,
       render: ({ lang }) => <Calendar lang={lang} />,
@@ -142,6 +149,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'narrow-more',
+      review: false,
       label: 'Phone: dots under the same cap as chips, and the busy day\'s "+N" link',
       width: 390,
       render: ({ lang }) => <Calendar lang={lang} />,
@@ -152,6 +160,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'narrow-day-expanded',
+      review: false,
       label: 'Phone: the busy day expanded from "+N", every dot shown and the Less link',
       width: 390,
       render: ({ lang }) => <Calendar lang={lang} />,
@@ -162,12 +171,14 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'narrow-week',
+      review: false,
       label: 'Phone: the week stacks',
       width: 390,
       render: ({ lang }) => <Calendar lang={lang} view="week" />,
     },
     {
       id: 'month-week-only',
+      review: false,
       label: 'Two views offered, every item dated, tray off',
       render: ({ lang }) => <Calendar lang={lang} items={datedContent(lang)} views={['month', 'week']} tray={false} />,
     },

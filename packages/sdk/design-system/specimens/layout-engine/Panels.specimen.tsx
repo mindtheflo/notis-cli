@@ -156,6 +156,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'resizable',
+      review: false,
       label: 'Resizable, 520 px reader, handle focused (fixed 1024 px wide)',
       width: 1024,
       render: (ctx) => <TicketsPanels ctx={ctx} open={FIRST} resizable defaultReaderWidth={520} />,
@@ -166,6 +167,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'covering',
+      review: false,
       label: 'Widened past the list minimum: the reader slides over the list and leaves an 80 px strip (fixed 1024 px wide)',
       width: 1024,
       render: (ctx) => <TicketsPanels ctx={ctx} open={FIRST} resizable />,
@@ -175,6 +177,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'covering-revealed',
+      review: false,
       label: 'A rest on the list strip gives the list its 320 px back until the pointer returns to the reader (fixed 1024 px wide)',
       width: 1024,
       render: (ctx) => <TicketsPanels ctx={ctx} open={FIRST} resizable />,
@@ -196,42 +199,49 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'stacked-list',
+      review: false,
       label: 'Stacked on a phone, nothing open (fixed 390 px wide)',
       width: 390,
       render: (ctx) => <TicketsPanels ctx={ctx} open={null} height={640} />,
     },
     {
       id: 'stacked-own-back',
+      review: false,
       label: 'Stacked without onBack: the reader draws its own Back from usePanels (fixed 390 px wide)',
       width: 390,
       render: (ctx) => <TicketsPanels ctx={ctx} open={FIRST} ownBack height={640} />,
     },
     {
       id: 'custom-split',
+      review: false,
       label: 'Custom minimums (list 400, reader 560): split from 960 px (fixed 1200 px wide)',
       width: 1200,
       render: (ctx) => <TicketsPanels ctx={ctx} open={THIRD} listMin={400} readerMin={560} defaultReaderWidth={560} />,
     },
     {
       id: 'custom-stacked',
+      review: false,
       label: 'Custom minimums (list 400, reader 560): still stacked at 900 px (fixed 900 px wide)',
       width: 900,
       render: (ctx) => <TicketsPanels ctx={ctx} open={THIRD} listMin={400} readerMin={560} defaultReaderWidth={560} />,
     },
     {
       id: 'long-text',
+      review: false,
       label: 'Long title and text, open in split mode (fixed 1024 px wide)',
       width: 1024,
       render: (ctx) => <TicketsPanels ctx={ctx} open={LONG_TICKET.id} tickets={ALL_TICKETS} height={600} />,
     },
     {
       id: 'wide-1280',
+      review: false,
       label: 'Split at a 1280 px window: the reader wants 480 px (readerWantWidth), the list takes the rest',
       width: 1280,
       render: (ctx) => <TicketsPanels ctx={ctx} open={THIRD} />,
     },
     {
       id: 'wide-1920',
+      review: false,
       label: 'Split at a 1920 px window: the reader stays at 480 px, the list grows',
       width: 1920,
       render: (ctx) => <TicketsPanels ctx={ctx} open={THIRD} />,

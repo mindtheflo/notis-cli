@@ -32,6 +32,7 @@ export const specimen = defineSpecimen({
   states: [
     {
       id: 'page-of',
+      review: false,
       label: 'Page count known (press the arrows)',
       render: () => (
         <Rows>
@@ -52,6 +53,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'first-last',
+      review: false,
       label: 'First page (previous off) and last page (next off)',
       render: () => (
         <Rows>
@@ -64,6 +66,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'single-page',
+      review: false,
       label: 'Everything on one page: both arrows off',
       render: () => (
         <Rows>
@@ -76,6 +79,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'busy',
+      review: false,
       label: 'Loading the next page: the buttons wait',
       render: () => (
         <Rows>
@@ -86,6 +90,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'empty',
+      review: false,
       label: 'No items (total 0)',
       render: () => (
         <Rows>

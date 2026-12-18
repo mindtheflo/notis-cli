@@ -109,6 +109,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'inline',
+      review: false,
       label: 'Inline formatting, links and nested lists',
       render: ({ t }) => (
         <Example caption={<Code>{t(LINKS_NOTE)}</Code>} width={760}>
@@ -118,6 +119,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'size-sm',
+      review: false,
       label: 'size="sm" in dense surfaces (a comment, a digest line) next to the base size',
       render: ({ t }) => (
         <Columns min={300}>
@@ -138,6 +140,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'components',
+      review: false,
       label: 'Custom components: a Space opens ?note= links as records',
       render: ({ t }) => (
         <Example caption={<Code>{'<Markdown value={body} components={{ a: RecordLink }} />'}</Code>} width={760}>
@@ -147,6 +150,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'empty',
+      review: false,
       label: 'Empty value (draws nothing; the ring marks its box)',
       render: () => (
         <Example caption={<Code>{'<Markdown value="" />'}</Code>} width={480}>

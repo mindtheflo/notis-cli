@@ -65,6 +65,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'disabled',
+      review: false,
       label: 'Disabled',
       render: () => (
         <Rows>
@@ -89,6 +90,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'long-text',
+      review: false,
       label: 'Long French options: the select grows to its longest option',
       render: () => (
         <Rows>

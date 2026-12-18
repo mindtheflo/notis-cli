@@ -93,6 +93,7 @@ export const specimen = defineSpecimen({
   states: [
     {
       id: 'localized-labels',
+      review: false,
       label: 'Complete translated count and toolbar name',
       render: (ctx) => <MultiSelectActionBar selectedCount={2}
         actions={bulkActions(ctx.t, ['complete', 'delete'])}
@@ -113,6 +114,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'counts',
+      review: false,
       label: 'One, three and eight selected',
       render: (ctx) => (
         <Column>
@@ -130,6 +132,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'keys-and-icons',
+      review: false,
       label: 'With keys and with icons',
       render: (ctx) => (
         <Column>
@@ -144,6 +147,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'pending-disabled-destructive',
+      review: false,
       label: 'Pending, disabled and destructive',
       render: (ctx) => (
         <Column>
@@ -161,6 +165,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'focus',
+      review: false,
       label: 'Keyboard focus on an action',
       render: (ctx) => (
         <Column>
@@ -179,6 +184,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'long-labels',
+      review: false,
       label: 'Long labels at tablet width',
       width: 768,
       render: (ctx) => (
@@ -210,6 +216,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'empty',
+      review: false,
       label: 'Nothing selected',
       height: 360,
       render: (ctx) => (

@@ -31,6 +31,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'title-body',
+      review: false,
       label: 'Default title and body',
       render: () => <EmptyState title={BLOCK_WORDS.emptyTitle} body={BLOCK_WORDS.emptyBody} />,
     },
@@ -44,6 +45,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'no-match',
+      review: false,
       label: 'A search with no result, with Clear',
       render: () => (
         <EmptyState title={fillWords(NO_MATCH.title, { query: 'invoice' })} body={NO_MATCH.body}
@@ -52,6 +54,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'narrow',
+      review: false,
       label: 'Narrow (390px) with the long French body',
       width: 390,
       render: () => (

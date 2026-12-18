@@ -67,6 +67,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'none-all',
+      review: false,
       label: 'None on and all on',
       render: () => (
         <Rows>
@@ -89,6 +90,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'disabled',
+      review: false,
       label: 'A disabled option, off and on',
       render: () => (
         <Rows>
@@ -107,6 +109,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'sizes',
+      review: false,
       label: 'Sizes',
       render: () => (
         <Rows>
@@ -119,6 +122,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'long-text',
+      review: false,
       label: 'Long French options wrap onto a second line',
       width: 390,
       render: () => (

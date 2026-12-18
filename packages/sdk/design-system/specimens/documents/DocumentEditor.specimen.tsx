@@ -42,6 +42,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'legacy-body',
+      review: false,
       label: 'Legacy App preview: variant="body" (no title) and an untitled note',
       render: ({ lang }) => (
         <Columns min={340}>
@@ -52,11 +53,13 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'legacy-loading',
+      review: false,
       label: 'Legacy App preview: loading',
       render: ({ lang }) => <LegacyDocument lang={lang} kind="loading" />,
     },
     {
       id: 'legacy-error',
+      review: false,
       label: 'Legacy App preview: the document could not load, and a deleted document',
       render: ({ lang }) => (
         <Columns min={340}>
@@ -67,6 +70,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'legacy-other-types',
+      review: false,
       label: 'Legacy App preview: a report, an HTML page and a PDF file',
       render: ({ lang }) => (
         <Stack gap={24}>
@@ -78,6 +82,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'narrow',
+      review: false,
       label: 'At 390 px: the Space fallback and the legacy preview',
       width: 390,
       render: ({ lang }) => (
@@ -89,6 +94,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'props',
+      review: false,
       label: 'Props a Space can pass (the host draws the editor)',
       render: ({ lang }) => <PropsTable spec={DOCUMENT_EDITOR_PROPS} lang={lang} />,
     },

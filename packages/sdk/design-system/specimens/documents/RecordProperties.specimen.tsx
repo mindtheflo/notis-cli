@@ -79,12 +79,14 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'narrow',
+      review: false,
       label: 'Without the host at 390 px',
       width: 390,
       render: () => <InLanguages>{() => <AllFallbacks />}</InLanguages>,
     },
     {
       id: 'props',
+      review: false,
       label: 'Props a Space can pass (the host draws each part)',
       render: ({ lang }) => (
         <PropsTables specs={[RECORD_PROPERTIES_PROPS, HTML_FRAME_PROPS, REPORT_FRAME_PROPS, SHARE_CONTROL_PROPS, SPACE_PAGE_FRAME_PROPS]} lang={lang} />

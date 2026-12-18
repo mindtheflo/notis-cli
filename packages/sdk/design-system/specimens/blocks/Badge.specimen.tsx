@@ -68,6 +68,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'content',
+      review: false,
       label: 'Children: words, a plain string, a number and other content',
       render: () => (
         <Rows>
@@ -84,6 +85,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'long-text',
+      review: false,
       label: 'Long French words: a badge never wraps, the line around it does',
       render: () => (
         <div>

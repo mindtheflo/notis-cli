@@ -51,6 +51,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'french',
+      review: false,
       label: 'In French: month and weekday names, Moins and Plus',
       render: () => (
         <Pad><CalendarHeatmap data={JOURNAL_ENTRIES} title={WORDS.entries} format={entries} locale="fr" /></Pad>
@@ -58,6 +59,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'tone',
+      review: false,
       label: 'A success tone over six months, counting one row per workout',
       render: ({ lang }) => (
         <Pad>
@@ -78,6 +80,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'empty',
+      review: false,
       label: 'No data yet: the empty grid and its legend',
       render: ({ lang }) => <Pad><CalendarHeatmap data={[]} title={WORDS.entries} locale={lang} /></Pad>,
     },
@@ -91,6 +94,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'focus',
+      review: false,
       label: 'A day focused from the keyboard: its tooltip says what the cell is named',
       height: 260,
       render: ({ lang }) => <Pad><Pickable lang={lang} /></Pad>,
@@ -98,6 +102,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'data-table',
+      review: false,
       label: 'The hidden data table view Markdown reads, drawn in full under the heatmap',
       render: ({ lang }) => (
         <Pad className="grid gap-4">

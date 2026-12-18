@@ -97,6 +97,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'title',
+      review: false,
       label: 'Title: the name of a Skill with its muted description, filled and empty',
       render: (ctx) => (
         <Pane>
@@ -111,6 +112,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'editing',
+      review: false,
       label: 'Editing: the field in focus shows its ring',
       render: (ctx) => <Pane><TextRows ctx={ctx} /></Pane>,
       interact: async (root) => {
@@ -127,6 +129,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'read-only',
+      review: false,
       label: 'Read only: the values show as text, nothing to edit',
       render: (ctx) => (
         <Pane>
@@ -137,11 +140,13 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'empty',
+      review: false,
       label: 'Empty: each field shows its placeholder',
       render: (ctx) => <Pane><TextRows ctx={ctx} name="" cron="" instructions="" /></Pane>,
     },
     {
       id: 'long-text',
+      review: false,
       label: 'Long text: a long title stays on one line, long instructions grow the box',
       render: (ctx) => (
         <Pane>
@@ -152,6 +157,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'narrow',
+      review: false,
       label: 'Narrow pane (320px): labels stack above their fields',
       width: 320,
       render: (ctx) => (

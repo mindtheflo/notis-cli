@@ -81,6 +81,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'disabled',
+      review: false,
       label: 'Disabled, off and on',
       render: () => (
         <Rows>
@@ -95,6 +96,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'busy',
+      review: false,
       label: 'Saving a change: busy ignores presses',
       render: () => (
         <Rows>
@@ -108,6 +110,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'in-row',
+      review: false,
       label: 'In Automations list rows: pressing the switch does not open the row',
       render: ({ t }) => (
         <div className="flex max-w-xl flex-col gap-1">
@@ -135,6 +138,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'long-text',
+      review: false,
       label: 'A long French label wraps beside the switch',
       width: 390,
       render: () => (

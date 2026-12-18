@@ -45,6 +45,12 @@ export interface SpecimenState {
   theme?: SpecimenTheme;
   /** Run before the state is ready (open a menu, type). The render smoke test runs it under jsdom too. */
   interact?: (root: HTMLElement) => Promise<void>;
+  /**
+   * Whether Flo reviews visual changes to this state in the Design system Space (default true).
+   * Set false for text/copy permutations, focus-ring states, and redundant micro-variants; the state
+   * still renders in completeness.test.tsx and the full local book.
+   */
+  review?: boolean;
 }
 
 export interface Specimen {

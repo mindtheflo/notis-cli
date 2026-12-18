@@ -135,6 +135,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'one',
+      review: false,
       label: 'One selected, already starred: Unstar takes S',
       height: 280,
       render: (ctx) => (
@@ -145,6 +146,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'many',
+      review: false,
       label: 'Twelve selected, starred and not: the Star pair shows Star',
       height: 160,
       render: () => (
@@ -155,6 +157,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'busy',
+      review: false,
       label: 'Complete running: its button is busy',
       height: 160,
       render: () => (
@@ -165,6 +168,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'overflow',
+      review: false,
       label: 'Mail, seven actions: five in the pill, the rest in More',
       height: 260,
       render: (ctx) => (
@@ -175,6 +179,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'overflow-menu',
+      review: false,
       label: 'More open: Assign and Delete with their keys',
       height: 320,
       render: (ctx) => (
@@ -190,6 +195,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'fits',
+      review: false,
       label: 'Where it does not fit: the keys go, then the words, and each button gets a tooltip with both',
       // The lists are drawn at set widths (up to 900 px in French), so the page is fixed wide enough to hold them.
       width: 1440,

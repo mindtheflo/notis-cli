@@ -60,6 +60,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'shapes',
+      review: false,
       label: 'Shapes, including the edge cases: one point, all zero, below zero, missing values and no values',
       render: ({ lang }) => (
         <Pad className="grid gap-x-10 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
@@ -88,6 +89,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'narrow',
+      review: false,
       label: 'Narrow (390)',
       width: 390,
       render: ({ lang }) => (

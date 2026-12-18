@@ -92,12 +92,14 @@ export const specimen = defineSpecimen({
   states: [
     {
       id: 'rest',
+      review: false,
       label: 'At rest: the reader bar of a ticket, every icon button has a tip',
       height: 140,
       render: (ctx) => <ReaderBar ctx={ctx} />,
     },
     {
       id: 'label-only',
+      review: false,
       label: 'Hover: a label without a key',
       height: 140,
       render: (ctx) => <ReaderBar ctx={ctx} />,
@@ -112,6 +114,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'side-bottom',
+      review: false,
       label: 'Placed below its button (side bottom)',
       height: 160,
       render: (ctx) => <ReaderBar ctx={ctx} sides={{ next: 'bottom' }} padTop={24} />,
@@ -119,6 +122,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'flipped',
+      review: false,
       label: 'No room above: a top tip flips below',
       height: 120,
       render: (ctx) => <ReaderBar ctx={ctx} padTop={8} />,
@@ -126,6 +130,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'keyboard-focus',
+      review: false,
       label: 'Keyboard focus: shown at once, with the focus ring',
       height: 140,
       render: (ctx) => <ReaderBar ctx={ctx} />,
@@ -147,6 +152,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'disabled',
+      review: false,
       label: 'Disabled: hovered, nothing shows',
       height: 160,
       render: (ctx) => <DisabledTip ctx={ctx} />,

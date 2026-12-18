@@ -104,6 +104,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'pressed',
+      review: false,
       label: 'Toggle (pressed): off and on, click to flip',
       render: () => (
         <Rows>
@@ -127,6 +128,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'disabled',
+      review: false,
       label: 'Disabled, every variant and a pressed toggle',
       render: () => (
         <Rows>
@@ -144,6 +146,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'standard-actions',
+      review: false,
       label: 'The standard actions, with their own icons and words',
       render: () => (
         <div className="flex flex-wrap gap-2">
@@ -160,6 +163,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'long-text',
+      review: false,
       label: 'Long French labels in a 280px box: buttons never wrap their text, the row wraps',
       render: () => (
         <div>

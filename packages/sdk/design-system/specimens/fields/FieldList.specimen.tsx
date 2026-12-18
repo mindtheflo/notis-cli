@@ -127,11 +127,13 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'saves-on-its-own',
+      review: false,
       label: 'Saves on its own: each select applies at once, there is no bar',
       render: (ctx) => <TaskSheet ctx={ctx} task={firstTask(ctx)} live />,
     },
     {
       id: 'empty',
+      review: false,
       label: 'Empty: missing facts read Empty, selects with nothing chosen show their placeholder',
       render: (ctx) => (
         <TaskSheet ctx={ctx} live task={{ ...firstTask(ctx), priority: null, labels: [], due: null, estimate: null, notes: null }} />
@@ -139,6 +141,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'long-text',
+      review: false,
       label: 'Long text: a long title and notes, three labels',
       render: (ctx) => (
         <TaskSheet ctx={ctx} task={{
@@ -156,11 +159,13 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'filled-invalid',
+      review: false,
       label: 'Filled, invalid: a missing email tints its box and says what to do',
       render: (ctx) => <SignupForm ctx={ctx} invalid />,
     },
     {
       id: 'filled-narrow',
+      review: false,
       label: 'Filled in a narrow pane (320px)',
       width: 320,
       render: (ctx) => <SignupForm ctx={ctx} />,

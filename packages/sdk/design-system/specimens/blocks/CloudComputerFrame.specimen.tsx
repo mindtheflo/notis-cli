@@ -45,11 +45,13 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'unavailable',
+      review: false,
       label: 'A host without the Cloud Computer (a Site, a link, the design book)',
       render: () => <Box><CloudComputerFrame service="editor" /></Box>,
     },
     {
       id: 'narrow',
+      review: false,
       label: 'Narrow (390px)',
       width: 390,
       render: () => <Box><CloudComputerFrame service={service('starting')} /></Box>,

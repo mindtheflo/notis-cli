@@ -121,12 +121,14 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'row-focus',
+      review: false,
       label: 'A row focused from the keyboard',
       render: ({ lang }) => <Bleed><Threads lang={lang} /></Bleed>,
       interact: (root) => focusFrom(root, '.nui-dtable-pick', 1).then(() => undefined),
     },
     {
       id: 'tablet',
+      review: false,
       label: 'At 768: every column still fits',
       width: 768,
       render: ({ lang }) => <Bleed><Threads lang={lang} /></Bleed>,
@@ -145,23 +147,27 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'narrow-grouped',
+      review: false,
       label: 'Narrow (390): grouped threads keep the title and the duration',
       width: 390,
       render: ({ lang }) => <Bleed><Threads lang={lang} /></Bleed>,
     },
     {
       id: 'wrap',
+      review: false,
       label: 'A question column that wraps whole, headers on two lines, and a row with nowhere to go that is not pressable',
       render: ({ lang }) => <Bleed><Questions lang={lang} /></Bleed>,
     },
     {
       id: 'wrap-narrow',
+      review: false,
       label: 'Narrow (390): the questions wrap, the French headers take two lines instead of an ellipsis',
       width: 390,
       render: ({ lang }) => <Bleed><Questions lang={lang} /></Bleed>,
     },
     {
       id: 'empty',
+      review: false,
       label: 'No rows: the header, then the empty content',
       render: ({ lang }) => (
         <Bleed>

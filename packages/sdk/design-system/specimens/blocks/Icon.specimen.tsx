@@ -35,6 +35,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'sizes',
+      review: false,
       label: 'Sizes: the icon is 1em, so it follows the font size',
       render: () => (
         <div className="flex flex-col gap-4">
@@ -51,6 +52,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'colour',
+      review: false,
       label: 'Colour: the icon takes the text colour (filled icons cut their mark in the background colour)',
       render: () => (
         <div className="grid grid-cols-[max-content_1fr] items-center gap-x-6 gap-y-4">
@@ -77,6 +79,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'unknown',
+      review: false,
       label: 'An unknown name renders nothing',
       render: ({ t }) => (
         <div className="flex items-center gap-3 text-sm">

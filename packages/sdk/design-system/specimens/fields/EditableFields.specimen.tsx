@@ -184,6 +184,7 @@ export const specimen = defineSpecimen({
   states: [
     {
       id: 'saved',
+      review: false,
       label: 'Saved: nothing changed, so there is no bar (edit any field to bring it up)',
       render: (ctx) => <AutomationForm ctx={ctx} />,
     },
@@ -194,11 +195,13 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'saving',
+      review: false,
       label: 'Saving: Save reads Saving and both buttons wait',
       render: (ctx) => <AutomationForm ctx={ctx} saving edits={{ name: ctx.t(AUTOMATION_NAME_EDITED), channel: 'slack' }} />,
     },
     {
       id: 'save-disabled',
+      review: false,
       label: 'Save disabled: the name is empty, so Save stays visible but cannot run',
       render: (ctx) => <AutomationForm ctx={ctx} edits={{ name: '' }} />,
     },
@@ -209,6 +212,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'save-failed',
+      review: false,
       label: 'Save failed: the server refused the change, the draft stays and the bar says so',
       render: (ctx) => <AutomationForm ctx={ctx} saveMode="fails" edits={{ name: ctx.t(AUTOMATION_NAME_EDITED), keep: 'off' }} />,
       interact: async (root) => {
@@ -220,11 +224,13 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'read-only',
+      review: false,
       label: 'Read only: set by a template, every value is static',
       render: (ctx) => <AutomationForm ctx={ctx} locked />,
     },
     {
       id: 'long-text',
+      review: false,
       label: 'Long text: a long name and instructions, edited',
       render: (ctx) => (
         <AutomationForm ctx={ctx} edits={{ name: ctx.t(LONG_TITLE), instructions: `${ctx.t(INSTRUCTIONS)} ${ctx.t(LONG_TEXT)}`, channel: 'whatsapp' }} />
@@ -238,6 +244,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'narrow-pane',
+      review: false,
       label: 'Narrow pane (320px): labels stack above their values',
       width: 320,
       render: (ctx) => <AutomationForm ctx={ctx} edits={{ intelligence: 'high' }} />,

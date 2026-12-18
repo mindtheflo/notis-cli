@@ -128,6 +128,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'undo',
+      review: false,
       label: 'Two tickets completed: Undo, and Z undoes',
       height: 270,
       render: (ctx) => (
@@ -138,60 +139,70 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'one',
+      review: false,
       label: 'One item archived',
       height: 120,
       render: () => <Stage height={inner(120)}><Toast value={ARCHIVED_ONE} /></Stage>,
     },
     {
       id: 'moved',
+      review: false,
       label: 'Moved to Roadmap: the picked option in the words',
       height: 120,
       render: () => <Stage height={inner(120)}><Toast value={MOVED} /></Stage>,
     },
     {
       id: 'words-only',
+      review: false,
       label: 'Words only: the action returned no Undo',
       height: 120,
       render: () => <Stage height={inner(120)}><Toast value={ASSIGNED} /></Stage>,
     },
     {
       id: 'note',
+      review: false,
       label: 'With a note under the words',
       height: 140,
       render: () => <Stage height={inner(140)}><Toast value={WITH_NOTE} /></Stage>,
     },
     {
       id: 'dismiss',
+      review: false,
       label: 'With Dismiss',
       height: 120,
       render: () => <Stage height={inner(120)}><Toast value={COMPLETED_TWO} dismiss /></Stage>,
     },
     {
       id: 'undoing',
+      review: false,
       label: 'Undo running: the button says so, Z does nothing, Dismiss hides',
       height: 120,
       render: () => <Stage height={inner(120)}><Toast value={UNDOING} dismiss /></Stage>,
     },
     {
       id: 'undone',
+      review: false,
       label: 'After Undo',
       height: 120,
       render: () => <Stage height={inner(120)}><Toast value={UNDONE} /></Stage>,
     },
     {
       id: 'failed',
+      review: false,
       label: 'Failed (tone danger): the reason under it, Dismiss',
       height: 140,
       render: () => <Stage height={inner(140)}><Toast value={FAILED} dismiss /></Stage>,
     },
     {
       id: 'failed-one',
+      review: false,
       label: 'One item failed in a run that changed others',
       height: 140,
       render: () => <Stage height={inner(140)}><Toast value={FAILED_ONE} dismiss /></Stage>,
     },
     {
       id: 'failed-many',
+      review: false,
       label: 'Three items failed: they stay selected',
       height: 270,
       render: (ctx) => (
@@ -202,12 +213,14 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'undo-failed',
+      review: false,
       label: 'Undo failed',
       height: 140,
       render: () => <Stage height={inner(140)}><Toast value={UNDO_FAILED} dismiss /></Stage>,
     },
     {
       id: 'kept-open',
+      review: false,
       label: 'The reader refused to change item',
       height: 120,
       render: () => <Stage height={inner(120)}><Toast value={KEPT_OPEN} /></Stage>,
@@ -232,6 +245,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'dark-failed',
+      review: false,
       label: 'Dark theme, failed',
       theme: 'dark',
       height: 140,

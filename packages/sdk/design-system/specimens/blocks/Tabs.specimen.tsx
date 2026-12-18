@@ -79,11 +79,13 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'icons',
+      review: false,
       label: 'With icons and a count',
       render: () => <Page><Live tabs={PANES} start="runs" label={PANE_LABEL} /></Page>,
     },
     {
       id: 'disabled',
+      review: false,
       label: 'A disabled tab and a zero count',
       render: () => (
         <Page>
@@ -103,6 +105,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'panel-error',
+      review: false,
       label: 'The panel failed to load: an error with Try again under the strip',
       render: ({ t }) => (
         <Page>
@@ -112,6 +115,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'panel-empty',
+      review: false,
       label: 'An empty panel under the strip',
       render: ({ t }) => (
         <Page>
@@ -121,6 +125,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'two-strips',
+      review: false,
       label: 'A page strip and a nested strip: only the first owns [ and ] (keys={false})',
       render: ({ t }) => (
         <Page>
@@ -139,6 +144,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'narrow',
+      review: false,
       label: 'Narrow (390px): the strip scrolls sideways and keeps the active tab in view',
       width: 390,
       render: () => (
@@ -155,6 +161,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'long-text',
+      review: false,
       label: 'Long French tab labels',
       render: () => (
         <Page><Live tabs={LONG_TABS} start="drafts" label={w('Skills', 'Compétences')} /></Page>

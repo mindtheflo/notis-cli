@@ -72,6 +72,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'skeleton-widths',
+      review: false,
       label: 'DocumentPageSkeleton: wide (1200 px) and full',
       render: () => (
         <Stack>
@@ -82,6 +83,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'skeleton-label',
+      review: false,
       label: 'DocumentPageSkeleton with the label screen readers hear',
       render: ({ t }) => (
         <Example caption={<><Code>{'<DocumentPageSkeleton label={...} />'}</Code><br />
@@ -92,6 +94,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'skeleton-narrow',
+      review: false,
       label: 'DocumentPageSkeleton at 390 px (16 px gutter, smaller icon)',
       width: 390,
       render: () => <DocumentPageSkeleton />,
@@ -108,6 +111,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'fallback-minimal',
+      review: false,
       label: 'Without the host: recordKey only (no toolbar)',
       render: () => (
         <Stack gap={12}>
@@ -118,6 +122,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'fallback-html',
+      review: false,
       label: 'Without the host: viewer="html" (the HTML frame replaces the editor)',
       render: () => (
         <Stack gap={12}>
@@ -147,6 +152,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'props',
+      review: false,
       label: 'Props a Space can pass (the host draws the page)',
       render: ({ lang }) => <PropsTable spec={DOCUMENT_PAGE_PROPS} lang={lang} />,
     },

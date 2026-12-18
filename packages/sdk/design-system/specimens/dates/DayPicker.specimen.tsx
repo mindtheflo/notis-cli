@@ -65,27 +65,32 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'range-one-month',
+      review: false,
       label: 'The same range in one month (narrow)',
       width: 390,
       render: ({ lang }) => <Range lang={lang} months={1} />,
     },
     {
       id: 'multiple',
+      review: false,
       label: 'Several days picked',
       render: ({ lang }) => <Multiple lang={lang} />,
     },
     {
       id: 'disabled-days',
+      review: false,
       label: 'Past days and weekends disabled',
       render: ({ lang }) => <Disabled lang={lang} />,
     },
     {
       id: 'no-outside-days',
+      review: false,
       label: 'Without the days of the next and previous months',
       render: ({ lang }) => <DayPicker mode="single" locale={lang} defaultMonth={JUNE} selected={DATES_TODAY} showOutsideDays={false} style={FIT} />,
     },
     {
       id: 'dropdown-caption',
+      review: false,
       label: 'Month and year menus with a footer line',
       render: ({ lang, t }) => <Single lang={lang} due={t({ en: 'Due', fr: 'Échéance' })} />,
     },

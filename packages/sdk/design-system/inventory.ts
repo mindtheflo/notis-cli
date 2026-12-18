@@ -643,7 +643,7 @@ export interface InventoryReport {
   aliases: Array<{ name: string; of: string; entry: EntryName }>;
   third_party: Array<{ name: string; entry: EntryName; from: 'recharts'; as: string }>;
   specimens: Array<{ file: string; id: string; name: string; group: string; from: string; covers: string[]; summary: string;
-    states: Array<{ id: string; label: string; width: number | null; height: number | null; theme: string | null; interact: boolean }> }>;
+    states: Array<{ id: string; label: string; width: number | null; height: number | null; theme: string | null; interact: boolean; review?: boolean }> }>;
   words: WordsTable[];
 }
 
@@ -706,6 +706,7 @@ export async function checkInventory(options: { sourceGroup?: (name: string) => 
         height: state.height ?? null,
         theme: state.theme ?? null,
         interact: typeof state.interact === 'function',
+        ...(state.review === false ? { review: false } : {}),
       })),
     })),
     words: options.words === false ? [] : await collectWords(entries),

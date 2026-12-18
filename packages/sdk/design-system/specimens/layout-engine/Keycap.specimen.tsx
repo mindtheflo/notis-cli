@@ -295,11 +295,13 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'keycap-surface',
+      review: false,
       label: 'KeycapSurface sets the default on for every Keycap inside; an explicit on wins',
       render: (ctx) => <InheritDemo ctx={ctx} />,
     },
     {
       id: 'platforms',
+      review: false,
       label: 'Mac glyphs beside Windows and Linux names (Ctrl, Alt, Shift; Maj and Entrée in French)',
       render: (ctx) => (
         <div className="grid gap-8 p-6 min-[900px]:grid-cols-2">
@@ -310,6 +312,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'named-keys',
+      review: false,
       label: 'Named keys and symbols on both platforms, with what a screen reader says',
       render: (ctx) => (
         <div className="grid gap-8 p-6 min-[900px]:grid-cols-2">
@@ -320,6 +323,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'no-keys',
+      review: false,
       label: 'Empty: a shortcut with no keys draws nothing',
       render: (ctx) => <NoKeysDemo ctx={ctx} />,
     },

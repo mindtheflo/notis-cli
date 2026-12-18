@@ -64,6 +64,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'public',
+      review: false,
       label: 'The public: no switch, public content only',
       render: ({ lang }) => (
         <Example caption={<Code>{"space.audience = 'public'"}</Code>}>

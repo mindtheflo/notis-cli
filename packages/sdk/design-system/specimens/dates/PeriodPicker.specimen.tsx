@@ -43,16 +43,19 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'custom-range',
+      review: false,
       label: 'Custom range against the same period last year',
       render: ({ lang }) => <Picker lang={lang} initial={CUSTOM_MAY} />,
     },
     {
       id: 'no-comparison',
+      review: false,
       label: 'This quarter with no comparison',
       render: ({ lang }) => <Picker lang={lang} initial={{ preset: 'thisQuarter', compare: 'none' }} />,
     },
     {
       id: 'range-only',
+      review: false,
       label: 'Range button only (compare off)',
       render: ({ lang }) => <Picker lang={lang} initial={{ preset: 'thisYear', compare: 'prev' }} compare={false} />,
     },
@@ -73,6 +76,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'picking-last-day',
+      review: false,
       label: 'Custom range: first day picked, waiting for the last',
       height: 600,
       render: ({ lang }) => <Picker lang={lang} initial={LAST_30} />,
@@ -85,6 +89,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'picked-range',
+      review: false,
       label: 'Custom range picked, Apply enabled',
       height: 600,
       render: ({ lang }) => <Picker lang={lang} initial={LAST_30} />,
@@ -97,6 +102,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'compare-open',
+      review: false,
       label: 'Compare menu open with the dates of each option',
       height: 300,
       render: ({ lang }) => <Picker lang={lang} initial={LAST_30} />,
@@ -108,6 +114,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'short-preset-list',
+      review: false,
       label: 'A shorter preset list, open',
       height: 520,
       render: ({ lang }) => <Picker lang={lang} initial={{ preset: 'thisMonth', compare: 'prev' }} presets={SHORT_LIST} />,

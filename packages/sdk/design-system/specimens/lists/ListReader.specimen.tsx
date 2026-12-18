@@ -327,12 +327,14 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'cursor',
+      review: false,
       label: 'Keyboard cursor on NB-415, reader closed',
       height: TALL,
       render: (ctx) => <TicketsDemo ctx={ctx} id="cursor" cursor="NB-415" />,
     },
     {
       id: 'compact',
+      review: false,
       label: 'Compact density',
       height: TALL,
       render: (ctx) => <TicketsDemo ctx={ctx} id="compact" density="compact" initialOpen="NB-418" />,
@@ -345,6 +347,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'select-all-focus',
+      review: false,
       label: 'Select all: hidden at rest, shown on hover or keyboard focus (before the tabs)',
       height: 360,
       render: (ctx) => <TicketsDemo ctx={ctx} id="select-all-focus" height={360} fixedItems={TICKETS.slice(0, 4)} />,
@@ -355,6 +358,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'select-all-checked',
+      review: false,
       label: 'Select all: every row selected, the checkbox checked',
       height: 360,
       render: (ctx) => {
@@ -364,6 +368,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'select-all-more',
+      review: false,
       label: 'Select all with more to load: the bar says the rest is not loaded',
       height: 480,
       render: (ctx) => {
@@ -376,6 +381,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'marquee',
+      review: false,
       label: 'Drag to select: a marquee from empty space selects the rows under it, live',
       height: TALL,
       render: (ctx) => <TicketsDemo ctx={ctx} id="marquee" withTabs={false} title={{ text: LIST_COPY.tickets }}
@@ -399,6 +405,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'marquee-strip',
+      review: false,
       label: 'Drag to select in a full list: a marquee from a row\'s leading strip',
       height: TALL,
       render: (ctx) => <TicketsDemo ctx={ctx} id="marquee-strip" />,
@@ -420,12 +427,14 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'selected-open',
+      review: false,
       label: 'Selection while a ticket is open',
       height: TALL,
       render: (ctx) => <TicketsDemo ctx={ctx} id="selected-open" initialOpen="NB-418" initialSelected={['NB-418', 'NB-414', 'NB-413']} />,
     },
     {
       id: 'toast',
+      review: false,
       label: 'After Complete on two rows: the toast with Undo',
       height: TALL,
       render: (ctx) => <TicketsDemo ctx={ctx} id="toast" initialSelected={['NB-417', 'NB-415']} />,
@@ -448,6 +457,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'reader-menu',
+      review: false,
       label: 'Reader bar More menu open',
       height: TALL,
       render: (ctx) => <TicketsDemo ctx={ctx} id="reader-menu" initialOpen="NB-417" />,
@@ -471,6 +481,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'open-as-menu',
+      review: false,
       label: 'Open as menu on desktop, record actions on a phone',
       height: TALL,
       render: (ctx) => <TicketsDemo ctx={ctx} id="open-as-menu" initialOpen="NB-418" />,
@@ -483,18 +494,21 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'center',
+      review: false,
       label: 'Center peek over the list',
       height: TALL,
       render: (ctx) => <TicketsDemo ctx={ctx} id="center" initialOpen="NB-414" openAs={['center', 'side', 'full']} />,
     },
     {
       id: 'full',
+      review: false,
       label: 'Full page reader with Back',
       height: TALL,
       render: (ctx) => <TicketsDemo ctx={ctx} id="full" initialOpen="NB-414" openAs={['full', 'side', 'center']} />,
     },
     {
       id: 'long-title',
+      review: false,
       label: 'Long title in the row and the reader',
       height: TALL,
       render: (ctx) => (
@@ -503,12 +517,14 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'grouped',
+      review: false,
       label: 'Grouped by status, Done and Cancelled folded',
       height: GROUPED,
       render: (ctx) => <GroupedDemo ctx={ctx} />,
     },
     {
       id: 'table',
+      review: false,
       label: 'Table layout with columns and the row menu cell',
       height: TALL,
       render: (ctx) => (
@@ -526,6 +542,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'tile-parts',
+      review: false,
       label: 'Tiles from renderTile: mark, title, id, body, priority and the date with the assignee',
       height: TALL,
       render: (ctx) => (
@@ -535,6 +552,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'tile-parts-phone',
+      review: false,
       label: 'Phone: renderTile tiles in one column',
       width: 390,
       height: 720,
@@ -545,12 +563,14 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'title-toolbar',
+      review: false,
       label: 'Toolbar without pills: the title and count, then "+" and the view menu',
       height: TALL,
       render: (ctx) => <TitledDemo ctx={ctx} id="title-toolbar" />,
     },
     {
       id: 'view-menu',
+      review: false,
       label: 'View menu open: Sort, Group, the layout switch, a view action and a description',
       height: TALL,
       render: (ctx) => <TitledDemo ctx={ctx} id="view-menu" />,
@@ -562,6 +582,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'tabs-lead',
+      review: false,
       label: 'Pills after the title (lead), two shown and the rest in More, with "+" at the end',
       height: TALL,
       render: (ctx) => (
@@ -570,6 +591,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'info-line',
+      review: false,
       label: 'An info line under the toolbar',
       height: TALL,
       render: (ctx) => (
@@ -578,6 +600,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'filters',
+      review: false,
       label: 'A filter from a link, as a chip in the info line',
       height: TALL,
       render: (ctx) => (
@@ -587,6 +610,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'filters-wrap',
+      review: false,
       label: 'Three filters: the chips that do not fit wrap onto a second line',
       height: TALL,
       render: (ctx) => (
@@ -597,12 +621,14 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'reader-bar',
+      review: false,
       label: 'Reader bar order: close, open as, previous, next, the label, three actions, then More',
       height: TALL,
       render: (ctx) => <TicketsDemo ctx={ctx} id="reader-bar" initialOpen="NB-416" readerActions={fiveActions} />,
     },
     {
       id: 'reader-bar-more',
+      review: false,
       label: 'Reader bar: the actions past three fold into More, above the item\'s own actions',
       height: TALL,
       render: (ctx) => <TicketsDemo ctx={ctx} id="reader-bar-more" initialOpen="NB-416" readerActions={fiveActions} />,
@@ -614,6 +640,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'reader-bar-disabled',
+      review: false,
       label: 'ReaderAction disabled: Assign is dimmed and neither its click nor its key runs it',
       height: TALL,
       render: (ctx) => (
@@ -624,6 +651,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'reader-bar-pending',
+      review: false,
       label: 'The open ticket is saving (isPending): every reader action is disabled until it lands',
       height: TALL,
       render: (ctx) => (
@@ -633,12 +661,14 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'two-tone',
+      review: false,
       label: 'Two-tone look: the list on the muted tone, the reader on the page',
       height: TALL,
       render: (ctx) => <TicketsDemo ctx={ctx} id="two-tone" look="two-tone" initialOpen="NB-417" />,
     },
     {
       id: 'two-tone-dark',
+      review: false,
       label: 'Two-tone look, dark theme',
       theme: 'dark',
       height: TALL,
@@ -646,12 +676,14 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'auto-open',
+      review: false,
       label: 'autoOpen: the first ticket opens beside the list (on a phone, where the reader would cover the list, nothing opens)',
       height: TALL,
       render: (ctx) => <AutoOpenDemo ctx={ctx} id="auto-open" />,
     },
     {
       id: 'auto-open-closed',
+      review: false,
       label: 'autoOpen after a close: the reader says how to pick one (beside the list only, fixed 1440 px wide)',
       width: 1440,
       height: TALL,
@@ -664,12 +696,14 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'crumb-label',
+      review: false,
       label: 'crumbLabel: the open ticket joins the top bar title',
       height: TALL,
       render: (ctx) => <CrumbDemo ctx={ctx} />,
     },
     {
       id: 'pending-disabled',
+      review: false,
       label: 'A pending row (NB-418 saving) and a disabled one (NB-405 locked)',
       height: TALL,
       render: (ctx) => (
@@ -679,6 +713,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'kept-open',
+      review: false,
       label: 'Close refused while the reader saves: the list says why',
       height: TALL,
       render: (ctx) => <KeptOpenDemo ctx={ctx} />,
@@ -691,12 +726,14 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'not-found',
+      review: false,
       label: 'The open id is not in the list',
       height: TALL,
       render: (ctx) => <TicketsDemo ctx={ctx} id="not-found" initialOpen="NB-999" />,
     },
     {
       id: 'footer',
+      review: false,
       label: 'Footer with the page range',
       height: TALL,
       render: (ctx) => (
@@ -705,12 +742,14 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'has-more',
+      review: false,
       label: 'More to load',
       height: 480,
       render: (ctx) => <TicketsDemo ctx={ctx} id="has-more" height={480} fixedItems={TICKETS.slice(0, 5)} hasMore onLoadMore={noop} />,
     },
     {
       id: 'loading-more',
+      review: false,
       label: 'Loading the next page',
       height: 480,
       render: (ctx) => (
@@ -719,24 +758,28 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'loading',
+      review: false,
       label: 'First load: skeleton rows',
       height: 480,
       render: (ctx) => <TicketsDemo ctx={ctx} id="loading" height={480} fixedItems={[]} counts={null} loading />,
     },
     {
       id: 'refreshing',
+      review: false,
       label: 'Refreshing with rows on screen',
       height: 480,
       render: (ctx) => <TicketsDemo ctx={ctx} id="refreshing" height={480} fixedItems={TICKETS.slice(0, 6)} loading />,
     },
     {
       id: 'empty-default',
+      review: false,
       label: 'Empty, the default words',
       height: 360,
       render: (ctx) => <TicketsDemo ctx={ctx} id="empty-default" height={360} fixedItems={[]} counts={NO_TICKET_COUNTS} />,
     },
     {
       id: 'empty-custom',
+      review: false,
       label: 'Empty Open tab, the Space\'s own words (3 tickets, all done)',
       height: 360,
       render: (ctx) => (
@@ -746,12 +789,14 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'error',
+      review: false,
       label: 'The list did not load: a notice with Retry',
       height: 360,
       render: (ctx) => <TicketsDemo ctx={ctx} id="error" height={360} fixedItems={[]} counts={null} empty={<ErrorNotice ctx={ctx} />} />,
     },
     {
       id: 'tablet',
+      review: false,
       label: 'Tablet width with a ticket open',
       width: 768,
       height: TALL,
@@ -773,6 +818,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'phone-selected',
+      review: false,
       label: 'Phone: selection bar',
       width: 390,
       height: 720,
@@ -780,12 +826,14 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'reorder',
+      review: false,
       label: 'Reorder on: the rows can be dragged or moved with Alt and an arrow key',
       height: 480,
       render: (ctx) => <ReorderDemo ctx={ctx} id="reorder" />,
     },
     {
       id: 'reorder-drag',
+      review: false,
       label: 'Reorder: dragging NB-418 over NB-416, the line shows where it lands',
       height: 480,
       render: (ctx) => <ReorderDemo ctx={ctx} id="reorder-drag" />,
@@ -793,6 +841,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'reorder-keyboard',
+      review: false,
       label: 'Reorder from the keyboard: Alt and Down twice moved NB-418 to the third place, focus stays on it',
       height: 480,
       render: (ctx) => <ReorderDemo ctx={ctx} id="reorder-keyboard" />,
@@ -800,6 +849,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'reorder-tiles',
+      review: false,
       label: 'Reorder tiles: the line stands beside the tile it lands next to',
       height: TALL,
       render: (ctx) => <ReorderDemo ctx={ctx} id="reorder-tiles" layout="tiles" />,

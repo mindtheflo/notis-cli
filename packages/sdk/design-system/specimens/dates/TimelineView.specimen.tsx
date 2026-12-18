@@ -76,6 +76,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'week',
+      review: false,
       label: 'Week zoom',
       render: ({ lang }) => <Roadmap lang={lang} zoom="week" />,
     },
@@ -86,6 +87,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'bar-open',
+      review: false,
       label: 'A project open (with the cursor on it)',
       render: ({ lang }) => <Roadmap lang={lang} />,
       interact: async (root) => {
@@ -95,16 +97,19 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'plain-bars',
+      review: false,
       label: 'Default bars: the title only',
       render: ({ lang }) => <Roadmap lang={lang} plain />,
     },
     {
       id: 'long-titles',
+      review: false,
       label: 'Long titles in short bars, and a lane with nothing planned',
       render: ({ lang }) => <Roadmap lang={lang} items={roadmapLongTitles(lang)} lanes={WITH_MOBILE[lang]} zoom="week" />,
     },
     {
       id: 'empty',
+      review: false,
       label: 'Nothing planned: lanes stay, with a line saying so',
       render: ({ lang }) => <Roadmap lang={lang} items={NOTHING} />,
     },

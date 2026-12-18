@@ -46,6 +46,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'overflow',
+      review: false,
       label: 'More files than fit: the row scrolls with an edge fade',
       render: () => <div className={frame} style={{ maxWidth: 520 }}><AttachmentGallery items={MANY} /></div>,
     },
@@ -57,6 +58,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'open-image',
+      review: false,
       label: 'An image card opened: the viewer on the gallery images',
       height: 560,
       render: () => <div className={frame}><AttachmentGallery items={MANY} /></div>,

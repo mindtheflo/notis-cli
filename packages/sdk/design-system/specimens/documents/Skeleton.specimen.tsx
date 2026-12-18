@@ -83,6 +83,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'view-graph',
+      review: false,
       label: 'ViewSkeleton: graph',
       render: ({ lang }) => (
         <Example caption={<Heard label={LOADING_REPORT} lang={lang} />}>
@@ -92,6 +93,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'view-detail',
+      review: false,
       label: 'ViewSkeleton: detail, 7 lines (the last one shorter)',
       render: ({ lang }) => (
         <Example caption={<Heard lang={lang} />}><ViewSkeleton variant="detail" rows={7} /></Example>
@@ -99,6 +101,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'labels',
+      review: false,
       label: 'What screen readers hear: default, a Space label, a forced locale',
       render: ({ lang }) => (
         <Stack>
@@ -117,6 +120,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'narrow-cards',
+      review: false,
       label: 'Cards at 390 px (one card per row)',
       width: 390,
       render: ({ lang }) => (

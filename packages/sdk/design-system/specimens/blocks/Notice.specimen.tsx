@@ -68,11 +68,13 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'retry',
+      review: false,
       label: 'Error with Try again (onRetry)',
       render: ({ t }) => <Stack><RetryNotice t={t} /></Stack>,
     },
     {
       id: 'action',
+      review: false,
       label: 'The paused automation callout with Enable (click it)',
       render: () => <Stack><PausedCallout /></Stack>,
     },

@@ -159,6 +159,7 @@ export const specimen = defineSpecimen({
   states: [
     {
       id: 'closed',
+      review: false,
       label: 'Closed: only the trigger shows',
       render: ({ t }) => <DeleteSpace t={t} />,
     },
@@ -178,6 +179,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'saving',
+      review: false,
       label: 'Saving: buttons disabled, Escape and Cancel keep it open',
       height: 460,
       render: ({ t }) => <RenameSpace t={t} outcome="pending" />,
@@ -185,6 +187,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'error',
+      review: false,
       label: 'Save failed: an error with Try again inside the dialog',
       height: 520,
       render: ({ t }) => <RenameSpace t={t} outcome="fails" />,
@@ -192,6 +195,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'title-only',
+      review: false,
       label: 'Title only, no description',
       height: 360,
       render: ({ t }) => <DiscardChanges t={t} />,
@@ -199,6 +203,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'long-copy',
+      review: false,
       label: 'Long title, description and action label',
       height: 520,
       render: ({ t }) => <LongCopy t={t} />,

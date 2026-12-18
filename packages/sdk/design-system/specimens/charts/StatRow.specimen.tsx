@@ -50,6 +50,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'compare-year',
+      review: false,
       label: 'Against the same 30 days last year',
       render: ({ lang }) => (
         <Pad><StatRow metrics={periodStats(lang, LAST_30_YEAR).slice(0, 4)} compare="year" locale={lang} /></Pad>
@@ -57,6 +58,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'compare-none',
+      review: false,
       label: 'No comparison: the value alone',
       render: ({ lang }) => (
         <Pad><StatRow metrics={periodStats(lang, LAST_30_NONE).slice(0, 4)} compare="none" locale={lang} /></Pad>
@@ -71,6 +73,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'five-tablet',
+      review: false,
       label: 'Five figures at 768: three, then two filling the row',
       width: 768,
       render: ({ lang }) => (
@@ -94,6 +97,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'year-ago',
+      review: false,
       label: 'This week against the same week last year',
       render: ({ lang }) => (
         <Pad>
@@ -104,21 +108,25 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'lower-is-better',
+      review: false,
       label: 'Lower is better: a fall reads green, a rise red',
       render: ({ lang }) => <Pad><StatRow metrics={costStats()} locale={lang} /></Pad>,
     },
     {
       id: 'text-and-hint',
+      review: false,
       label: 'Text values with a hint in place of the comparison; an unchanged count',
       render: ({ lang }) => <Pad><StatRow metrics={statusStats(lang)} locale={lang} /></Pad>,
     },
     {
       id: 'edge-cases',
+      review: false,
       label: 'Long labels, a previous value of zero (no change shown) and an unchanged figure',
       render: ({ lang }) => <Pad><StatRow metrics={edgeStats()} locale={lang} /></Pad>,
     },
     {
       id: 'about',
+      review: false,
       label: 'An about button after each label',
       render: ({ lang }) => (
         <Pad><StatRow metrics={periodStats(lang, LAST_30, true).slice(0, 4)} locale={lang} /></Pad>
@@ -126,6 +134,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'about-open',
+      review: false,
       label: 'About focused from the keyboard: its tooltip says what the figure counts',
       height: 200,
       render: ({ lang }) => (
@@ -137,6 +146,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'one',
+      review: false,
       label: 'One figure alone',
       render: ({ lang }) => (
         <Pad>
@@ -146,6 +156,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'narrow',
+      review: false,
       label: 'Narrow (390): two columns',
       width: 390,
       render: ({ lang }) => (
@@ -154,6 +165,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'narrow-about',
+      review: false,
       label: 'Narrow (390) with about buttons',
       width: 390,
       render: ({ lang }) => (
@@ -162,6 +174,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'empty',
+      review: false,
       label: 'Empty: no figures, the row draws nothing (it has no empty or loading state of its own)',
       render: ({ lang }) => <Pad><StatRow metrics={[]} locale={lang} /></Pad>,
     },

@@ -108,6 +108,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'invalid',
+      review: false,
       label: 'Invalid: the hint reads as the error and the text field is marked',
       render: (ctx) => (
         <Pane>
@@ -122,6 +123,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'stacked',
+      review: false,
       label: 'Stacked: the label above a long value at every width',
       render: (ctx) => (
         <Pane>
@@ -136,6 +138,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'disclosure-closed',
+      review: false,
       label: 'Disclosure closed: the schedule as words (click to open), and read only beneath',
       render: (ctx) => (
         <Pane>
@@ -164,6 +167,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'long-text',
+      review: false,
       label: 'Long text: a long value, a long hint, a long label',
       render: (ctx) => (
         <Pane>
@@ -178,6 +182,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'narrow',
+      review: false,
       label: 'Narrow pane (320px): labels stack above their values',
       width: 320,
       render: (ctx) => <Basics ctx={ctx} />,

@@ -76,6 +76,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'counts',
+      review: false,
       label: 'With counts: the automation filters',
       render: () => (
         <Rows>
@@ -86,6 +87,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'disabled-option',
+      review: false,
       label: 'A disabled option',
       render: () => (
         <Rows>
@@ -99,6 +101,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'long-text',
+      review: false,
       label: 'Long French options',
       render: () => (
         <Rows>
@@ -109,6 +112,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'narrow',
+      review: false,
       label: 'Narrow (390px): the toolbar scrolls sideways and keeps the chosen option in view',
       width: 390,
       render: () => (

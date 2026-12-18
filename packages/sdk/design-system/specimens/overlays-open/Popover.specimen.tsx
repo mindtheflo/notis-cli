@@ -157,6 +157,7 @@ export const specimen = defineSpecimen({
   states: [
     {
       id: 'closed',
+      review: false,
       label: 'Closed: the button that opens it',
       render: (ctx) => <Toolbar ctx={ctx}><SnoozePopover ctx={ctx} /></Toolbar>,
     },
@@ -176,6 +177,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'flip-up',
+      review: false,
       label: 'No room below: it opens above its button',
       height: 360,
       // The frame pads the state by 24px: 312px puts the button 72px above the bottom edge.
@@ -196,6 +198,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'pinned-layer',
+      review: false,
       label: 'LayerRootProvider: the panel opens in the host container, not the Space layer',
       height: 440,
       render: (ctx) => <PinnedLayer ctx={ctx} />,

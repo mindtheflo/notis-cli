@@ -198,6 +198,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'document-body',
+      review: false,
       label: 'A hook reading through the provider: the note body',
       render: ({ lang }) => (
         <Example caption={<Code>{CODE_BODY}</Code>} width={760}>
@@ -207,6 +208,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'loading',
+      review: false,
       label: 'Loading: the read has not answered yet',
       render: ({ lang }) => (
         <Example caption={<Code>{'loading: true  ->  <ViewSkeleton variant="detail" label={...} />'}</Code>} width={760}>
@@ -216,6 +218,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'error',
+      review: false,
       label: 'Error: the read failed (the notice retries it)',
       render: ({ lang }) => (
         <Example caption={<Code>{'error  ->  <Notice tone="danger" onRetry={refetch}>{error.message}</Notice>'}</Code>} width={760}>
@@ -225,6 +228,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'languages',
+      review: false,
       label: 'Two providers on one page: each subtree follows its own runtime and locale',
       render: () => (
         <InLanguages minColumn={360}>
@@ -239,6 +243,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'protocol-guard',
+      review: false,
       label: 'In a Space: account tools and undeclared actions are refused and reported to onProtocolError',
       render: ({ lang }) => (
         <Example caption={<Code>{'<NotisProvider runtime={runtime} onProtocolError={report}>'}</Code>} width={760}>
@@ -253,6 +258,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'no-runtime',
+      review: false,
       label: 'runtime={null}: the host is not ready yet',
       render: ({ lang }) => (
         <Example caption={<Code>{'<NotisProvider runtime={null}><View /></NotisProvider>'}</Code>} width={760}>
@@ -262,6 +268,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'narrow',
+      review: false,
       label: 'At 390 px: what children read and the note body',
       width: 390,
       render: ({ lang }) => (
@@ -275,6 +282,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'props',
+      review: false,
       label: 'Props',
       render: ({ lang }) => <PropsTable spec={NOTIS_PROVIDER_PROPS} lang={lang} />,
     },

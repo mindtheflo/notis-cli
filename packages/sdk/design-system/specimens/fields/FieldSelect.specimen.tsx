@@ -152,6 +152,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'select-upgrade',
+      review: false,
       label: 'Select open without access: an upgrade note above the choices, the paid ones disabled',
       height: 440,
       render: (ctx) => <Pane><FieldList label={LABELS.form}><IntelligenceRow ctx={ctx} priorityAccess={false} /></FieldList></Pane>,
@@ -162,6 +163,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'multi',
+      review: false,
       label: 'Multi-select: one or two names, three as icons only, nothing chosen yet, and read only',
       render: (ctx) => (
         <Pane>
@@ -193,6 +195,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'multi-search',
+      review: false,
       label: 'Search: typing filters the labels (case and accents ignored) and offers to add the text as a new label',
       height: 400,
       render: (ctx) => (
@@ -208,6 +211,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'multi-no-match',
+      review: false,
       label: 'Search with no match: the list empties and says so',
       height: 300,
       render: (ctx) => (
@@ -223,6 +227,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'multi-add-failed',
+      review: false,
       label: 'Add failed: the new label was refused, the typed text stays and the panel says so',
       height: 300,
       render: (ctx) => (
@@ -239,6 +244,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'narrow',
+      review: false,
       label: 'Narrow pane (320px): labels stack above their choices',
       width: 320,
       render: (ctx) => (

@@ -1,6 +1,6 @@
 // Screenshots every state of a built design system book (design review spec, section 6.3).
 //
-//   node packages/sdk/design-system/shoot.mjs --book <dir> --out <shots dir> [--jobs 4] [--only <specimen ids>] [--no-cache]
+//   node packages/sdk/design-system/shoot.mjs --book <dir> --out <shots dir> [--jobs 4] [--only <specimen ids>] [--primary-only] [--review-only] [--no-cache]
 //
 // Serves the book on 127.0.0.1:0 and shoots each state's frame (`index.html?frame=...&shot=1`) with Chromium from
 // `portal/node_modules/playwright` at the four matrix cells (light en 1440, dark en 1440, light fr 390, dark fr
@@ -43,7 +43,7 @@ const CONTENT_TYPES = { '.html': 'text/html; charset=utf-8', '.json': 'applicati
 class ShootError extends Error {}
 
 function parseArgs(argv) {
-  const options = { book: null, out: null, jobs: 4, only: [], cache: true };
+  const options = { book: null, out: null, jobs: 4, only: [], cache: true, primaryOnly: false, reviewOnly: false };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     const value = () => {
@@ -59,9 +59,13 @@ function parseArgs(argv) {
       if (!Number.isInteger(jobs) || jobs < 1 || jobs > 32) throw new ShootError('--jobs must be a whole number from 1 to 32');
       options.jobs = jobs;
     } else if (arg === '--only') options.only.push(...value().split(',').map((id) => id.trim()).filter(Boolean));
+    else if (arg === '--primary-only') {
+      options.primaryOnly = true;
+      options.reviewOnly = true;
+    } else if (arg === '--review-only') options.reviewOnly = true;
     else if (arg === '--no-cache') options.cache = false;
     else if (arg === '--help' || arg === '-h') {
-      process.stdout.write('node packages/sdk/design-system/shoot.mjs --book <dir> --out <shots dir> [--jobs 4] [--only <specimen ids>] [--no-cache]\n');
+      process.stdout.write('node packages/sdk/design-system/shoot.mjs --book <dir> --out <shots dir> [--jobs 4] [--only <specimen ids>] [--primary-only] [--review-only] [--no-cache]\n');
       process.exit(0);
     } else throw new ShootError(`unknown argument ${arg}`);
   }
@@ -91,15 +95,17 @@ function readManifest(book) {
   return manifest;
 }
 
-/** The cells a state is shot at: its fixed width and theme applied, duplicates collapsed, in matrix order. */
-function stateCells(state) {
+/** The cells a state is shot at: its fixed width and theme applied, duplicates collapsed, in matrix order.
+ * With `primaryOnly`, returns only the first (primary English) review cell, matching `review_shots.state_cell`. */
+function stateCells(state, primaryOnly = false) {
   const seen = new Map();
   for (const cell of CELLS) {
     const effective = { theme: state.theme ?? cell.theme, lang: cell.lang, width: state.width ?? cell.width };
     const key = `${effective.theme}-${effective.lang}-${effective.width}`;
     if (!seen.has(key)) seen.set(key, { key, ...effective });
   }
-  return [...seen.values()];
+  const cells = [...seen.values()];
+  return primaryOnly ? cells.slice(0, 1) : cells;
 }
 
 /** Serves the book folder, read only, on 127.0.0.1 with a random port. */
@@ -223,7 +229,8 @@ async function main() {
     for (const specimen of manifest.specimens) {
       if (only && !only.has(specimen.id)) continue;
       for (const state of specimen.states) {
-        for (const cell of stateCells(state)) {
+        if (options.reviewOnly && state.review === false) continue;
+        for (const cell of stateCells(state, options.primaryOnly)) {
           const key = sha256(canonical({ ...shared, specimen: specimen.id, file: specimen.file, inputs: specimen.inputs ?? {}, state, cell: cell.key }));
           jobs.push({ specimen, state, cell, key });
         }

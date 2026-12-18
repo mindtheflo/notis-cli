@@ -84,6 +84,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'mixed-values',
+      review: false,
       label: 'Booleans and missing values: written as true or false, and empty',
       render: ({ lang }) => (
         <Pad className="grid max-w-[40rem] gap-2">
@@ -104,6 +105,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'empty',
+      review: false,
       label: 'Empty: no rows, the table holds its header alone',
       render: ({ lang }) => (
         <Pad className="grid max-w-[40rem] gap-2">
@@ -118,6 +120,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'narrow',
+      review: false,
       label: 'Narrow (390), table revealed',
       width: 390,
       render: ({ lang }) => <ShareBars lang={lang} reveal />,

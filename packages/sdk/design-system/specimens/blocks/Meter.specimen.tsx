@@ -64,6 +64,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'default-text',
+      review: false,
       label: 'No valueText: the figure reads value / max in the locale; empty and full tracks',
       render: () => (
         <Stack>
@@ -76,6 +77,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'dashboard',
+      review: false,
       label: 'A fleet status page: five figures on one line, then each machine’s meters (a limit past max draws no tick)',
       render: ({ lang, t }) => (
         <div className="-mx-6">
@@ -109,6 +111,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'narrow',
+      review: false,
       label: 'Narrow (390): long French labels truncate, the figure stays whole',
       width: 390,
       render: ({ lang }) => <Stack><MachineMeters machine={MACHINES[1]!} lang={lang} /></Stack>,

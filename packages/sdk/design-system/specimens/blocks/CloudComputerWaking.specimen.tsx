@@ -57,16 +57,19 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'restoring',
+      review: false,
       label: 'Restoring its files after a pause (can take minutes)',
       render: () => <Frame><CloudComputerWaking service={service('starting', { restoring: true })}><EmptyState title={READY} /></CloudComputerWaking></Frame>,
     },
     {
       id: 'ready',
+      review: false,
       label: 'Ready: the children show',
       render: () => <Frame><CloudComputerWaking service={service('ready')}><EmptyState title={READY} /></CloudComputerWaking></Frame>,
     },
     {
       id: 'failed-waiting',
+      review: false,
       label: 'Failed: the server says what went wrong, Try again counts down',
       render: ({ t }) => (
         <Frame>
@@ -88,12 +91,14 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'approval-narrow',
+      review: false,
       label: 'Not allowed yet, narrow (390px)',
       width: 390,
       render: () => <AllowDemo />,
     },
     {
       id: 'no-price',
+      review: false,
       label: 'Starting, price unknown: no info button',
       render: () => (
         <Frame><CloudComputerWaking service={service('starting', { price: null })}><EmptyState title={READY} /></CloudComputerWaking></Frame>
@@ -101,11 +106,13 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'unavailable',
+      review: false,
       label: 'A host without the Cloud Computer (a Site, a link, the design book)',
       render: () => <Frame><CloudComputerWaking service="preview"><EmptyState title={READY} /></CloudComputerWaking></Frame>,
     },
     {
       id: 'narrow',
+      review: false,
       label: 'Narrow (390px): long French text wraps',
       width: 390,
       render: ({ t }) => (

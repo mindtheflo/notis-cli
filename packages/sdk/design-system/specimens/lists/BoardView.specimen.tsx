@@ -106,12 +106,14 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'cursor',
+      review: false,
       label: 'The keyboard cursor on a tile (arrows move it within and across columns)',
       height: TALL,
       render: ({ lang }) => <Funnel lang={lang} id="cursor" cursor="D-104" />,
     },
     {
       id: 'selected',
+      review: false,
       label: 'Two tiles selected: the selection bar floats as a pill',
       height: TALL,
       render: ({ lang }) => <Funnel lang={lang} id="selected" initialSelected={['D-101', 'D-103']} />,
@@ -124,6 +126,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'move-menu',
+      review: false,
       label: 'M: Move to, with the current column checked',
       height: TALL,
       render: ({ lang }) => <Funnel lang={lang} id="move-menu" cursor="D-102" />,
@@ -141,6 +144,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'drop-line',
+      review: false,
       label: 'Dragging a tile: a line shows where it lands',
       height: TALL,
       render: ({ lang }) => <Funnel lang={lang} id="drop-line" />,
@@ -170,6 +174,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'read-only',
+      review: false,
       label: 'A board without onMove only reads: tiles open, nothing drags',
       height: TALL,
       render: ({ lang }) => <Funnel lang={lang} id="read-only" readOnly />,

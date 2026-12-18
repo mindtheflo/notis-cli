@@ -83,6 +83,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'starting',
+      review: false,
       label: 'Just past the drag threshold',
       render: (ctx) => (
         <div>
@@ -95,6 +96,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'live-drag',
+      review: false,
       label: 'A real drag',
       height: 520,
       render: (ctx) => (
@@ -134,6 +136,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'none',
+      review: false,
       label: 'No drag',
       render: (ctx) => (
         <div>

@@ -101,6 +101,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'space-styled',
+      review: false,
       label: 'Without the host, styled by the Space (className)',
       render: ({ lang }) => (
         <Example caption={<Code>{'<MarkdownEditor className="rounded-md bg-muted/50 p-4 font-mono ..." ... />'}</Code>} width={760}>
@@ -110,6 +111,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'empty',
+      review: false,
       label: 'Empty: the default placeholder and a Space placeholder',
       render: ({ t }) => (
         <Columns min={320}>
@@ -124,6 +126,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'read-only',
+      review: false,
       label: 'Read only',
       render: ({ lang }) => (
         <Example caption={<Code>{'<MarkdownEditor value={body} readOnly />'}</Code>} width={760}>
@@ -133,6 +136,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'dirty',
+      review: false,
       label: 'Unsaved changes (typed, autosave not due yet)',
       render: ({ lang }) => (
         <Example caption={<Code>{'onDirtyChange(true) after typing; autosave runs autosaveMs after the last change'}</Code>} width={760}>
@@ -143,6 +147,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'saving',
+      review: false,
       label: 'Saving (Cmd+S, onSave still running)',
       render: ({ lang }) => (
         <Example caption={<Code>{'onSavingChange(true) while onSave runs'}</Code>} width={760}>
@@ -153,6 +158,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'saved',
+      review: false,
       label: 'Saved (Cmd+S, onSave answered with a new revision)',
       render: ({ lang }) => (
         <Example caption={<Code>{'onSave resolves { revision: "r-8" }; onDirtyChange(false)'}</Code>} width={760}>
@@ -169,6 +175,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'props',
+      review: false,
       label: 'Props a Space can pass (the host draws the editor)',
       render: ({ lang }) => <PropsTable spec={MARKDOWN_EDITOR_PROPS} lang={lang} />,
     },

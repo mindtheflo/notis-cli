@@ -35,6 +35,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'page-year-line',
+      review: false,
       label: 'The same page over 90 days against last year, as a line, messages picked, with about buttons',
       render: ({ lang }) => <MetricsPage lang={lang} initial={LAST_90_YEAR} kind="line" active="messages" about />,
     },
@@ -51,17 +52,20 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'row-focus',
+      review: false,
       label: 'A row focused from the keyboard',
       render: ({ lang }) => <Bleed><Pickable lang={lang} metrics={periodStats(lang, LAST_30)} /></Bleed>,
       interact: (root) => focusFrom(root, '.nui-ctable-pick', 2).then(() => undefined),
     },
     {
       id: 'read-only',
+      review: false,
       label: 'Read only: no row picks anything, no highlight',
       render: ({ lang }) => <Bleed><ChartTable metrics={periodStats(lang, LAST_30)} locale={lang} /></Bleed>,
     },
     {
       id: 'compare-year',
+      review: false,
       label: 'Against the same 30 days last year',
       render: ({ lang }) => (
         <Bleed><ChartTable metrics={periodStats(lang, LAST_30_YEAR)} compare="year" locale={lang} /></Bleed>
@@ -69,6 +73,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'compare-none',
+      review: false,
       label: 'No comparison: the Previous and Change columns are gone',
       render: ({ lang }) => (
         <Bleed><ChartTable metrics={periodStats(lang, LAST_30_NONE)} compare="none" locale={lang} /></Bleed>
@@ -76,6 +81,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'weekly',
+      review: false,
       label: 'This week against the same week last year, twelve weeks as the trend',
       render: ({ lang }) => (
         <Bleed>
@@ -86,6 +92,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'about',
+      review: false,
       label: 'An about button after each name',
       render: ({ lang }) => (
         <Bleed><Pickable lang={lang} metrics={periodStats(lang, LAST_30, true)} /></Bleed>
@@ -93,6 +100,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'about-open',
+      review: false,
       label: 'About focused from the keyboard: its tooltip opens above the row and does not pick it',
       height: 280,
       render: ({ lang }) => (
@@ -102,28 +110,33 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'lower-is-better',
+      review: false,
       label: 'Lower is better, with no trend: a fall reads green, the trend column stays empty',
       render: ({ lang }) => <Bleed><ChartTable metrics={costStats()} title={COSTS} locale={lang} /></Bleed>,
     },
     {
       id: 'edge-cases',
+      review: false,
       label: 'Long names, a previous value of zero (no change shown) and an unchanged figure',
       render: ({ lang }) => <Bleed><ChartTable metrics={edgeStats()} locale={lang} /></Bleed>,
     },
     {
       id: 'tablet',
+      review: false,
       label: 'At 768: the trend column is hidden',
       width: 768,
       render: ({ lang }) => <Bleed><Pickable lang={lang} metrics={periodStats(lang, LAST_30)} /></Bleed>,
     },
     {
       id: 'narrow',
+      review: false,
       label: 'Narrow (390): long French names wrap, the numbers stay on one line',
       width: 390,
       render: ({ lang }) => <Bleed><Pickable lang={lang} metrics={periodStats(lang, LAST_30)} /></Bleed>,
     },
     {
       id: 'empty',
+      review: false,
       label: 'Empty: the header alone (no empty or loading state of its own)',
       render: ({ lang }) => <Bleed><ChartTable metrics={[]} locale={lang} /></Bleed>,
     },

@@ -50,6 +50,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'invert',
+      review: false,
       label: 'invert: a rise in credits is bad, a fall in failures is good',
       render: ({ lang }) => (
         <Grid>
@@ -60,6 +61,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'hint',
+      review: false,
       label: 'With a hint line',
       render: ({ lang }) => (
         <Grid>
@@ -71,6 +73,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'loading',
+      review: false,
       label: 'Loading: a skeleton passed as the value (Metric has no loading prop)',
       render: ({ t }) => (
         <Grid>
@@ -83,6 +86,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'empty',
+      review: false,
       label: 'No data yet: zero with a hint (Metric has no empty prop)',
       render: ({ lang }) => (
         <Grid>

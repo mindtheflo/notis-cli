@@ -282,6 +282,7 @@ export const specimen = defineSpecimen({
   states: [
     {
       id: 'registry',
+      review: false,
       label: 'Registry: a Space and a Notis page each register under a ShortcutScope (press a listed key)',
       render: (ctx) => <RegistryPage ctx={ctx} id="registry" />,
     },
@@ -300,17 +301,20 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'help-sheet-other-platform',
+      review: false,
       label: 'The ? sheet on Windows and Linux: Ctrl, Alt and Shift spelled out, Maj in French (height 760)',
       height: 760,
       render: (ctx) => <HelpSheetDemo ctx={ctx} id="sheet-other" platform="other" />,
     },
     {
       id: 'scope-silent',
+      review: false,
       label: 'Hidden retained view: ShortcutScope available=false silences its keys (toggle the calendar)',
       render: (ctx) => <SilentScopeDemo ctx={ctx} />,
     },
     {
       id: 'scope-available',
+      review: false,
       label: 'The same page after showing the calendar: available=true, so its period keys answer and are listed',
       render: (ctx) => <SilentScopeDemo ctx={ctx} />,
       interact: async (root) => {
@@ -320,12 +324,14 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'help-sheet-empty',
+      review: false,
       label: 'Empty ? sheet: only reachable with an engine that never attached to a page (height 480)',
       height: 480,
       render: (ctx) => <EmptySheetDemo ctx={ctx} />,
     },
     {
       id: 'clash',
+      review: false,
       label: 'Error: clashing keys outside strict mode are ignored and logged (messages are English only)',
       render: (ctx) => <ClashDemo ctx={ctx} />,
     },

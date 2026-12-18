@@ -219,6 +219,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'picked',
+      review: false,
       label: 'After a pick: Center peek chosen from the menu',
       height: 240,
       render: (ctx) => <div className="max-w-2xl p-6"><Controlled ctx={ctx} /></div>,
@@ -233,6 +234,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'two-modes',
+      review: false,
       label: 'A list that allows two modes: only those are offered',
       height: 240,
       render: (ctx) => <div className="max-w-2xl p-6"><Controlled ctx={ctx} allowed={['side', 'full']} /></div>,
@@ -240,6 +242,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'one-mode',
+      review: false,
       label: 'A list that allows one mode: no button',
       render: (ctx) => (
         <div className="grid max-w-2xl gap-4 p-6">
@@ -258,16 +261,19 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'stored-mode',
+      review: false,
       label: 'OpenModeStoreProvider: each list reads its own mode from the store',
       render: (ctx) => <StoredModes ctx={ctx} />,
     },
     {
       id: 'store-pending',
+      review: false,
       label: 'Loading: the store has not answered, the default mode shows',
       render: (ctx) => <PendingStore ctx={ctx} />,
     },
     {
       id: 'store-failed',
+      review: false,
       label: 'Error: the store cannot be read, the mode cached in this browser stands',
       render: (ctx) => <FailedStore ctx={ctx} />,
     },

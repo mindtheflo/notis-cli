@@ -189,6 +189,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'chords',
+      review: false,
       label: 'Modifiers and sequences',
       render: (ctx) => (
         <div className="flex flex-col gap-3">
@@ -199,6 +200,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'phone',
+      review: false,
       label: 'Phone width, long labels',
       width: 390,
       render: (ctx) => (
@@ -210,6 +212,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'empty',
+      review: false,
       label: 'No shortcuts',
       render: (ctx) => (
         <div>
@@ -232,6 +235,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'keys-at-work',
+      review: false,
       label: 'Keys at work',
       height: 420,
       render: (ctx) => <KeyedPage ctx={ctx} note={COPY.live} />,
@@ -246,6 +250,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'dark',
+      review: false,
       label: 'Dark',
       theme: 'dark',
       height: 640,

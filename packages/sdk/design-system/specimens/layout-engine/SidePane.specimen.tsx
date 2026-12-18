@@ -85,6 +85,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'wide-pane',
+      review: false,
       label: 'A 520 px pane, drag edge focused (fixed 1440 px wide)',
       width: 1440,
       render: (ctx) => <TicketsSidePane ctx={ctx} tickets={ALL_TICKETS} defaultPaneWidth={520} />,
@@ -95,6 +96,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'squeezed',
+      review: false,
       label: 'A 720 px pane wanted in 900 px: the page keeps its 520 px (fixed 900 px wide)',
       width: 900,
       render: (ctx) => <TicketsSidePane ctx={ctx} defaultPaneWidth={720} />,
@@ -107,12 +109,14 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'custom-split',
+      review: false,
       label: 'Custom minimums (page 700, pane 320): still one column at 960 px (fixed 960 px wide)',
       width: 960,
       render: (ctx) => <TicketsSidePane ctx={ctx} mainMin={700} paneMin={320} />,
     },
     {
       id: 'long-text',
+      review: false,
       label: 'Long title and text beside the pane (fixed 1024 px wide)',
       width: 1024,
       render: (ctx) => <TicketsSidePane ctx={ctx} tickets={[LONG_TICKET, ...TICKETS]} />,

@@ -85,6 +85,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'hover-reveal',
+      review: false,
       label: 'Revealed on hover or focus',
       height: 420,
       render: (ctx) => (
@@ -102,6 +103,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'live-list',
+      review: false,
       label: 'Ticking rows and selecting all',
       height: 520,
       render: (ctx) => (
@@ -113,6 +115,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'keyboard-focus',
+      review: false,
       label: 'Keyboard focus',
       render: (ctx) => <StateRows ctx={ctx} />,
       interact: async (root) => {

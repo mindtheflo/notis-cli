@@ -374,24 +374,28 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'new-comment',
+      review: false,
       label: 'A pin placed: the new comment box takes focus',
       height: 560,
       render: ctx => <Demo ctx={ctx} draft="pin" />,
     },
     {
       id: 'new-zone',
+      review: false,
       label: 'A zone dragged on the slide: the new comment box takes focus',
       height: 560,
       render: ctx => <Demo ctx={ctx} draft="zone" />,
     },
     {
       id: 'new-whole',
+      review: false,
       label: 'A comment on the whole slide, with no pin',
       height: 560,
       render: ctx => <Demo ctx={ctx} draft="whole" />,
     },
     {
       id: 'commenting',
+      review: false,
       label: 'Add comment mode: click to pin, hold and drag to mark a zone',
       height: 560,
       render: ctx => <Demo ctx={ctx} draft="commenting" />,
@@ -415,6 +419,7 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'space-part',
+      review: false,
       label: 'A part of a Space\'s comments (those of one conversation), its page named above it; the host draws the pane itself, so it stays when the page is published again',
       render: ctx => <HomeDemo ctx={ctx} part />,
     },
@@ -425,27 +430,32 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'attaching',
+      review: false,
       label: 'Files attached before Send: a picture ready, a PDF uploading, a file that cannot be attached',
       render: ctx => <AttachingDemo ctx={ctx} />,
     },
     {
       id: 'empty',
+      review: false,
       label: 'No comments yet',
       height: 560,
       render: ctx => <Demo ctx={ctx} empty />,
     },
     {
       id: 'card',
+      review: false,
       label: 'One thread with its owning thread, and an agent\'s logo and From line laid out on their own',
       render: ctx => <CardOnly ctx={ctx} />,
     },
     {
       id: 'agent-runtime',
+      review: false,
       label: 'An agent\'s runtime card, open on keyboard focus: name, logo, bars and speed, harness, intelligence, speed and model',
       render: ctx => <CardOnly ctx={ctx} runtimeCard />,
     },
     {
       id: 'agent-identities',
+      review: false,
       label: 'Who wrote each comment, one quiet line each: an agent outside Notis with its logo and thread, you, Notis, a Codex sub-agent, an MCP client running Codex (its corner mark) and a guest',
       render: ctx => <IdentitiesDemo ctx={ctx} />,
     },
@@ -456,11 +466,13 @@ export const specimen = defineSpecimen({
     },
     {
       id: 'agent-details-mcp',
+      review: false,
       label: 'An MCP client running Codex: its card names the harness the corner mark shows',
       render: ctx => <IdentitiesDemo ctx={ctx} open="a5" />,
     },
     {
       id: 'agent-details-notis',
+      review: false,
       label: 'Notis: its card says what it ran on, recorded by Notis (no "Reported by the agent")',
       render: ctx => <IdentitiesDemo ctx={ctx} open="a3" />,
     },
