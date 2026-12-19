@@ -2,6 +2,7 @@
 name: notis-work-in-comment
 description: "Use when reading, writing, replying to, answering, or monitoring Notis Space comments (LOCAL_NOTIS_SPACE_COMMENT_THREADS / notis comments): anchoring feedback to a page, asking structured decisions, or watching a Space from outside Notis."
 mcp_resource: true
+mcp_skill: true
 mcp_tool_patterns: ["LOCAL_NOTIS_SPACE_COMMENT_THREADS"]
 ---
 
