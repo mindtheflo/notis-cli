@@ -102,7 +102,7 @@ function writeSdkFixture(fixture, { index = [] } = {}) {
     exports: {
       '.': './src/index.ts', './ui': './src/ui/index.ts', './words': './src/words/index.ts',
       './config': './src/config.ts', './vite': './src/vite.ts', './toolkit.css': './src/ui/toolkit.css',
-      './internal': './src/internal.ts',
+      './widgets': './src/widgets.ts', './internal': './src/internal.ts',
     },
   }));
   write(fixture, 'tsconfig.json', JSON.stringify({
@@ -126,6 +126,7 @@ function writeSdkFixture(fixture, { index = [] } = {}) {
   write(fixture, 'src/words/join.ts', 'export const join = (a: string, b: string) => `${a} ${b}`;\n');
   write(fixture, 'src/config.ts', "/** Example: import { x } from './never'; */\nexport const defineConfig = <T>(value: T) => value;\n");
   write(fixture, 'src/vite.ts', "export const notisVite = () => ({ name: 'notis' });\n");
+  write(fixture, 'src/widgets.ts', "export const text = (value: string) => ({ type: 'text', value });\n");
   write(fixture, 'src/internal.ts', 'export const secret = 1;\n');
   symlinkSync(join(sdkDir, 'node_modules'), join(fixture, 'node_modules'));
 }
@@ -140,6 +141,7 @@ test('the Space SDK package ships host types, bundled source and a Node-only tes
     assert.deepEqual(result.exports, {
       '.': { types: './src/index.d.ts', node: './dist/index.js' }, './ui': { types: './src/ui/index.d.ts', node: './dist/ui.js' },
       './words': './src/words/index.ts', './config': './src/config.ts', './vite': './src/vite.ts',
+      './widgets': './src/widgets.ts',
     });
     // TypeScript takes the first matching condition, so declarations must come first.
     assert.deepEqual(Object.keys(result.exports['.']), ['types', 'node']);
@@ -167,6 +169,7 @@ test('the Space SDK package ships host types, bundled source and a Node-only tes
     assert.match(readFileSync(join(target, 'src/index.d.ts'), 'utf8'), /useNotis/);
     // Bundled entries ship as source with their value closure.
     assert.equal(existsSync(join(target, 'src/words/join.ts')), true);
+    assert.equal(readFileSync(join(target, 'src/widgets.ts'), 'utf8'), readFileSync(join(fixture, 'src/widgets.ts'), 'utf8'));
     // No CSS and no entry outside the Space contract.
     assert.equal(existsSync(join(target, 'src/ui/toolkit.css')), false);
     assert.equal(existsSync(join(target, 'src/internal.ts')), false);
