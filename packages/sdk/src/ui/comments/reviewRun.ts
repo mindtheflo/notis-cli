@@ -30,6 +30,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { CommentRecord, CommentThread } from './commentModel';
 import type { CommentController } from './useComments';
 import { hostUndoToast, useWaitingCommentThreads } from './hostPanel';
+import { subscribePageDomOrderChange } from './pageOrder';
 
 // ---------- What the host tells the pane ----------
 
@@ -40,6 +41,8 @@ export interface ReviewRunHost {
   startToken: number;
   /** The card a crossing asked for (the next page's first waiting one), else the list's first. */
   startKey: string | null;
+  /** When true, wait for `startKey` to confirm the target page loaded, then select `keys[0]` (page-place first) instead of `startKey`. */
+  startAtFirst?: boolean;
   /** What waits in the run's scope (this Space, or everywhere from the Spaces root); null: not read yet. */
   scopeCount: number | null;
   /** Another page with waiting comments follows this one. */
@@ -62,10 +65,13 @@ const hostListeners = new Set<() => void>();
 
 export function reviewRunHost(): ReviewRunHost { return host; }
 export function setReviewRunHost(next: Partial<ReviewRunHost>): void {
+  const merged: ReviewRunHost = { ...host, ...next };
+  if ('startAtFirst' in next && !next.startAtFirst) delete merged.startAtFirst;
+  const keys = new Set([...Object.keys(host), ...Object.keys(merged)]) as Set<keyof ReviewRunHost>;
   let changed = false;
-  for (const key of Object.keys(next) as Array<keyof ReviewRunHost>) if (host[key] !== next[key]) changed = true;
+  for (const key of keys) if (host[key] !== merged[key]) changed = true;
   if (!changed) return;
-  host = { ...host, ...next };
+  host = merged;
   for (const listener of [...hostListeners]) listener();
 }
 export function subscribeReviewRunHost(listener: () => void): () => void {
@@ -96,6 +102,8 @@ export interface ReviewRunPaneState {
   drafting: boolean;
   /** What the selected card is about, in a few words: the words it quotes, else its place, else how it starts. */
   words?: string | null;
+  /** Incremented each time a thread is explicitly revealed (link, pin, card tap), even when already selected. */
+  revealRequest?: number;
 }
 
 let pane: ReviewRunPaneState | null = null;
@@ -106,7 +114,8 @@ export function reviewRunPane(): ReviewRunPaneState | null { return pane; }
 export function publishReviewRunPane(next: ReviewRunPaneState | null): void {
   if (!next && !pane) return;
   if (next && pane && next.waiting === pane.waiting && next.selected === pane.selected && next.drafting === pane.drafting
-    && (next.words ?? null) === (pane.words ?? null) && sameList(next.keys, pane.keys) && sameList(next.waitingKeys, pane.waitingKeys)) return;
+    && (next.words ?? null) === (pane.words ?? null) && (next.revealRequest ?? 0) === (pane.revealRequest ?? 0)
+    && sameList(next.keys, pane.keys) && sameList(next.waitingKeys, pane.waitingKeys)) return;
   pane = next;
   for (const listener of [...paneListeners]) listener();
 }
@@ -198,7 +207,9 @@ export function unmarkReviewRunAnswered(key: string): void {
 }
 /** Forgets every answer held here (a run that starts, "Waiting for you" turned off). */
 export function resetReviewRunAnswered(): void {
-  if (!answered.size) return;
+  const hadPinned = pinnedTargets.size > 0;
+  pinnedTargets.clear();
+  if (!answered.size && !hadPinned) return;
   answered.clear();
   emitAnswered();
 }
@@ -228,6 +239,41 @@ export function releaseReviewRunKeptExcept(selected: string | null): void {
     if (entry.kept && key !== selected) { entry.kept = false; changed = true; }
   }
   if (changed) emitAnswered();
+}
+
+/**
+ * An explicitly opened comment target (via conversation click / comment link / explicit startKey) stays visible
+ * under Focus even if `waitingIds` refreshes to omit it, until the reader selects another thread, answers it, or
+ * leaves Focus. Scoped per controller owner so unmounting or updating another pane cannot drop this pane's pin.
+ */
+const pinnedTargets = new Map<unknown, string>();
+export function pinReviewRunTarget(key: string, owner: unknown = null): void {
+  if (pinnedTargets.get(owner) === key) return;
+  pinnedTargets.set(owner, key);
+  emitAnswered();
+}
+export function reviewRunPinnedTarget(key: string, owner?: unknown): boolean {
+  if (owner === undefined) {
+    for (const pinned of pinnedTargets.values()) if (pinned === key) return true;
+    return false;
+  }
+  return pinnedTargets.get(owner) === key || pinnedTargets.get(null) === key;
+}
+export function clearReviewRunPinnedTarget(except?: string | null, owner?: unknown): void {
+  if (owner === undefined) {
+    let changed = false;
+    for (const [entryOwner, pinned] of [...pinnedTargets]) {
+      if (except && pinned === except) continue;
+      pinnedTargets.delete(entryOwner);
+      changed = true;
+    }
+    if (changed) emitAnswered();
+    return;
+  }
+  const current = pinnedTargets.get(owner);
+  if (!current || (except && current === except)) return;
+  pinnedTargets.delete(owner);
+  emitAnswered();
 }
 
 /**
@@ -484,11 +530,61 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
   const waitingIds = useWaitingCommentThreads();
   const waitingOn = controller.waitingFilter;
   // When the run last asked for a card here, and a render once the wait for that card is over.
-  const tokenAt = useRef({ token: run.startToken, at: Date.now() });
-  if (tokenAt.current.token !== run.startToken) tokenAt.current = { token: run.startToken, at: Date.now() };
+  const tokenAt = useRef<{ token: number; at: number; initialKey: string | null; sawTarget: boolean }>({
+    token: run.startToken,
+    at: Date.now(),
+    initialKey: controller.threadKey,
+    sawTarget: Boolean(run.startKey && controller.threadKey === run.startKey),
+  });
+  if (tokenAt.current.token !== run.startToken) {
+    tokenAt.current = {
+      token: run.startToken,
+      at: Date.now(),
+      initialKey: controller.threadKey,
+      sawTarget: Boolean(run.startKey && controller.threadKey === run.startKey),
+    };
+  } else if (consumed.current !== run.startToken && run.active && run.startKey) {
+    const currentKey = controller.threadKey;
+    if (currentKey === run.startKey) {
+      tokenAt.current.sawTarget = true;
+    } else if (currentKey && (tokenAt.current.sawTarget || currentKey !== tokenAt.current.initialKey)) {
+      consumed.current = run.startToken;
+    }
+  }
   const [late, setLate] = useState(0);
+  const [, setDomOrderTick] = useState(0);
   const lateTimer = useRef<{ id: number; view: Window } | null>(null);
-  useEffect(() => () => { lateTimer.current?.view.clearTimeout(lateTimer.current.id); }, []);
+  const focusCancel = useRef<(() => void) | null>(null);
+  const commandSelectCancel = useRef<(() => void) | null>(null);
+  const pendingSelectKey = useRef<string | null>(null);
+  const selectSeq = useRef(0);
+  const cancelPendingFocus = () => {
+    selectSeq.current += 1;
+    pendingSelectKey.current = null;
+    focusCancel.current?.();
+    focusCancel.current = null;
+    commandSelectCancel.current?.();
+    commandSelectCancel.current = null;
+  };
+  useEffect(() => subscribePageDomOrderChange(() => setDomOrderTick(tick => tick + 1)), []);
+  useEffect(() => () => {
+    lateTimer.current?.view.clearTimeout(lateTimer.current.id);
+    cancelPendingFocus();
+  }, []);
+  useEffect(() => {
+    // Selection changed or run ended: cancel any earlier queued focus frame or Previous retry.
+    if (!run.active) cancelPendingFocus();
+  }, [run.active, run.startToken]);
+  const seenSelection = useRef({ key: controller.threadKey, revealRequest: controller.revealRequest });
+  useEffect(() => {
+    const prev = seenSelection.current;
+    seenSelection.current = { key: controller.threadKey, revealRequest: controller.revealRequest };
+    const revealed = controller.revealRequest !== prev.revealRequest;
+    const changed = controller.threadKey !== prev.key;
+    if (revealed || (changed && controller.threadKey !== pendingSelectKey.current)) {
+      cancelPendingFocus();
+    }
+  }, [controller.threadKey, controller.revealRequest]);
 
   const cardKeys = () => [...(rootRef.current?.querySelectorAll<HTMLElement>('[data-thread]') ?? [])]
     .map(card => card.dataset.thread ?? '').filter(Boolean);
@@ -499,20 +595,41 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
   const select = (key: string, direction: 'next' | 'previous', by: 'start' | 'step' | 'answer') => {
     const thread = threadOf(key);
     if (!thread) return false;
+    cancelPendingFocus();
+    const seq = selectSeq.current;
+    const runToken = live.current.run.startToken;
+    const activeAtSelect = live.current.run.active;
+    pendingSelectKey.current = key;
     live.current.controller.selectThread(thread);
     if (by !== 'start') startPick.current = null;
     const view = rootRef.current?.ownerDocument.defaultView;
     // The card is drawn selected a frame later: it takes the focus, and comes into place the way a conversation does
     // (from below for next, from above for previous; a fade alone for reduced motion).
     const settle = (tries: number) => {
+      focusCancel.current = null;
+      const now = live.current;
+      // Bail if a newer selection happened, the reader moved elsewhere, or the run ended/restarted before this frame.
+      if (selectSeq.current !== seq || now.controller.threadKey !== key) {
+        if (pendingSelectKey.current === key) pendingSelectKey.current = null;
+        return;
+      }
+      if (activeAtSelect && (!now.run.active || now.run.startToken !== runToken)) {
+        if (pendingSelectKey.current === key) pendingSelectKey.current = null;
+        return;
+      }
       const card = cardOf(key);
-      if (!card) { if (tries > 0) nextFrame(view, () => settle(tries - 1)); return; }
+      if (!card) {
+        if (tries > 0) focusCancel.current = nextFrame(view, () => settle(tries - 1));
+        else if (pendingSelectKey.current === key) pendingSelectKey.current = null;
+        return;
+      }
+      if (pendingSelectKey.current === key) pendingSelectKey.current = null;
       card.focus({ preventScroll: true });
       // A step (J, K, the bar) brings the card in from the side it comes from. A card that takes the place of one that
       // left (an answer, Done) is moved by the list itself (`useNextCardComesIntoPlace`).
       if (by === 'step') cardComesIntoPlace(card, direction);
     };
-    if (view) nextFrame(view, () => settle(6)); else settle(0);
+    if (view) focusCancel.current = nextFrame(view, () => settle(6)); else settle(0);
     emitReviewRunEvent({ type: 'selected', key, direction, by });
     return true;
   };
@@ -549,6 +666,7 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
   // Leaving the pane (closing Comments, switching conversations or spaces) drops cards kept listed in Focus.
   useEffect(() => () => {
     releaseReviewRunKept(live.current.controller.threads.map(thread => thread.root.recordKey));
+    clearReviewRunPinnedTarget(undefined, live.current.controller.setThreadKey);
   }, []);
 
   // Explicit advance (Cmd/Ctrl+Enter) without sending a reply: same waiting-queue continuation as auto-advance.
@@ -688,15 +806,36 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
   // What the host asks.
   useEffect(() => {
     if (!mainPane(rootRef.current)) return undefined;
-    return registerReviewRunCommands({
+    const unregister = registerReviewRunCommands({
       step,
       select: (key) => {
         if (!threadOf(key)) return false;
+        cancelPendingFocus();
+        const seq = selectSeq.current;
+        const runToken = live.current.run.startToken;
+        const activeAtCall = live.current.run.active;
+        const revealAtCall = live.current.controller.revealRequest;
+        const threadKeyAtCall = live.current.controller.threadKey;
+        pendingSelectKey.current = key;
         // A card shown again is listed once the pane draws the list again.
         const view = rootRef.current?.ownerDocument.defaultView;
         const attempt = (tries: number) => {
+          commandSelectCancel.current = null;
+          const now = live.current;
+          if (selectSeq.current !== seq || now.controller.revealRequest !== revealAtCall) {
+            if (pendingSelectKey.current === key) pendingSelectKey.current = null;
+            return;
+          }
+          if (now.controller.threadKey !== threadKeyAtCall && now.controller.threadKey !== key) {
+            if (pendingSelectKey.current === key) pendingSelectKey.current = null;
+            return;
+          }
+          if (activeAtCall && (!now.run.active || now.run.startToken !== runToken)) {
+            if (pendingSelectKey.current === key) pendingSelectKey.current = null;
+            return;
+          }
           if (cardOf(key) || tries <= 0 || !view) { select(key, 'previous', 'step'); return; }
-          nextFrame(view, () => attempt(tries - 1));
+          commandSelectCancel.current = nextFrame(view, () => attempt(tries - 1));
         };
         attempt(8);
         return true;
@@ -707,10 +846,15 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
         return key ? select(key, 'previous', 'step') : false;
       },
       setWaiting: next => {
-        if (!next) { releaseReviewRunKept(); resetReviewRunRevisits(); }
+        if (!next) { releaseReviewRunKept(); resetReviewRunRevisits(); clearReviewRunPinnedTarget(undefined, live.current.controller.setThreadKey); }
         live.current.controller.setWaitingFilter(next);
       },
     });
+    return () => {
+      commandSelectCancel.current?.();
+      commandSelectCancel.current = null;
+      unregister();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -745,8 +889,11 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
       // taken by the start's pick below, while the person has not moved.
       const asked = run.startKey ? threadOf(run.startKey) : undefined;
       const waited = Date.now() - tokenAt.current.at;
-      if (run.startKey && !keys.includes(run.startKey) && (!asked || live.current.controller.waits(asked))
-        && waited < START_KEY_WAIT_MS) {
+      // Wait for an explicit startKey to appear in the filtered list unless it is definitively closed/answered.
+      // Host waitingIds can refresh a tick after startReviewRun changes pile, so controller.waits(asked) may be
+      // momentarily false even when the opened comment is waiting.
+      const askedClosed = Boolean(asked && (asked.root.status !== 'Open' || reviewRunAnswered(asked.root.recordKey)));
+      if (run.startKey && !keys.includes(run.startKey) && !askedClosed && waited < START_KEY_WAIT_MS) {
         if (view && !lateTimer.current) {
           const id = view.setTimeout(() => { lateTimer.current = null; setLate(value => value + 1); }, START_KEY_WAIT_MS - waited);
           lateTimer.current = { id, view };
@@ -754,7 +901,17 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
         return;
       }
       consumed.current = run.startToken;
-      const key = run.startKey && keys.includes(run.startKey) ? run.startKey : keys[0];
+      if (run.startKey && !run.startAtFirst && !keys.includes(run.startKey) && asked) {
+        // The clicked comment exists on this page even though the waiting list did not include it: keep it selected
+        // instead of overriding it with keys[0].
+        pinReviewRunTarget(asked.root.recordKey, live.current.controller.setThreadKey);
+        startPick.current = { key: asked.root.recordKey, at: Date.now(), scope: live.current.controller.pageFilter };
+        live.current.controller.revealThread(asked);
+        return;
+      }
+      const explicitTarget = Boolean(run.startKey && !run.startAtFirst && keys.includes(run.startKey));
+      const key = explicitTarget ? run.startKey! : keys[0];
+      if (explicitTarget && key) pinReviewRunTarget(key, live.current.controller.setThreadKey);
       startPick.current = { key: key ?? null, at: Date.now(), scope: live.current.controller.pageFilter };
       if (key) select(key, 'next', 'start');
       else { live.current.controller.setThreadKey(null); emitReviewRunEvent({ type: 'end', advance: false, start: true }); }
@@ -762,7 +919,7 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
     if (!view) { start(); return undefined; }
     return nextFrame(view, start);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [run.active, run.startToken, run.startKey, ready, waitingOn, waitingIds, threads, late]);
+  }, [run.active, run.startToken, run.startKey, run.startAtFirst, ready, waitingOn, waitingIds, threads, late]);
 
   // The list filled in after the start and the person has not moved: the start's pick is taken again.
   useEffect(() => {
@@ -774,7 +931,14 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
       startPick.current = null; return;
     }
     const keys = cardKeys();
-    const key = run.startKey && keys.includes(run.startKey) ? run.startKey : keys[0];
+    // An explicit startKey never yields to keys[0]; if it arrives after a fallback, switch to it.
+    if (run.startKey && !run.startAtFirst) {
+      if (!keys.includes(run.startKey) || pick.key === run.startKey) return;
+      startPick.current = { key: run.startKey, at: pick.at, scope: pick.scope };
+      select(run.startKey, 'next', 'start');
+      return;
+    }
+    const key = keys[0];
     if (!key || key === pick.key) return;
     startPick.current = { key, at: pick.at, scope: pick.scope };
     select(key, 'next', 'start');
@@ -800,7 +964,7 @@ export function useReviewRunPane({ controller, rootRef, threads, drafting, askin
     const words = about?.textContent?.replace(/\s+/g, ' ').trim().slice(0, 120) || null;
     publishReviewRunPane({
       waiting: waitingOn, keys, waitingKeys: keys.filter(key => { const thread = threadOf(key); return Boolean(thread) && controller.waits(thread!); }),
-      selected, drafting, words,
+      selected, drafting, words, revealRequest: controller.revealRequest,
     });
   });
   useEffect(() => () => { if (mainPane(rootRef.current) || !rootRef.current) publishReviewRunPane(null); }, [rootRef]);

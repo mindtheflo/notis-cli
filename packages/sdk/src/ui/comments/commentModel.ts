@@ -397,16 +397,62 @@ export function commentThreadActivity(thread: CommentThread): number {
 }
 
 /**
- * How a comment pane orders its threads (SPC-116): 'newest' (default) puts the newest thread first, by when its first
- * comment was written, so a reply never makes the list jump; 'oldest' the reverse, 'anchor' keeps anchor order then
- * creation (a deck read slide by slide), or the Space's own comparator (`commentThreadActivity` sorts by the latest
- * comment).
+ * How a comment pane orders its threads (SPC-116): 'page' (default) follows where each comment sits on the page
+ * (whole-page comments first, then anchor/list/DOM order, time or pin y/x, then creation); 'newest' puts the newest
+ * thread first by when its first comment was written; 'oldest' the reverse; 'anchor' keeps anchor order then creation;
+ * or the Space's own comparator (`commentThreadActivity` sorts by the latest comment).
  */
-export type CommentOrder = 'newest' | 'oldest' | 'anchor' | ((a: CommentThread, b: CommentThread) => number);
+export type CommentOrder = 'page' | 'newest' | 'oldest' | 'anchor' | ((a: CommentThread, b: CommentThread) => number);
 
-/** The threads in `order`. Stable: threads the order cannot tell apart keep their anchor order. */
-export function orderCommentThreads(threads: readonly CommentThread[], order: CommentOrder = 'newest'): CommentThread[] {
+/** True when a comment belongs to the whole page (no anchor, passage, pin or moment). */
+export function isWholePageComment(thread: CommentThread): boolean {
+  const { root, anchor } = thread;
+  if (anchor || root.anchorIds.length > 0 || root.passage) return false;
+  if (root.x != null || root.y != null || root.time != null) return false;
+  return true;
+}
+
+/**
+ * Pure structural page-place comparator (used by `orderCommentThreads(..., 'page')` and as tie-breaker / fallback when
+ * DOM positions are unavailable): whole-page comments first, then anchor order, then recording time or pin y/x;
+ * threads at the exact same place tie-break newest first (so whole-page comments and paginated Done threads stay stable).
+ */
+export function compareThreadPagePlace(a: CommentThread, b: CommentThread): number {
+  const aWhole = isWholePageComment(a);
+  const bWhole = isWholePageComment(b);
+  if (aWhole !== bWhole) return aWhole ? -1 : 1;
+  const created = (thread: CommentThread) => commentTimeOf(thread.root.createdAt) || 0;
+  if (aWhole && bWhole) return created(b) - created(a);
+  const aAnchor = a.anchor?.order ?? (a.root.anchorIds.length ? Number.MAX_SAFE_INTEGER - 1 : Number.MAX_SAFE_INTEGER);
+  const bAnchor = b.anchor?.order ?? (b.root.anchorIds.length ? Number.MAX_SAFE_INTEGER - 1 : Number.MAX_SAFE_INTEGER);
+  if (aAnchor !== bAnchor) return aAnchor - bAnchor;
+  const placeKind = (thread: CommentThread): number => {
+    if (thread.root.time != null) return 1;
+    if (thread.root.y != null) return 2;
+    return 0;
+  };
+  const aKind = placeKind(a);
+  const bKind = placeKind(b);
+  if (aKind !== bKind) return aKind - bKind;
+  if (a.root.time != null && b.root.time != null) {
+    if (a.root.time !== b.root.time) return a.root.time - b.root.time;
+    const aEnd = a.root.timeEnd ?? Number.POSITIVE_INFINITY;
+    const bEnd = b.root.timeEnd ?? Number.POSITIVE_INFINITY;
+    if (aEnd !== bEnd) return aEnd - bEnd;
+  }
+  if (a.root.y != null && b.root.y != null) {
+    if (a.root.y !== b.root.y) return a.root.y - b.root.y;
+    const ax = a.root.x ?? 0;
+    const bx = b.root.x ?? 0;
+    if (ax !== bx) return ax - bx;
+  }
+  return created(b) - created(a);
+}
+
+/** The threads in `order` (default: `'page'`). Stable: threads the order cannot tell apart keep their input order. */
+export function orderCommentThreads(threads: readonly CommentThread[], order: CommentOrder = 'page'): CommentThread[] {
   if (order === 'anchor') return [...threads];
+  if (order === 'page') return [...threads].sort(compareThreadPagePlace);
   if (typeof order === 'function') return [...threads].sort(order);
   const sign = order === 'oldest' ? 1 : -1;
   const created = (thread: CommentThread) => commentTimeOf(thread.root.createdAt) || 0;

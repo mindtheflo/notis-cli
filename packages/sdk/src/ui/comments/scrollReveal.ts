@@ -73,19 +73,26 @@ export function revealInScroller(box: HTMLElement, find: () => HTMLElement | nul
   const started = Date.now();
   let stopped = false;
   let cancelFrame: (() => void) | null = null;
+  let cancelMutationFrame: (() => void) | null = null;
   let watching: ReturnType<typeof setTimeout> | null = null;
   let settledAt = 0;
   let stable = 0;
   let last = '';
+  let lastScrollHeight = box.scrollHeight;
   const observed = new Set<Element>();
   const sizes = view && typeof view.ResizeObserver !== 'undefined' ? new view.ResizeObserver(() => align()) : null;
+  const mutations = view && typeof view.MutationObserver !== 'undefined'
+    ? new view.MutationObserver(() => onMutation())
+    : null;
 
   const stop = () => {
     if (stopped) return;
     stopped = true;
     cancelFrame?.();
+    cancelMutationFrame?.();
     if (watching != null) clearTimeout(watching);
     sizes?.disconnect();
+    mutations?.disconnect();
     box.removeEventListener('load', onLoad, true);
     box.removeEventListener('scroll', onScroll);
     for (const type of USER_EVENTS) box.removeEventListener(type, stop);
@@ -99,8 +106,29 @@ export function revealInScroller(box: HTMLElement, find: () => HTMLElement | nul
     if (!element || !element.isConnected) return false;
     if (sizes && !observed.has(element)) { observed.add(element); sizes.observe(element); }
     const moved = alignInScroller(box, element);
+    lastScrollHeight = box.scrollHeight;
     settledAt = box.scrollTop;
     return moved;
+  }
+
+  // Late pages (e.g. Done pagination) or DOM-driven reorders can insert or move cards above the revealed card after
+  // initial frames settle without resizing either `box` or `element`. Re-align synchronously so browser scroll
+  // anchoring cannot trip `onScroll`, then once more on the next frame once layout settles.
+  function onMutation() {
+    if (stopped) return;
+    const element = find();
+    if (!element || !element.isConnected) return;
+    const outer = box.getBoundingClientRect();
+    const at = element.getBoundingClientRect();
+    const outOfView = box.clientHeight > 0 && (at.top < outer.top + MARGIN - 1 || at.bottom > outer.bottom - MARGIN + 1);
+    if (!outOfView && box.scrollHeight === lastScrollHeight) return;
+    align();
+    if (!cancelMutationFrame) {
+      cancelMutationFrame = frame(() => {
+        cancelMutationFrame = null;
+        align();
+      });
+    }
   }
 
   const tick = () => {
@@ -117,8 +145,8 @@ export function revealInScroller(box: HTMLElement, find: () => HTMLElement | nul
     cancelFrame = frame(tick);
   };
 
-  // The layout settled: no more frames, but the element's size is still followed (its resize observer and the loads
-  // of its pictures) until the watch ends or the person takes over.
+  // The layout settled: no more frames, but the element's size and list order are still followed (its resize observer,
+  // list mutations, and picture loads) until the watch ends or the person takes over.
   const watch = () => {
     if (stopped) return;
     watching = setTimeout(stop, Math.max(0, WATCH_MS - (Date.now() - started)));
@@ -132,6 +160,7 @@ export function revealInScroller(box: HTMLElement, find: () => HTMLElement | nul
   for (const type of USER_EVENTS) box.addEventListener(type, stop, { passive: true });
   box.addEventListener('load', onLoad, true);
   if (sizes) sizes.observe(box);
+  if (mutations) mutations.observe(box, { childList: true, subtree: true });
   align();
   cancelFrame = frame(tick);
   return stop;

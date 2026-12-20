@@ -12,9 +12,10 @@ import { SHELL_WORDS } from '../../words';
 import { Icon } from '../icons';
 import { Menu, Tooltip } from '../overlay';
 import {
-  agentDisplayName, commentAnchorsOf, formatCommentTime, groupCommentThreads, orderCommentThreads, type CommentAnchor, type CommentGroup,
+  agentDisplayName, commentAnchorsOf, commentThreadActivity, formatCommentTime, groupCommentThreads, type CommentAnchor, type CommentGroup,
   type CommentOrder, type CommentThread,
 } from './commentModel';
+import { notifyPageDomOrderChange, usePageOrderedThreads } from './pageOrder';
 import type { SpaceCommentThreadRef } from '../../space';
 import type { CommentWordKey } from './commentWords';
 import { archiveThenNext, commentPaneVisible, notifyReviewRunAction, notifyReviewRunAdvance, reviewRunHoldsKeys } from './reviewRun';
@@ -433,9 +434,10 @@ export function commentItemNames(controller: Pick<CommentController, 'say'>, ite
 
 export interface CommentListOptions {
   /**
-   * The order of the threads (SPC-116). Default 'newest': the newest thread first, by when its first comment was
-   * written (a reply never moves a thread). 'oldest', 'anchor' (the order of the anchors, then creation) or the
-   * Space's own comparator.
+   * The order of the threads (SPC-116). Default 'page': follows each comment's place on the page (whole-page first,
+   * then anchor/DOM/reading/pin/time order, then creation). 'newest' puts the newest thread first by when its first
+   * comment was written (a reply never moves a thread); 'oldest' the reverse; 'anchor' (the order of the anchors, then
+   * creation) or the Space's own comparator.
    */
   order?: CommentOrder;
   /**
@@ -455,13 +457,42 @@ export function commentGroupSlot(groupKey: string): string {
   return `group:${groupKey}`;
 }
 
+/** The newest activity timestamp (latest non-deleted reply or root creation) in a group, used to order multi-page groups in whole-Space panes. */
+function groupNewestAt(items: readonly CommentThread[]): number {
+  let latest = Number.NEGATIVE_INFINITY;
+  for (const thread of items) {
+    const at = commentThreadActivity(thread);
+    if (Number.isFinite(at) && at > latest) latest = at;
+  }
+  return latest;
+}
+
 /** The threads in order, under group headings when there is more than one group. */
-export function CommentThreadList({ controller, threads, order = 'newest', groupBy, groupHeadings = 'auto', children }: CommentListOptions & {
-  controller: CommentController; threads: readonly CommentThread[]; children: (thread: CommentThread) => ReactNode;
+export function CommentThreadList({
+  controller, threads, order = 'page', groupBy, groupHeadings = 'auto', sortGroupsByActivity, children,
+}: CommentListOptions & {
+  controller: CommentController;
+  threads: readonly CommentThread[];
+  /** Order multi-page whole-Space groups by newest reply/root activity (defaults to `order === 'page'`). */
+  sortGroupsByActivity?: boolean;
+  children: (thread: CommentThread) => ReactNode;
 }) {
-  const ordered = orderCommentThreads(threads, order);
+  const ordered = usePageOrderedThreads(threads, order, controller.wholeSpace);
   const by = groupBy === false ? null : groupBy ?? (controller.wholeSpace ? controller.groupOf : null);
   const groups = by ? groupCommentThreads(ordered, by) : [{ group: null, threads: ordered }];
+  // Across different pages in a whole-Space pane, pages have no shared page-place order: order page groups by newest
+  // activity while keeping page-place order within each page group.
+  if ((sortGroupsByActivity ?? order === 'page') && controller.wholeSpace && groupBy === undefined && groups.length > 1) {
+    groups.sort((a, b) => groupNewestAt(b.threads) - groupNewestAt(a.threads));
+  }
+  const renderedSig = groups.flatMap(entry => entry.threads).map(thread => thread.root.recordKey).join('\u0000');
+  const lastRenderedSig = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (lastRenderedSig.current !== null && lastRenderedSig.current !== renderedSig) {
+      notifyPageDomOrderChange();
+    }
+    lastRenderedSig.current = renderedSig;
+  }, [renderedSig]);
   const titled = groups.length > 1 || groupHeadings === 'always';
   return (
     <div className="nui-comment-list">
@@ -824,7 +855,7 @@ export function usePaneFocusKeeper(rootRef: RefObject<HTMLElement | null>, listK
     if (doc.activeElement && doc.activeElement !== doc.body) return;
     last.current = null;
     const cards = [...root.querySelectorAll<HTMLElement>('[data-thread]')];
-    const next = cards[Math.min(was.index, cards.length - 1)];
+    const next = cards.find(card => card.hasAttribute('data-selected')) ?? cards[Math.min(was.index, cards.length - 1)];
     if (next) { next.focus({ preventScroll: true }); return; }
     if (!root.hasAttribute('tabindex')) root.setAttribute('tabindex', '-1');
     root.focus({ preventScroll: true });

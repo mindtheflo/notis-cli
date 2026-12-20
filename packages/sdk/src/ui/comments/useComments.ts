@@ -39,7 +39,10 @@ import {
 } from './hostPanel';
 import type { UsageLimitAction, UsageLimitSnooze } from './usageLimitTypes';
 import { measureCommentSurface, swallowNextClick, type CommentSurfaceMetrics } from './pageRoot';
-import { releaseReviewRunKept, releaseReviewRunKeptExcept, reviewRunAnswered, reviewRunKept, reviewRunRevisited, useReviewRunAnswered } from './reviewRun';
+import {
+  clearReviewRunPinnedTarget, pinReviewRunTarget, releaseReviewRunKept, releaseReviewRunKeptExcept,
+  reviewRunAnswered, reviewRunKept, reviewRunPinnedTarget, reviewRunRevisited, useReviewRunAnswered,
+} from './reviewRun';
 import { useCommentRouting, withPickMention, type CommentRouting } from './useCommentRouting';
 
 /** Which threads the pane lists: the current anchor's, or every thread in the scope. */
@@ -895,6 +898,7 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   // Running and Later, the switch's positions that list threads the server marks (SPC-2170).
   const [markView, setMarkView] = useState<'running' | 'later' | null>(handed?.markView ?? null);
   const setStatusFilter = useCallback((value: CommentStatusFilter) => {
+    clearReviewRunPinnedTarget(undefined, setThreadKey);
     setStatusFilterState(value === 'resolved' ? 'done' : value);
     // Open, Done and All are the other choices of the same menu: picking one leaves "Waiting for you".
     setWaitingFilterState(false);
@@ -909,6 +913,7 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
     if (shownKey.current === threadKey) return;
     shownKey.current = threadKey;
     releaseReviewRunKeptExcept(threadKey);
+    clearReviewRunPinnedTarget(threadKey, setThreadKey);
   }, [threadKey]);
   // A new comment being written outlives the pane (another Space, a page over the view): its pin comes back with the
   // text and files its box kept (`commentDrafts`), and a draft with nothing in it does not.
@@ -1004,7 +1009,7 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   const waitsRef = useRef(waits);
   waitsRef.current = waits;
   const setWaitingFilter = useCallback((on: boolean) => {
-    if (!on) releaseReviewRunKept();
+    if (!on) { releaseReviewRunKept(); clearReviewRunPinnedTarget(undefined, setThreadKey); }
     setWaitingFilterState(on);
     setMarkView(null);
     if (on) setStatusFilterState('open');
@@ -1032,15 +1037,18 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   const setThreadView = useCallback((next: CommentThreadView) => {
     if (next === 'focus') { setWaitingFilter(true); return; }
     releaseReviewRunKept();
+    clearReviewRunPinnedTarget(undefined, setThreadKey);
     setWaitingFilterState(false);
     setStatusFilterState(next === 'done' ? 'done' : 'open');
     setMarkView(next === 'running' || next === 'later' ? next : null);
   }, [setWaitingFilter]);
-  // Under "Waiting for you" a card answered while nothing moves by itself stays listed, showing its answer, and a card
-  // Previous went back to is listed whatever happened to it (SPC-2073).
+  // Under "Waiting for you" a card answered while nothing moves by itself stays listed, showing its answer, an
+  // explicitly opened landing target stays listed if waitingIds refreshes without it until the reader moves on, and a
+  // card Previous went back to is listed whatever happened to it (SPC-2073).
   const inView = useCallback((thread: CommentThread) => markView ? marked(thread, markView)
     : waitingFilter
-      ? waits(thread) || (thread.root.status === 'Open' && reviewRunKept(thread.root.recordKey))
+      ? waits(thread) || (thread.root.status === 'Open' && (reviewRunKept(thread.root.recordKey)
+          || (!reviewRunAnswered(thread.root.recordKey) && reviewRunPinnedTarget(thread.root.recordKey, setThreadKey))))
         || reviewRunRevisited(thread.root.recordKey)
       : statusFilter === 'all' || thread.root.status === (statusFilter === 'done' ? 'Resolved' : 'Open'),
   [markView, marked, waitingFilter, waits, statusFilter]);
@@ -1066,8 +1074,9 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
     setCommentMode(null);
     setStatusFilterState(current => current === 'all' ? current : thread.root.status === 'Resolved' ? 'done' : 'open');
     // A thread picked from the page that does not wait for the viewer shows: "Waiting for you" would hide it (a card
-    // kept in view after its answer is still listed there).
-    if (!waitsRef.current(thread) && !reviewRunKept(thread.root.recordKey) && !reviewRunRevisited(thread.root.recordKey)) {
+    // kept in view after its answer or explicitly landed on is still listed there).
+    if (!waitsRef.current(thread) && !reviewRunKept(thread.root.recordKey) && !reviewRunRevisited(thread.root.recordKey)
+      && !(thread.root.status === 'Open' && !reviewRunAnswered(thread.root.recordKey) && reviewRunPinnedTarget(thread.root.recordKey, setThreadKey))) {
       setWaitingFilterState(false);
     }
     // Running and Later likewise: a thread they do not list is shown under All (or Done).
@@ -1076,6 +1085,9 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
     latest.current.onSelectThread?.(thread);
   }, []);
   const revealThread = useCallback((thread: CommentThread) => {
+    if (thread.root.status === 'Open' && !reviewRunAnswered(thread.root.recordKey) && waitsRef.current(thread)) {
+      pinReviewRunTarget(thread.root.recordKey, setThreadKey);
+    }
     selectThread(thread);
     setRevealRequest(current => current + 1);
   }, [selectThread]);

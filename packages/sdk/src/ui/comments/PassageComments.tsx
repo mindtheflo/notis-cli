@@ -23,7 +23,7 @@ import { ESCAPE_PRIORITY } from '../engine/core';
 import { useEscapeLayer } from '../engine/hooks';
 import { cx } from '../util';
 import { CommentPageOverlay, CommentThreadCard, NewCommentBox, NewCommentFrame, commentWaitingChoices } from './CommentPane';
-import { useNextCardComesIntoPlace, useReviewRunPane } from './reviewRun';
+import { reviewRunHost, useNextCardComesIntoPlace, useReviewRunPane } from './reviewRun';
 import { commentDraftKey, useCommentDraftText } from './commentDrafts';
 import { useCommentFiles } from './commentFiles';
 import type { CommentOrder, CommentThread } from './commentModel';
@@ -39,7 +39,8 @@ import { clearSelectionInTree, getSelectionRangeIn, hasSelectionIn, trimRange } 
 import { markHostPane, useHostCommentSource, useHostComments } from './hostComments';
 import { useHandedPaneKey } from './handover';
 import { usePaneOutlet } from './paneOutlet';
-import type { PassageCommentController } from './usePassageComments';
+import { usePageOrderedThreads } from './pageOrder';
+import { passageDomOrderOptions, type PassageCommentController } from './usePassageComments';
 
 // ---------------------------------------------------------------------------
 // The Comment button
@@ -106,7 +107,7 @@ function ShownCommentableText({ comments, field, value, children, className }: C
     const passage = comments.passageOf(flash.key);
     const el = editableIn(wrap.current);
     if (!el || !flash.scroll) return;
-    el.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+    if (!reviewRunHost().sheet) el.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
     const hit = passage ? locatePassage(value, passage) : null;
     if (hit) { el.focus({ preventScroll: true }); el.setSelectionRange(hit.start, hit.end); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -116,7 +117,7 @@ function ShownCommentableText({ comments, field, value, children, className }: C
   return (
     <div className={cx('nui-passage-text', className)}>
       <div className="nui-passage-text-row">
-        <div ref={wrap} className="nui-passage-text-field" data-state={state}
+        <div ref={wrap} className="nui-passage-text-field" data-passage-field={field} data-state={state}
           onSelect={read} onMouseUp={read} onKeyUp={read} onTouchEnd={read}>
           {children}
         </div>
@@ -286,15 +287,19 @@ function ShownCommentableRichText({ comments, field, children, className }: Comm
     const { text, nodes } = textNodes(textHolder(root));
     const next: Box[] = [];
     const hits = new Set<string>();
+    const offsets = new Map<string, number>();
     for (const mark of marksRef.current) {
       const hit = locatePassage(text, mark.passage);
       if (!hit) continue;
-      if (mark.key !== DRAFT_MARK) hits.add(mark.key);
+      if (mark.key !== DRAFT_MARK) {
+        hits.add(mark.key);
+        offsets.set(mark.key, hit.start);
+      }
       for (const rect of boxesOf(nodes, hit.start, hit.end, origin)) next.push({ key: mark.key, ...rect });
     }
     setBoxes(current => JSON.stringify(current) === JSON.stringify(next) ? current : next);
     // Before the text has opened there is nothing to judge: Text changed then follows the value.
-    reportFound(field, text.trim() ? hits : null);
+    reportFound(field, text.trim() ? hits : null, text.trim() ? offsets : null);
   }, [field, reportFound]);
 
   useLayoutEffect(() => { measure(); }, [measure, marksKey]);
@@ -333,7 +338,7 @@ function ShownCommentableRichText({ comments, field, children, className }: Comm
 
   // An opened thread scrolls its passage into view.
   useEffect(() => {
-    if (!flash?.scroll) return;
+    if (!flash?.scroll || reviewRunHost().sheet) return;
     const first = Array.from(wrap.current?.querySelectorAll<HTMLElement>('[data-passage]') ?? [])
       .find(mark => mark.dataset.passage === flash.key);
     first?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
@@ -490,7 +495,7 @@ function ShownCommentableRichText({ comments, field, children, className }: Comm
     <div ref={wrap} className={cx('nui-passage-rich', className)}
       onMouseUp={readSelection} onKeyUp={readSelection} onTouchEnd={readSelection} onClick={onClick}
       onInput={() => setSelected(null)}>
-      <div ref={textRoot} className="nui-passage-rich-text">{children}</div>
+      <div ref={textRoot} className="nui-passage-rich-text" data-passage-field={field}>{children}</div>
       {/* Above the text (an editor paints its own background); clicks and selections go through to it. */}
       {shownBoxes.map((box, index) => (
         <span
@@ -588,8 +593,8 @@ function PassageCommentBox({ comments }: { comments: PassageCommentController })
 export interface PassageCommentPaneProps extends Omit<CommentListOptions, 'order'> {
   comments: PassageCommentController;
   /**
-   * The order of the threads. Default 'newest' (SPC-116). 'reading' keeps reading order (open threads first, each in
-   * the order of the fields and their words), as panes beside a document often want.
+   * The order of the threads. Default 'reading' (SPC-116): whole-page comments first, then in the order of the fields
+   * and their passages on the page. Pass 'newest' or 'oldest' to sort by creation date instead.
    */
   order?: CommentOrder | 'reading';
   /**
@@ -626,19 +631,24 @@ export const PassageCommentPane = markHostPane(function PassageCommentPane(props
   );
 });
 
-function PassageCommentPaneBody({ comments, title, groups, onGroup, className, order = 'newest', groupBy }: PassageCommentPaneProps) {
+function PassageCommentPaneBody({ comments, title, groups, onGroup, className, order, groupBy }: PassageCommentPaneProps) {
   const { controller, draft } = comments;
   const rootRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   useThreadScroller(controller, scrollRef);
   const heading = title ?? controller.say('comments');
-  const threads = comments.threads();
+  const rawThreads = comments.threads();
+  const listOrder: CommentOrder = !order || order === 'page' || order === 'reading' ? 'page' : order;
+  const threads = usePageOrderedThreads(rawThreads, listOrder, controller.wholeSpace, passageDomOrderOptions(comments));
   const open = threads.filter(thread => thread.root.status === 'Open');
   const status = controller.statusFilter;
   const waiting = open.filter(controller.waits);
   // What the switch's position lists (`inView`): under Focus a card answered while nothing moves by itself stays listed,
-  // showing its answer.
-  const shown = threads.filter(controller.inView);
+  // showing its answer. Explicit `order="reading"` preserves its documented open-first partition under All.
+  const filtered = threads.filter(controller.inView);
+  const shown = order === 'reading'
+    ? [...filtered.filter(thread => thread.root.status !== 'Resolved'), ...filtered.filter(thread => thread.root.status === 'Resolved')]
+    : filtered;
   const draftGroup = draft ? comments.field(draft.field)?.group ?? null : null;
   const draftHere = draft && (comments.group == null || draftGroup == null || draftGroup === comments.group) ? draft : null;
   usePaneFocusKeeper(rootRef, shown);
@@ -695,7 +705,9 @@ function PassageCommentPaneBody({ comments, title, groups, onGroup, className, o
           : controller.commentMode ? <CommentModeHint controller={controller} /> : null}
         {body}
         {shown.length ? (
-          <CommentThreadList controller={controller} threads={shown} order={order === 'reading' ? 'anchor' : order}
+          <CommentThreadList controller={controller} threads={shown}
+            order="anchor"
+            sortGroupsByActivity={!order || order === 'page'}
             groupBy={groupBy}>
             {card}
           </CommentThreadList>

@@ -65,7 +65,7 @@ import { useHostComposer, type HostComposerTo } from './hostPanel';
 import { useHandedPaneKey } from './handover';
 import { usePaneOutlet } from './paneOutlet';
 import { answerHeld, holdCommentAnswer, undoHeldAnswer, useHeldAnswer } from './heldAnswers';
-import { archiveThenNext, holdReviewRunKeys, notifyReviewRunAction, selectedCardTakesKeys, useNextCardComesIntoPlace, useReviewRunPane } from './reviewRun';
+import { archiveThenNext, holdReviewRunKeys, notifyReviewRunAction, reviewRunHost, selectedCardTakesKeys, useNextCardComesIntoPlace, useReviewRunPane } from './reviewRun';
 import {
   advanceCommentCard, COMMENT_MODE_ICON, COMMENT_MODE_WORD, commentHarnessName, commentMentionName, commentOutsideClaim, commentOutsideName, commentOutsideUnread,
   commentThreadName, CommentListLoading, CommentListMore, CommentModeHint, CommentPaneKeys, CommentThreadList, CommentPaneBar, CommentToChip, CommentForPeopleNote,
@@ -1645,6 +1645,8 @@ function ShownCommentPins({ controller, anchorKey, onOpen, capture = true, surfa
   useEffect(() => {
     const selected = controller.threadKey;
     if (!selected || pressed.current === selected) { pressed.current = null; return; }
+    // On a phone the comments sheet scrolls the page above itself (scrollAboveSheet): block: 'center' would pull the pin behind it.
+    if (reviewRunHost().sheet) return;
     const pin = selectedPin.current;
     const view = pin?.ownerDocument.defaultView;
     if (!pin || !view) return;

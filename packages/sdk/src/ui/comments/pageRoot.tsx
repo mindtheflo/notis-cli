@@ -142,8 +142,10 @@ export function measureCommentSurface(element: HTMLElement): CommentSurfaceMetri
 
   const view = element.ownerDocument?.defaultView;
   const rootStyle = view ? view.getComputedStyle(element) : null;
+  const sheetRoom = Math.max(0, parseFloat(element.dataset?.notisSheetRoom ?? '') || 0);
   const padRight = rootStyle ? (parseFloat(rootStyle.paddingRight) || 0) : 0;
-  const padBottom = rootStyle ? (parseFloat(rootStyle.paddingBottom) || 0) : 0;
+  const rawPadBottom = rootStyle ? (parseFloat(rootStyle.paddingBottom) || 0) : 0;
+  const padBottom = Math.max(0, rawPadBottom - sheetRoom);
 
   let flowRight = 0;
   let flowBottom = 0;
@@ -171,9 +173,11 @@ export function measureCommentSurface(element: HTMLElement): CommentSurfaceMetri
   const width = flowRight > 0
     ? Math.max(clientWidth, scrollLeft + clientWidth, flowRight + padRight)
     : Math.max(rect.width, scrollLeft + clientWidth, element.scrollWidth || 0);
+  const unpaddedScrollHeight = Math.max(0, (element.scrollHeight || 0) - sheetRoom);
+  const unpaddedScrollEnd = Math.max(0, scrollTop + clientHeight - sheetRoom);
   const height = flowBottom > 0
-    ? Math.max(clientHeight, scrollTop + clientHeight, flowBottom + padBottom)
-    : Math.max(rect.height, scrollTop + clientHeight, element.scrollHeight || 0);
+    ? Math.max(clientHeight, unpaddedScrollEnd, flowBottom + padBottom)
+    : Math.max(rect.height, unpaddedScrollEnd, unpaddedScrollHeight);
   const scrollable = height > clientHeight + 1 || width > clientWidth + 1 || scrollTop > 0 || scrollLeft > 0;
   return { originLeft, originTop, scrollLeft, scrollTop, width, height, scrollable };
 }

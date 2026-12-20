@@ -12,7 +12,7 @@ import type { NotisRuntime } from '../../runtime';
 import {
   CommentPane, CommentPins, applyCommentPatches, commentAnchorOfDraft, commentAttachmentFor, commentBodyParts,
   commentChangesSince, commentDigest, commentDraftOfAnchor, commentFromRow, commentRelativeTime, commentStatusOf, commentThreads,
-  commentGroupSlot, isCommentZone, storeStatusOf, useComments,
+  commentGroupSlot, isCommentZone, orderCommentThreads, orderThreadsByPageDom, storeStatusOf, useComments,
   type CommentAnchor, type CommentController, type CommentPaneProps, type CommentRecord, type CommentThread,
   type UseCommentsOptions,
 } from '.';
@@ -64,8 +64,8 @@ const PAGE = 'dk1';
 const STORE_STATUS: Record<string, SpaceCommentRow['status']> = { Open: 'open', Resolved: 'archived', Deleted: 'deleted' };
 
 function row(key: string, fields: {
-  body: string; author?: string; slide?: string; thread?: string; x?: number; y?: number; w?: number; h?: number;
-  status?: string; needs?: SpaceCommentRow['needs'];
+  body: string; author?: string; slide?: string | null; thread?: string; x?: number; y?: number; w?: number; h?: number;
+  time?: number; status?: string; needs?: SpaceCommentRow['needs'];
   options?: string; answer?: string; change?: SpaceCommentRow['change']; changedAt?: string; createdAt?: string; revision?: number;
   files?: SpaceCommentRow['attachments']; page?: string | null; agent?: SpaceCommentRow['agent']; answerTo?: string;
   editedAt?: string; you?: boolean;
@@ -75,8 +75,10 @@ function row(key: string, fields: {
   const createdAt = fields.createdAt ?? '2026-10-20T10:00:00.000Z';
   return commentRow({
     id: key, page_key: fields.page === undefined ? PAGE : fields.page, thread_root_id: fields.thread ?? null,
-    mode: fields.w != null ? 'box' : fields.x != null ? 'point' : 'page', anchor_keys: fields.slide ? [fields.slide] : [],
+    mode: fields.time != null ? 'time' : fields.w != null ? 'box' : fields.x != null ? 'point' : 'page',
+    anchor_keys: fields.slide ? [fields.slide] : [],
     x: fields.x ?? null, y: fields.y ?? null, w: fields.w ?? null, h: fields.h ?? null,
+    time_start: fields.time ?? null,
     body: status === 'deleted' ? '' : fields.body, status, needs: fields.needs ?? 'none',
     options: (fields.options ?? '').split(/\s*\|\s*/).map(option => option.trim()).filter(Boolean),
     answer: fields.answer || null, answer_to: fields.answerTo ?? null,
@@ -867,17 +869,17 @@ test('CommentPane: one header row; Waiting for you is a toggle on it (the only n
 
   // Where: all items.
   await pickScope('all');
-  assert.deepEqual(cards(), ['c3', 'c2', 'c1'], 'flat, the newest thread first (a new reply does not move c1)');
+  assert.deepEqual(cards(), ['c2', 'c1', 'c3'], 'flat, ordered by place in the page (slide 1 y=0.2, slide 1 y=0.5, slide 2)');
   assert.equal(barButton('scope-toggle')!.getAttribute('aria-pressed'), 'true', 'the toggle says the list is not the usual one');
   // Which: Done, All, Waiting for you.
   await pickFilter('done');
   assert.deepEqual(cards(), ['c4'], 'deleted threads never show');
   assert.equal(barButton('status-button')!.textContent, 'Done');
   await pickFilter('all');
-  assert.deepEqual(cards(), ['c3', 'c2', 'c1', 'c4']);
+  assert.deepEqual(cards(), ['c2', 'c1', 'c3', 'c4']);
   assert.equal(barButton('status-button')!.textContent, 'All');
   await pickFilter('waiting');
-  assert.deepEqual(cards(), ['c3', 'c2'], 'only what waits for you, on every item while All items is on');
+  assert.deepEqual(cards(), ['c2', 'c3'], 'only what waits for you, on every item while All items is on');
   assert.equal(controller!.statusFilter, 'open');
   assert.equal(barButton('waiting-toggle')!.getAttribute('aria-pressed'), 'true');
   assert.equal(barButton('status-button')!.getAttribute('data-filter'), 'waiting');
@@ -891,7 +893,7 @@ test('CommentPane: one header row; Waiting for you is a toggle on it (the only n
   // A second press on a toggle turns it off.
   await click(barButton('waiting-toggle')!);
   assert.equal(controller!.waitingFilter, false);
-  assert.deepEqual(cards(), ['c3', 'c2', 'c1']);
+  assert.deepEqual(cards(), ['c2', 'c1', 'c3']);
   await click(barButton('scope-toggle')!);
   assert.equal(barButton('scope-toggle')!.getAttribute('aria-pressed'), 'false', 'the usual list again');
   assert.deepEqual(cards(), ['c2', 'c1']);
@@ -924,7 +926,7 @@ test('Waiting for you lists what the host says waits (a mention, a question, a r
     await pickFilter('waiting');
     assert.deepEqual(cards(), ['c1'], "the host's list wins over the pane's own guess (c2's open question)");
     await pickScope('all');
-    assert.deepEqual(cards(), ['c3', 'c1']);
+    assert.deepEqual(cards(), ['c1', 'c3']);
     await act(async () => { setWaitingCommentThreads([]); });
     await settle();
     assert.deepEqual(cards(), []);
@@ -4975,6 +4977,43 @@ test('A deep-link card that grows after the reveal settled is shown whole again,
   }
 });
 
+test('revealInScroller: re-aligns when late cards insert above the revealed card after initial frames settle, and stops after user scroll', async () => {
+  const sizes = fakeResizeObserver();
+  try {
+    await mount(<Harness {...base} focusKey="c3" />, fakeRuntime(ROWS, [], { comments: {} }));
+    const list = doc.querySelector('[data-comment-scroll]') as HTMLElement;
+    const c3 = { top: 20, height: 120 };
+    const model = scrollerModel(list, { c3 }, 600);
+    model.state.height = 400;
+    await sizes.resize();
+    // Initial frames settle while c3 sits near the top at scrollTop=0.
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)); });
+    assert.equal(model.state.scrollTop, 0, 'initially at top while card is already visible');
+
+    // Simulate a late page of Done threads arriving and pushing c3 far below the viewport without resizing box or c3.
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, get: () => 18000 });
+    c3.top = 17000;
+    const inserted = doc.createElement('div');
+    inserted.setAttribute('data-thread', 'late-above');
+    list.insertBefore(inserted, list.firstChild);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+    const [top, bottom] = model.shown('c3');
+    assert.ok(top >= 0 && bottom <= 400, `c3 stays scrolled into view after late sibling insertion (${top} to ${bottom}, scrollTop=${model.state.scrollTop})`);
+
+    // Once the reader scrolls manually, subsequent insertions must not pull the list back.
+    list.dispatchEvent(new dom.window.Event('wheel'));
+    const writes = model.state.writes.length;
+    c3.top = 17500;
+    const another = doc.createElement('div');
+    another.setAttribute('data-thread', 'late-above-2');
+    list.insertBefore(another, list.firstChild);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+    assert.equal(model.state.writes.length, writes, 'no scroll after the person took over');
+  } finally {
+    sizes.restore();
+  }
+});
+
 test('New comment while the list is scrolled down scrolls the list up to show the box and its To chip', async () => {
   const sizes = fakeResizeObserver();
   const proto = dom.window.HTMLElement.prototype;
@@ -5361,11 +5400,11 @@ test('Review run: it opens on what waits with the first card selected, and J, K 
   await withRun({ waiting: ['c1', 'c2', 'c3'], advance: false, hasNext: true }, async (events) => {
     assert.equal(controller!.waitingFilter, true, 'the run turns "Waiting for you" on');
     assert.equal(controller!.filter, 'all', 'for every item of the page');
-    assert.deepEqual(runCards(), ['c3', 'c2', 'c1']);
-    assert.equal(controller!.threadKey, 'c3', 'the first card, never the second');
-    assert.deepEqual(events.at(-1), { type: 'selected', key: 'c3', direction: 'next', by: 'start' });
-    const { words: about, ...shown } = reviewRunPane()!;
-    assert.deepEqual(shown, { waiting: true, keys: ['c3', 'c2', 'c1'], waitingKeys: ['c3', 'c2', 'c1'], selected: 'c3', drafting: false });
+    assert.deepEqual(runCards(), ['c2', 'c1', 'c3']);
+    assert.equal(controller!.threadKey, 'c2', 'the first card, never the second');
+    assert.deepEqual(events.at(-1), { type: 'selected', key: 'c2', direction: 'next', by: 'start' });
+    const { words: about, revealRequest: _revealRequest, ...shown } = reviewRunPane()!;
+    assert.deepEqual(shown, { waiting: true, keys: ['c2', 'c1', 'c3'], waitingKeys: ['c2', 'c1', 'c3'], selected: 'c2', drafting: false });
     assert.equal(about, runRoot().querySelector('.nui-comment-card[data-selected] :is([data-part="quote"], [data-part="place"])')!.textContent,
       'and what the selected card is about, for the one line of a phone\'s sheet');
     assert.equal(runRoot().querySelector('.nui-comment-pane')!.hasAttribute('data-run'), true);
@@ -5384,19 +5423,19 @@ test('Review run: it opens on what waits with the first card selected, and J, K 
     await act(async () => { setWaitingCommentCount(null); });
 
     await key(doc.body, 'j');
-    assert.equal(controller!.threadKey, 'c2', 'J: the next one, wherever the focus is');
-    assert.deepEqual(events.at(-1), { type: 'selected', key: 'c2', direction: 'next', by: 'step' });
+    assert.equal(controller!.threadKey, 'c1', 'J: the next one, wherever the focus is');
+    assert.deepEqual(events.at(-1), { type: 'selected', key: 'c1', direction: 'next', by: 'step' });
     await key(doc.body, 'k');
-    assert.equal(controller!.threadKey, 'c3', 'K: the previous one');
+    assert.equal(controller!.threadKey, 'c2', 'K: the previous one');
     await act(async () => { reviewRunCommands()!.step(1); });
     await settle();
     await act(async () => { reviewRunCommands()!.step(1); });
     await settle();
-    assert.equal(controller!.threadKey, 'c1', "the bar's arrows step the same way");
+    assert.equal(controller!.threadKey, 'c3', "the bar's arrows step the same way");
     events.length = 0;
     await key(doc.body, 'j');
     assert.deepEqual(events, [{ type: 'end', advance: false }], "past the page's last card the host crosses to the next page");
-    assert.equal(controller!.threadKey, 'c1');
+    assert.equal(controller!.threadKey, 'c3');
 
     await key(doc.body, 'Escape');
     assert.deepEqual(events.at(-1), { type: 'leave' }, 'Escape leaves the run');
@@ -5408,9 +5447,9 @@ test('Review run: the bar sits at the top of the selected card, above its quoted
   await withRun({ waiting: ['c1', 'c2', 'c3'], advance: false, hasNext: true }, async () => {
     const barSlots = () => [...runRoot().querySelectorAll('slot[name="run-bar"]')];
     const inCard = () => runRoot().querySelector('.nui-comment-card > slot[name="run-bar"]');
-    assert.equal(controller!.threadKey, 'c3');
+    assert.equal(controller!.threadKey, 'c2');
     // The selected card starts with the slot: it comes before where the card sits (its quoted words or its place).
-    const card = runRoot().querySelector('.nui-comment-card[data-thread="c3"]')!;
+    const card = runRoot().querySelector('.nui-comment-card[data-thread="c2"]')!;
     assert.equal(inCard()?.parentElement, card, 'only the selected card holds it');
     assert.equal(card.firstElementChild, inCard(), 'at the top of the card');
     assert.equal(inCard()!.nextElementSibling?.className, 'nui-comment-top', 'above the quoted words');
@@ -5420,7 +5459,7 @@ test('Review run: the bar sits at the top of the selected card, above its quoted
     assert.equal(barSlots().at(-1)!.parentElement, runRoot().querySelector('.nui-comment-pane'), 'the foot keeps its slot');
     // It follows the selection.
     await key(doc.body, 'j');
-    assert.equal(inCard()?.parentElement?.getAttribute('data-thread'), 'c2');
+    assert.equal(inCard()?.parentElement?.getAttribute('data-thread'), 'c1');
     // No card selected (a page's last one was marked Done, Escape on a card): only the foot's slot is left.
     await act(async () => { controller!.setThreadKey(null); });
     await settle();
@@ -5478,7 +5517,7 @@ test('A phone\'s comments sheet: the host says its height, and at half the pane 
 test('Review run: a page that holds the focus keeps its keys, and a closed or inert panel takes none', async () => {
   const calls: Call[] = [];
   await withRun({ waiting: ['c1', 'c2', 'c3'], advance: true, calls }, async (events) => {
-    assert.equal(controller!.threadKey, 'c3');
+    assert.equal(controller!.threadKey, 'c2');
     // A Space page with keys of its own (j, k, E and digits, as the Reviews Space has) holds the focus.
     const page = doc.body.appendChild(Object.assign(doc.createElement('div'), { tabIndex: 0 }));
     const heard: string[] = [];
@@ -5491,16 +5530,16 @@ test('Review run: a page that holds the focus keeps its keys, and a closed or in
       for (const name of ['j', 'k', 'e', 'r', 'z', '1', '2', 'Enter', 'Escape']) await key(page, name);
       assert.deepEqual(heard, ['j', 'k', 'e', 'r', 'z', '1', '2', 'Enter', 'Escape'], 'the page hears every key, untouched');
       assert.deepEqual(calls.filter(call => ['answer', 'archive', 'reply'].includes(call.op)), [], 'nothing is answered or archived');
-      assert.equal(controller!.threadKey, 'c3', 'the selection stays');
+      assert.equal(controller!.threadKey, 'c2', 'the selection stays');
       assert.deepEqual(events, [], 'and the run reports nothing');
 
       // The focus back on the body (a card that left the list no longer holds it): the keys are the run's again.
       page.blur();
       assert.equal(doc.activeElement, doc.body);
       await key(doc.body, 'j');
-      assert.equal(controller!.threadKey, 'c2');
+      assert.equal(controller!.threadKey, 'c1');
       await key(doc.body, 'k');
-      assert.equal(controller!.threadKey, 'c3');
+      assert.equal(controller!.threadKey, 'c2');
 
       // The right panel closed (it keeps its width, inert), or showing Chat: the run goes on out of sight and takes no key.
       const panel = doc.getElementById('panel')!;
@@ -5514,7 +5553,7 @@ test('Review run: a page that holds the focus keeps its keys, and a closed or in
       doc.body.removeEventListener('keydown', onPageKey as EventListener);
       assert.deepEqual(heard, ['e', '1', 'Enter', 'j', 'z'], 'the page keeps them');
       assert.deepEqual(calls.filter(call => ['answer', 'archive', 'reply'].includes(call.op)), [], 'no write to a thread out of sight');
-      assert.equal(controller!.threadKey, 'c3');
+      assert.equal(controller!.threadKey, 'c2');
       panel.removeAttribute('inert');
       await key(doc.body, 'e');
       assert.equal(writes(calls, 'archive').length, 1, 'open again, E marks the selected one Done');
@@ -5584,16 +5623,16 @@ test('Review run: an answer the server refuses was never given: the card waits a
   // Setting off: the answer would stay in view on its card.
   let calls: Call[] = [];
   await withRun({ waiting: ['c2', 'c3'], advance: false, calls, transport: refuse }, async (events) => {
-    assert.equal(controller!.threadKey, 'c3');
+    assert.equal(controller!.threadKey, 'c2');
     assert.equal(controller!.waitingCount, 2);
     events.length = 0;
     await key(doc.body, '1');
     await flushHeld();
-    assert.deepEqual(events.filter(event => event.type !== 'selected'), [{ type: 'answered', key: 'c3' }, { type: 'restored', key: 'c3' }],
+    assert.deepEqual(events.filter(event => event.type !== 'selected'), [{ type: 'answered', key: 'c2' }, { type: 'restored', key: 'c2' }],
       'the host hears the answer, then that it was taken back');
-    assert.deepEqual(reviewRunPane()!.waitingKeys, ['c3', 'c2'], 'the card waits again');
+    assert.deepEqual(reviewRunPane()!.waitingKeys, ['c2', 'c3'], 'the card waits again');
     assert.equal(controller!.waitingCount, 2, 'and counts again');
-    assert.equal(controller!.threads.find(thread => thread.root.recordKey === 'c3')!.root.answer, '', 'no answer shows on it');
+    assert.equal(controller!.threads.find(thread => thread.root.recordKey === 'c2')!.root.answer, '', 'no answer shows on it');
     assert.ok(runRoot().querySelector('.nui-toast') ?? doc.querySelector('.nui-toast'), 'the failure is said');
   });
   // Setting on, the last card: the run had reached its end when the refusal came.
@@ -5613,32 +5652,32 @@ test('Review run: an answer the server refuses was never given: the card waits a
 test('Review run, setting off: an answer stays in view on its card until another card is selected; Done always moves on; Z undoes (Flo, 2026-12-07)', async () => {
   const calls: Call[] = [];
   await withRun({ waiting: ['c1', 'c2', 'c3'], advance: false, calls }, async (events) => {
-    assert.equal(controller!.threadKey, 'c3');
+    assert.equal(controller!.threadKey, 'c2');
     await key(doc.body, '2');
     await flushHeld();
     assert.deepEqual(writes(calls, 'answer').length, 1, 'the second option, by its position');
-    assert.deepEqual(runCards(), ['c3', 'c2', 'c1'], 'the answered card stays listed in its place');
-    assert.equal(controller!.threadKey, 'c3', 'and selected: the answer stays in view');
-    assert.deepEqual(reviewRunPane()!.waitingKeys, ['c2', 'c1'], 'it no longer waits');
-    assert.ok(events.some(event => event.type === 'answered' && event.key === 'c3'));
+    assert.deepEqual(runCards(), ['c2', 'c1', 'c3'], 'the answered card stays listed in its place');
+    assert.equal(controller!.threadKey, 'c2', 'and selected: the answer stays in view');
+    assert.deepEqual(reviewRunPane()!.waitingKeys, ['c1', 'c3'], 'it no longer waits');
+    assert.ok(events.some(event => event.type === 'answered' && event.key === 'c2'));
     assert.equal(controller!.waitingCount, 2);
     assert.equal(controller!.waitingFilter, true, 'the filter stays on');
 
     await key(doc.body, 'j');
-    assert.equal(controller!.threadKey, 'c2', 'J steps from its place to the next card');
-    assert.deepEqual(runCards(), ['c2', 'c1'], 'another card selected: the answered one leaves the list');
+    assert.equal(controller!.threadKey, 'c1', 'J steps from its place to the next card');
+    assert.deepEqual(runCards(), ['c1', 'c3'], 'another card selected: the answered one leaves the list');
 
     await key(doc.body, 'e');
     assert.equal(writes(calls, 'archive').length, 1, 'E marks it Done');
-    assert.deepEqual(runCards(), ['c1']);
-    assert.equal(controller!.threadKey, 'c1', 'Done moves on whatever the setting says');
+    assert.deepEqual(runCards(), ['c3']);
+    assert.equal(controller!.threadKey, 'c3', 'Done moves on whatever the setting says');
 
     await key(doc.body, 'z');
-    assert.deepEqual(runCards(), ['c2', 'c1'], 'Z brings it back');
+    assert.deepEqual(runCards(), ['c1', 'c3'], 'Z brings it back');
     await settle();
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 80)); });
-    assert.equal(controller!.threadKey, 'c2', 'selected again');
-    assert.ok(events.some(event => event.type === 'restored' && event.key === 'c2'));
+    assert.equal(controller!.threadKey, 'c1', 'selected again');
+    assert.ok(events.some(event => event.type === 'restored' && event.key === 'c1'));
   });
 });
 
@@ -5650,13 +5689,13 @@ test('Review run: Z is the toast\'s Undo and nothing else: after an answer it ch
     assert.equal(writes(calls, 'answer').length, 0, 'held with Undo before sending');
     await key(doc.body, 'z');
     assert.equal(writes(calls, 'answer').length, 0, 'Z undoes the held answer before anything is written');
-    assert.deepEqual(reviewRunPane()!.waitingKeys, ['c3', 'c2', 'c1'], 'the card still waits');
+    assert.deepEqual(reviewRunPane()!.waitingKeys, ['c2', 'c1', 'c3'], 'the card still waits');
 
     // Once the answer is sent, it has no undo: Z after it lists nothing again, counts nothing again and writes nothing.
     await key(doc.body, '1');
     await flushHeld();
     assert.equal(writes(calls, 'answer').length, 1);
-    assert.deepEqual(reviewRunPane()!.waitingKeys, ['c2', 'c1']);
+    assert.deepEqual(reviewRunPane()!.waitingKeys, ['c1', 'c3']);
     const before = calls.length;
     events.length = 0;
     let passed = false;
@@ -5668,7 +5707,7 @@ test('Review run: Z is the toast\'s Undo and nothing else: after an answer it ch
     assert.equal(passed, true, 'Z is not taken: there is nothing to undo');
     assert.equal(calls.length, before, 'no write');
     assert.deepEqual(events, [], 'nothing is reported restored');
-    assert.deepEqual(reviewRunPane()!.waitingKeys, ['c2', 'c1'], 'the answered card does not wait again');
+    assert.deepEqual(reviewRunPane()!.waitingKeys, ['c1', 'c3'], 'the answered card does not wait again');
     assert.equal(controller!.waitingCount, 2);
   });
 
@@ -5676,24 +5715,24 @@ test('Review run: Z is the toast\'s Undo and nothing else: after an answer it ch
   const again: Call[] = [];
   await withRun({ waiting: ['c1', 'c2', 'c3'], advance: false, calls: again }, async (events) => {
     await key(doc.body, 'j');
-    assert.equal(controller!.threadKey, 'c2');
-    await key(doc.body, 'e');
-    assert.equal(writes(again, 'archive').length, 1, 'Done on c2');
     assert.equal(controller!.threadKey, 'c1');
-    await key(doc.body, 'k');
+    await key(doc.body, 'e');
+    assert.equal(writes(again, 'archive').length, 1, 'Done on c1');
     assert.equal(controller!.threadKey, 'c3');
+    await key(doc.body, 'k');
+    assert.equal(controller!.threadKey, 'c2');
     await key(doc.body, '2');
     await flushHeld();
-    assert.equal(writes(again, 'answer').length, 1, 'an answer on c3');
+    assert.equal(writes(again, 'answer').length, 1, 'an answer on c2');
     events.length = 0;
     await key(doc.body, 'z');
     await settle();
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 80)); });
     assert.equal(writes(again, 'unarchive').length, 1, 'Z undoes the Done');
-    assert.deepEqual(events.filter(event => event.type === 'restored'), [{ type: 'restored', key: 'c2' }],
+    assert.deepEqual(events.filter(event => event.type === 'restored'), [{ type: 'restored', key: 'c1' }],
       'the card that came back is the one reported, never the answered one');
-    assert.deepEqual(reviewRunPane()!.waitingKeys, ['c2', 'c1'], 'the answer on c3 stands');
-    assert.equal(controller!.threadKey, 'c2', 'the card that came back is selected');
+    assert.deepEqual(reviewRunPane()!.waitingKeys, ['c1', 'c3'], 'the answer on c2 stands');
+    assert.equal(controller!.threadKey, 'c1', 'the card that came back is selected');
   });
 });
 
@@ -5721,8 +5760,8 @@ test('Review run: turning the Waiting for you toggle off, or picking another fil
 
 test('Review run, setting on: an answer and a sent reply move to the next card, and the last one hands over to the host', async () => {
   const calls: Call[] = [];
-  await withRun({ waiting: ['c1', 'c3'], advance: true, calls }, async (events) => {
-    assert.deepEqual(runCards(), ['c3', 'c1']);
+  await withRun({ waiting: ['c2', 'c1'], advance: true, calls }, async (events) => {
+    assert.deepEqual(runCards(), ['c2', 'c1']);
     await key(doc.body, '1');
     await flushHeld();
     assert.equal(writes(calls, 'answer').length, 1);
@@ -5747,8 +5786,8 @@ test('Review run, setting on: an answer and a sent reply move to the next card, 
 
 test('Review run: Previous goes back to a card whatever happened to it: answered and gone, it is listed and selected again (SPC-2073)', async () => {
   const calls: Call[] = [];
-  await withRun({ waiting: ['c1', 'c3'], advance: true, calls }, async () => {
-    assert.equal(controller!.threadKey, 'c3');
+  await withRun({ waiting: ['c2', 'c1'], advance: true, calls }, async () => {
+    assert.equal(controller!.threadKey, 'c2');
     await key(doc.body, '1');
     await flushHeld();
     assert.deepEqual(runCards(), ['c1'], 'the answered card left the list');
@@ -5756,15 +5795,15 @@ test('Review run: Previous goes back to a card whatever happened to it: answered
     const asked: string[] = [];
     const off = registerReviewRunBack(() => {
       asked.push('back');
-      markReviewRunRevisit('c3');
-      return reviewRunCommands()!.select('c3');
+      markReviewRunRevisit('c2');
+      return reviewRunCommands()!.select('c2');
     });
     try {
       await key(doc.body, 'k');
       await settle();
       assert.deepEqual(asked, ['back'], 'K asks the host first');
-      assert.deepEqual(runCards(), ['c3', 'c1'], 'the answered card is listed again');
-      assert.equal(controller!.threadKey, 'c3', 'and selected');
+      assert.deepEqual(runCards(), ['c2', 'c1'], 'the answered card is listed again');
+      assert.equal(controller!.threadKey, 'c2', 'and selected');
       assert.equal(controller!.waitingFilter, true, 'the run goes on: "Waiting for you" stays on');
       assert.deepEqual(reviewRunPane()!.waitingKeys, ['c1'], 'it no longer counts as waiting');
       await key(doc.body, 'j');
@@ -5778,20 +5817,20 @@ test('Review run: Previous goes back to a card whatever happened to it: answered
 });
 
 test('Review run: a list that fills in after the start still starts on its first card', async () => {
-  await withRun({ waiting: ['c1'], advance: false }, async () => {
-    assert.deepEqual(runCards(), ['c1']);
-    assert.equal(controller!.threadKey, 'c1');
+  await withRun({ waiting: ['c3'], advance: false }, async () => {
+    assert.deepEqual(runCards(), ['c3']);
+    assert.equal(controller!.threadKey, 'c3');
     // The host's read of what waits lands a moment later and puts another card first.
     await act(async () => { setWaitingCommentThreads(['c1', 'c3']); });
     await settle();
-    assert.deepEqual(runCards(), ['c3', 'c1']);
-    assert.equal(controller!.threadKey, 'c3', 'the first card is selected, never the second');
+    assert.deepEqual(runCards(), ['c1', 'c3']);
+    assert.equal(controller!.threadKey, 'c1', 'the first card is selected, never the second');
     // Once the person moved, a later change leaves their card alone.
     await key(doc.body, 'j');
-    assert.equal(controller!.threadKey, 'c1');
+    assert.equal(controller!.threadKey, 'c3');
     await act(async () => { setWaitingCommentThreads(['c1', 'c2', 'c3']); });
     await settle();
-    assert.equal(controller!.threadKey, 'c1');
+    assert.equal(controller!.threadKey, 'c3');
   });
 });
 
@@ -5860,23 +5899,23 @@ test('After Done or Delete the next card comes into place; a filter change or Un
     assert.deepEqual([...moves], []);
     // Delete: the next card comes into place too.
     await pickFilter('open');
-    assert.deepEqual(cards(), ['c3', 'c2', 'c1']);
+    assert.deepEqual(cards(), ['c2', 'c1', 'c3']);
     moves.length = 0;
+    await threadAction('c3', 'delete');
+    await settle();
+    assert.deepEqual(cards(), ['c2', 'c1'], 'the last card left: nothing takes its place');
+    assert.deepEqual([...moves], []);
     await threadAction('c1', 'delete');
     await settle();
-    assert.deepEqual(cards(), ['c3', 'c2'], 'the last card left: nothing takes its place');
-    assert.deepEqual([...moves], []);
-    await threadAction('c2', 'delete');
-    await settle();
-    assert.deepEqual(cards(), ['c3']);
+    assert.deepEqual(cards(), ['c2']);
     assert.deepEqual([...moves], [], 'again the last one');
     // Both deletes are still within their own timers: one Undo brings both back (LAY-035).
     await click(toastUndo()!);
     await settle();
-    assert.deepEqual(cards(), ['c3', 'c2', 'c1']);
+    assert.deepEqual(cards(), ['c2', 'c1', 'c3']);
     moves.length = 0;
-    await click(doc.querySelector('[data-thread="c3"] [data-part="done"]')!);
-    assert.deepEqual(moves.map(move => move.key), ['c2']);
+    await click(doc.querySelector('[data-thread="c2"] [data-part="done"]')!);
+    assert.deepEqual(moves.map(move => move.key), ['c1']);
   } finally {
     if (before) proto.animate = before as never; else Reflect.deleteProperty(proto, 'animate');
   }
@@ -5918,11 +5957,11 @@ test('Comments switch: each position lists its threads, Later leaves Focus, and 
       assert.equal(controller!.threadView, view);
       return cards();
     };
-    assert.deepEqual(await at('focus'), ['c3', 'c1'], 'what waits, less what you put off (c2)');
+    assert.deepEqual(await at('focus'), ['c1', 'c3'], 'what waits, less what you put off (c2)');
     assert.equal(controller!.waitingFilter, true, 'Focus is Waiting for you');
     assert.deepEqual(await at('running'), ['c3'], 'open threads an agent works on (c4 is Done)');
     assert.deepEqual(await at('later'), ['c2'], 'the threads you put off');
-    assert.deepEqual(await at('all'), ['c3', 'c2', 'c1'], 'every open thread');
+    assert.deepEqual(await at('all'), ['c2', 'c1', 'c3'], 'every open thread');
     assert.equal(controller!.statusFilter, 'open');
     assert.deepEqual(await at('done'), ['c4']);
     assert.deepEqual(controller!.viewCounts, { focus: 2, running: 1, later: 1 });
@@ -6352,6 +6391,7 @@ test('CommentPageOverlay: height:100% visible-overflow child uses child.scrollHe
 test('Cmd/Ctrl+Enter moves to the next comment, sends and advances on a reply with text, works with ReviewRun advance off, and lists in ? (EN/FR)', async () => {
   const calls: Call[] = [];
   // 1. Standalone CommentPane: listed in ? in EN and FR, advances across cards (and falls back to previous after last).
+  // Page-place order for ROWS is ['c2', 'c1', 'c3'] (slide-1 y=0.2, slide-1 y=0.5, slide-2).
   const runtime = fakeRuntime(ROWS, calls);
   await mount(<Harness {...base} />, runtime);
   await pickScope('all');
@@ -6361,38 +6401,38 @@ test('Cmd/Ctrl+Enter moves to the next comment, sends and advances on a reply wi
   assert.ok(frHelp.some(row => row.label === 'Passer au commentaire suivant' && row.keys.includes('mod+enter')), 'FR ? sheet lists comments.advance');
 
   const cardEl = (k: string) => doc.querySelector(`[data-thread="${k}"]`) as HTMLElement;
-  cardEl('c3').focus();
-  await key(cardEl('c3'), 'Enter', { meta: true });
-  assert.equal(controller!.threadKey, 'c2', 'Cmd+Enter advances from first card to second');
+  cardEl('c2').focus();
   await key(cardEl('c2'), 'Enter', { meta: true });
-  assert.equal(controller!.threadKey, 'c1', 'Cmd+Enter advances to last card');
+  assert.equal(controller!.threadKey, 'c1', 'Cmd+Enter advances from first card to second');
   await key(cardEl('c1'), 'Enter', { meta: true });
-  assert.equal(controller!.threadKey, 'c2', 'after the last card, Cmd+Enter falls back to the previous card');
+  assert.equal(controller!.threadKey, 'c3', 'Cmd+Enter advances to last card');
+  await key(cardEl('c3'), 'Enter', { meta: true });
+  assert.equal(controller!.threadKey, 'c1', 'after the last card, Cmd+Enter falls back to the previous card');
 
   // Empty reply textarea: advances without sending.
-  const emptyBox = cardEl('c2').querySelector('.nui-comment-reply-box textarea') as HTMLTextAreaElement;
+  const emptyBox = cardEl('c1').querySelector('.nui-comment-reply-box textarea') as HTMLTextAreaElement;
   emptyBox.focus();
   await key(emptyBox, 'Enter', { meta: true });
   assert.equal(writes(calls, 'reply').length, 0, 'empty reply textarea advances without sending');
-  assert.equal(controller!.threadKey, 'c1');
+  assert.equal(controller!.threadKey, 'c3');
 
   // Non-empty reply textarea: sends reply AND advances once even if Cmd+Enter is pressed again while sending (F2).
   const holdReply = storeOf(runtime).hold('reply');
-  const draftBox = cardEl('c1').querySelector('.nui-comment-reply-box textarea') as HTMLTextAreaElement;
+  const draftBox = cardEl('c3').querySelector('.nui-comment-reply-box textarea') as HTMLTextAreaElement;
   draftBox.focus();
   await type(draftBox, 'Looks good');
   await key(draftBox, 'Enter', { meta: true });
-  assert.equal(cardEl('c1').querySelector('.nui-comment-reply-box')?.getAttribute('data-busy'), 'true', 'reply box marks data-busy while sending');
+  assert.equal(cardEl('c3').querySelector('.nui-comment-reply-box')?.getAttribute('data-busy'), 'true', 'reply box marks data-busy while sending');
   // Second Cmd+Enter while sending must not advance prematurely.
   await key(draftBox, 'Enter', { meta: true });
-  assert.equal(controller!.threadKey, 'c1', 'second Cmd+Enter while sending does not advance prematurely');
+  assert.equal(controller!.threadKey, 'c3', 'second Cmd+Enter while sending does not advance prematurely');
   await act(async () => { holdReply.release(); });
   await settle();
   assert.equal(writes(calls, 'reply').length, 1, 'Cmd+Enter with draft sends the reply once');
-  assert.equal(controller!.threadKey, 'c2', 'and advances once after sending');
+  assert.equal(controller!.threadKey, 'c1', 'and advances once after sending');
 
   // 2. Standalone waitingFilter (Focus) with 3 waiting cards: optimistic draft unmounts replied card before actions.reply resolves,
-  // yet Cmd+Enter lands on the 2nd card (c2) and never double-advances to the 3rd (c0) (F5/F5b).
+  // yet Cmd+Enter lands on the 2nd card (c0) and never double-advances to the 3rd (c3) (F5/F5b).
   const focusCalls: Call[] = [];
   const focusRows = [
     ...ROWS,
@@ -6402,39 +6442,40 @@ test('Cmd/Ctrl+Enter moves to the next comment, sends and advances on a reply wi
   await mount(<Harness {...base} />, focusRuntime);
   await pickScope('all');
   await pickFilter('waiting');
-  // In waiting filter (waitingFilter=true), c3, c2, and c0 wait on you; replying optimistically unmounts c3 before reply resolves.
+  // In waiting filter (waitingFilter=true), c2 (slide-1 y=0.2), c0 (slide-1 y=0.4), and c3 (slide-2) wait on you;
+  // replying optimistically unmounts c2 before reply resolves.
   const holdFocusReply = storeOf(focusRuntime).hold('reply');
-  const focusBox = cardEl('c3').querySelector('.nui-comment-reply-box textarea') as HTMLTextAreaElement;
+  const focusBox = cardEl('c2').querySelector('.nui-comment-reply-box textarea') as HTMLTextAreaElement;
   focusBox.focus();
   await type(focusBox, 'Done on focus');
   await key(focusBox, 'Enter', { meta: true });
   await act(async () => { holdFocusReply.release(); });
   await settle();
   assert.equal(writes(focusCalls, 'reply').length, 1);
-  assert.equal(controller!.threadKey, 'c2', 'Cmd+Enter lands on 2nd waiting card c2 without skipping to 3rd waiting card c0');
+  assert.equal(controller!.threadKey, 'c0', 'Cmd+Enter lands on 2nd waiting card c0 without skipping to 3rd waiting card c3');
 
   // 3. ReviewRun with advance: false — Cmd+Enter advances like auto-advance and releases kept cards on follow-up reply (F4).
   const runCalls: Call[] = [];
   await withRun({ waiting: ['c1', 'c2', 'c3'], advance: false, calls: runCalls }, async () => {
-    assert.equal(controller!.threadKey, 'c3');
-    // Answer c3 with option 2 while advance is off -> c3 stays kept and selected.
+    assert.equal(controller!.threadKey, 'c2');
+    // Answer c2 with option 2 while advance is off -> c2 stays kept and selected.
     await key(doc.body, '2');
-    assert.equal(controller!.threadKey, 'c3');
-    // Follow-up Cmd+Enter reply on already-answered kept card c3 moves to c2 and releases c3 from Focus (F4).
-    const keptBox = runRoot().querySelector('[data-thread="c3"] .nui-comment-reply-box textarea') as HTMLTextAreaElement;
+    assert.equal(controller!.threadKey, 'c2');
+    // Follow-up Cmd+Enter reply on already-answered kept card c2 moves to c1 and releases c2 from Focus (F4).
+    const keptBox = runRoot().querySelector('[data-thread="c2"] .nui-comment-reply-box textarea') as HTMLTextAreaElement;
     keptBox.focus();
     await type(keptBox, 'Extra note');
     await key(keptBox, 'Enter', { meta: true });
     assert.equal(writes(runCalls, 'reply').length, 1);
-    assert.equal(controller!.threadKey, 'c2', 'Cmd+Enter follow-up reply moves to next waiting card');
-    assert.equal(runRoot().querySelector('[data-thread="c3"]'), null, 'previously kept card c3 is released from Focus after Cmd+Enter moves on');
+    assert.equal(controller!.threadKey, 'c1', 'Cmd+Enter follow-up reply moves to next waiting card');
+    assert.equal(runRoot().querySelector('[data-thread="c2"]'), null, 'previously kept card c2 is released from Focus after Cmd+Enter moves on');
 
-    // Empty-box Cmd+Enter on c2 moves on to c1 without sending.
-    const emptyRunBox = runRoot().querySelector('[data-thread="c2"] .nui-comment-reply-box textarea') as HTMLTextAreaElement;
+    // Empty-box Cmd+Enter on c1 moves on to c3 without sending.
+    const emptyRunBox = runRoot().querySelector('[data-thread="c1"] .nui-comment-reply-box textarea') as HTMLTextAreaElement;
     emptyRunBox.focus();
     await key(emptyRunBox, 'Enter', { meta: true });
     assert.equal(writes(runCalls, 'reply').length, 1, 'empty box in ReviewRun advances without sending');
-    assert.equal(controller!.threadKey, 'c1', 'Cmd+Enter in ReviewRun moves to next waiting card');
+    assert.equal(controller!.threadKey, 'c3', 'Cmd+Enter in ReviewRun moves to next waiting card');
   });
 
   // 4. ReviewRun focused-card resolution (live-floor regression): when no card is selected yet (threadKey === null)
@@ -6442,16 +6483,16 @@ test('Cmd/Ctrl+Enter moves to the next comment, sends and advances on a reply wi
   await withRun({ waiting: ['c1', 'c2', 'c3'], advance: false, calls: [] }, async () => {
     await act(async () => { controller!.setThreadKey(null); });
     assert.equal(controller!.threadKey, null);
-    const firstBox = runRoot().querySelector('[data-thread="c3"] .nui-comment-reply-box textarea') as HTMLTextAreaElement;
+    const firstBox = runRoot().querySelector('[data-thread="c2"] .nui-comment-reply-box textarea') as HTMLTextAreaElement;
     firstBox.focus();
     await key(firstBox, 'Enter', { meta: true });
-    assert.equal(controller!.threadKey, 'c2', 'with threadKey null, Cmd+Enter in first card reply box advances to second card');
+    assert.equal(controller!.threadKey, 'c1', 'with threadKey null, Cmd+Enter in first card reply box advances to second card');
 
-    await act(async () => { controller!.setThreadKey('c3'); });
-    const middleBox = runRoot().querySelector('[data-thread="c2"] .nui-comment-reply-box textarea') as HTMLTextAreaElement;
+    await act(async () => { controller!.setThreadKey('c2'); });
+    const middleBox = runRoot().querySelector('[data-thread="c1"] .nui-comment-reply-box textarea') as HTMLTextAreaElement;
     middleBox.focus();
     await key(middleBox, 'Enter', { meta: true });
-    assert.equal(controller!.threadKey, 'c1', 'with an earlier card selected, Cmd+Enter in a later card reply box advances forward from the focused card');
+    assert.equal(controller!.threadKey, 'c3', 'with an earlier card selected, Cmd+Enter in a later card reply box advances forward from the focused card');
   });
 });
 
@@ -6466,4 +6507,442 @@ test('With a mouse a reply\'s "..." takes no room of its own: every time in a ca
     'on a touch screen the other lines keep the menu\'s room');
   assert.match(css, /\.nui-comment-entry-head > \.nui-comment-avatar \{ position: relative; width: 24px; height: 24px;/,
     'the 24px avatar of the Manager byline');
+});
+
+test('Default comment order follows place in the page (whole-page first, DOM/anchor/text/pin/time order), while explicit order="newest" and "oldest" still work', async () => {
+  // 1. Structural page-place ordering (orderCommentThreads default 'page'):
+  // whole-page comments first (newest-first tie-break), then anchors by order, time asc, pin y then x asc.
+  const structuralRows: SpaceCommentRow[] = [
+    row('wp-old', { body: 'Whole page older', author: 'Flo', slide: null, createdAt: '2026-10-21T08:00:00.000Z' }),
+    row('wp-new', { body: 'Whole page newer', author: 'Flo', slide: null, createdAt: '2026-10-21T12:00:00.000Z' }),
+    row('s2-top', { body: 'Slide 2 newest', author: 'Flo', slide: 'slide-2', x: 0.2, y: 0.1, createdAt: '2026-10-21T15:00:00.000Z' }),
+    row('s1-bot', { body: 'Slide 1 lower pin', author: 'Flo', slide: 'slide-1', x: 0.2, y: 0.7, createdAt: '2026-10-21T14:00:00.000Z' }),
+    row('s1-top-right', { body: 'Slide 1 top right', author: 'Flo', slide: 'slide-1', x: 0.8, y: 0.2, createdAt: '2026-10-21T13:00:00.000Z' }),
+    row('s1-top-left', { body: 'Slide 1 top left', author: 'Flo', slide: 'slide-1', x: 0.2, y: 0.2, createdAt: '2026-10-21T09:00:00.000Z' }),
+    row('s1-t40', { body: 'Slide 1 later moment', author: 'Flo', slide: 'slide-1', time: 40, createdAt: '2026-10-21T07:00:00.000Z' }),
+    row('s1-t10', { body: 'Slide 1 earlier moment', author: 'Flo', slide: 'slide-1', time: 10, createdAt: '2026-10-21T16:00:00.000Z' }),
+  ];
+  const structuralThreads = commentThreads(structuralRows.map(commentFromRow), ANCHORS);
+  assert.deepEqual(
+    orderCommentThreads(structuralThreads).map(t => t.root.recordKey),
+    ['wp-new', 'wp-old', 's1-t10', 's1-t40', 's1-top-left', 's1-top-right', 's1-bot', 's2-top'],
+    'default orderCommentThreads places whole-page first, then anchor order, time asc, pin y then x asc',
+  );
+  assert.deepEqual(
+    orderCommentThreads(structuralThreads, 'newest').map(t => t.root.recordKey),
+    ['s1-t10', 's2-top', 's1-bot', 's1-top-right', 'wp-new', 's1-top-left', 'wp-old', 's1-t40'],
+    'explicit order="newest" sorts strictly by creation date descending',
+  );
+  assert.deepEqual(
+    orderCommentThreads(structuralThreads, 'oldest').map(t => t.root.recordKey),
+    ['s1-t40', 'wp-old', 's1-top-left', 'wp-new', 's1-top-right', 's1-bot', 's2-top', 's1-t10'],
+    'explicit order="oldest" sorts strictly by creation date ascending',
+  );
+
+  // 2. DOM-backed ordering (orderThreadsByPageDom): follows DOM order of [data-comment-anchor] and [data-comment-id]
+  // marks even when creation dates are reversed, while whole-page stays first and pins sub-order by y then x.
+  const pageEl = doc.createElement('div');
+  const sectionFirst = doc.createElement('section');
+  sectionFirst.setAttribute('data-comment-anchor', 'sec-b');
+  const markEarly = doc.createElement('mark');
+  markEarly.setAttribute('data-comment-id', 'p-early');
+  sectionFirst.appendChild(markEarly);
+
+  const sectionSecond = doc.createElement('section');
+  sectionSecond.setAttribute('data-comment-anchor', 'sec-a');
+  const markLate = doc.createElement('mark');
+  markLate.setAttribute('data-comment-id', 'p-late');
+  sectionSecond.appendChild(markLate);
+
+  pageEl.appendChild(sectionFirst);
+  pageEl.appendChild(sectionSecond);
+  doc.body.appendChild(pageEl);
+  try {
+    const domRows: SpaceCommentRow[] = [
+      row('dom-wp', { body: 'Whole page', author: 'Flo', slide: null, createdAt: '2026-10-21T06:00:00.000Z' }),
+      row('p-early', { body: 'Earlier in DOM, older', author: 'Flo', slide: 'sec-b', createdAt: '2026-10-21T08:00:00.000Z' }),
+      row('p-late', { body: 'Later in DOM, newest', author: 'Flo', slide: 'sec-a', createdAt: '2026-10-21T15:00:00.000Z' }),
+      row('pin-low', { body: 'Lower pin, newer', author: 'Flo', slide: 'sec-a', x: 0.3, y: 0.8, createdAt: '2026-10-21T14:00:00.000Z' }),
+      row('pin-high', { body: 'Higher pin, older', author: 'Flo', slide: 'sec-a', x: 0.3, y: 0.2, createdAt: '2026-10-21T07:00:00.000Z' }),
+    ];
+    const domThreads = commentThreads(domRows.map(commentFromRow), []);
+    assert.deepEqual(
+      orderThreadsByPageDom(domThreads, [pageEl]).map(t => t.root.recordKey),
+      ['dom-wp', 'p-early', 'p-late', 'pin-high', 'pin-low'],
+      'orderThreadsByPageDom puts whole-page first, then DOM order (sec-b before sec-a), then pin y asc within an anchor',
+    );
+  } finally {
+    pageEl.remove();
+  }
+
+  // 3. Rendered CommentPane respects default page-place order and explicit order="newest" / "oldest" overrides.
+  const cardOrder = () => [...doc.querySelectorAll('.nui-comment-card[data-thread]')].map(el => el.getAttribute('data-thread'));
+  await mount(<Harness {...base} />, fakeRuntime(ROWS, []));
+  await pickScope('all');
+  assert.deepEqual(cardOrder(), ['c2', 'c1', 'c3'], 'default CommentPane orders cards by place in the page');
+
+  await mount(<Harness {...base} order="newest" />, fakeRuntime(ROWS, []));
+  await pickScope('all');
+  assert.deepEqual(cardOrder(), ['c3', 'c2', 'c1'], 'explicit order="newest" still sorts newest first');
+
+  await mount(<Harness {...base} order="oldest" />, fakeRuntime(ROWS, []));
+  await pickScope('all');
+  assert.deepEqual(cardOrder(), ['c1', 'c2', 'c3'], 'explicit order="oldest" still sorts oldest first');
+});
+
+test('Review run: explicit startKey waits for the clicked comment instead of jumping to keys[0], keeps selection if not in waitingIds, and publishes revealRequest', async () => {
+  const rects = dom.window.HTMLElement.prototype.getClientRects;
+  dom.window.HTMLElement.prototype.getClientRects = function shownRects() { return [{}] as unknown as DOMRectList; };
+  resetReviewRunAnswered();
+  setWaitingCommentThreads(['c2']);
+  try {
+    const runtime = fakeRuntime(ROWS, [], { comments: runPanel });
+    await mount(<Harness {...base} />, runtime);
+
+    // 1. Start with explicit startKey='c3' while waitingIds only contains ['c2'] (simulating host waitingIds lag).
+    // The pane must wait for 'c3' rather than immediately jumping to keys[0] ('c2').
+    const firstToken = reviewRunHost().startToken + 1;
+    await act(async () => {
+      setReviewRunHost({ active: true, startToken: firstToken, startKey: 'c3', scopeCount: 2, hasNext: false, advance: false });
+    });
+    await settle();
+    await settle();
+    assert.notEqual(controller!.threadKey, 'c2', 'explicit startKey must not jump immediately to keys[0] while waitingIds lags');
+
+    // Now waitingIds catches up with ['c2', 'c3']: 'c3' is selected (even though 'c2' is keys[0]) and stays selected.
+    await act(async () => { setWaitingCommentThreads(['c2', 'c3']); });
+    await settle();
+    await settle();
+    assert.equal(controller!.threadKey, 'c3', 'selects explicit startKey once it appears in the filtered list');
+    assert.equal(reviewRunPane()?.selected, 'c3');
+    const firstReveal = reviewRunPane()?.revealRequest ?? 0;
+
+    // Revealing the same thread increments controller.revealRequest and publishes it via reviewRunPane().
+    await act(async () => {
+      const target = controller!.threads.find(t => t.root.recordKey === 'c3')!;
+      controller!.revealThread(target);
+    });
+    await settle();
+    assert.ok((reviewRunPane()?.revealRequest ?? 0) > firstReveal, 'revealing a thread bumps and publishes revealRequest');
+
+    // 2. Start with explicit startKey='c1' (an open thread on the page that is NOT in waitingIds=['c2']).
+    // Once START_KEY_WAIT_MS elapses, the pane reveals 'c1' instead of overwriting it with keys[0] ('c2').
+    await act(async () => { setWaitingCommentThreads(['c2']); });
+    await settle();
+    const secondToken = reviewRunHost().startToken + 1;
+    await act(async () => {
+      setReviewRunHost({ active: true, startToken: secondToken, startKey: 'c1', scopeCount: 1, hasNext: false, advance: false });
+    });
+    await settle();
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 1550)); });
+    await settle();
+    await settle();
+    assert.equal(controller!.threadKey, 'c1', 'an open startKey outside waitingIds stays selected via revealThread instead of falling back to keys[0]');
+
+    // 3. Page crossing (startAtFirst: true) waits for startKey to confirm the landing page loaded, then selects keys[0]
+    // (page-place first) instead of jumping to a lower card just because the server listed it first.
+    await act(async () => { setWaitingCommentThreads(['c2', 'c3']); });
+    await settle();
+    const crossingToken = reviewRunHost().startToken + 1;
+    await act(async () => {
+      setReviewRunHost({ active: true, startToken: crossingToken, startKey: 'c3', startAtFirst: true, scopeCount: 2, hasNext: false, advance: false });
+    });
+    await settle();
+    await settle();
+    assert.equal(controller!.threadKey, 'c2', 'startAtFirst selects the first rendered waiting card in page-place order');
+  } finally {
+    await act(async () => { setReviewRunHost({ active: false, startKey: null, startAtFirst: false, scopeCount: null, hasNext: false, advance: false, sheet: null }); });
+    resetReviewRunAnswered();
+    setWaitingCommentThreads(null);
+    dom.window.HTMLElement.prototype.getClientRects = rects;
+  }
+});
+
+test('orderThreadsByPageDom is permutation-invariant for <=4px top chains and multi-page groups order by latest reply activity', async () => {
+  const pageEl = doc.createElement('div');
+  const makeAnchor = (key: string, top: number, left: number) => {
+    const el = doc.createElement('div');
+    el.setAttribute('data-comment-anchor', key);
+    el.getBoundingClientRect = () => ({
+      top, left, bottom: top + 20, right: left + 40, width: 40, height: 20, x: left, y: top, toJSON: () => ({}),
+    }) as DOMRect;
+    pageEl.appendChild(el);
+  };
+  makeAnchor('a', 100, 200);
+  makeAnchor('b', 103, 100);
+  makeAnchor('c', 106, 0);
+  doc.body.appendChild(pageEl);
+  try {
+    const baseThreads = commentThreads([
+      commentFromRow(row('ta', { body: 'A', slide: 'a', createdAt: '2026-10-21T08:00:00.000Z' })),
+      commentFromRow(row('tb', { body: 'B', slide: 'b', createdAt: '2026-10-21T09:00:00.000Z' })),
+      commentFromRow(row('tc', { body: 'C', slide: 'c', createdAt: '2026-10-21T10:00:00.000Z' })),
+    ], []);
+    const permutations = [
+      [0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0],
+    ].map(order => orderThreadsByPageDom(order.map(i => baseThreads[i]!), [pageEl]).map(t => t.root.recordKey));
+    for (const perm of permutations) {
+      assert.deepEqual(perm, permutations[0], 'orderThreadsByPageDom must be strictly transitive and permutation-invariant');
+    }
+    assert.deepEqual(permutations[0], ['tb', 'ta', 'tc'], 'top=100 & 103 cluster into row 1 (sorted left asc: b then a), top=106 is row 2');
+  } finally {
+    pageEl.remove();
+  }
+
+  // Multi-page whole-Space groups order by latest non-deleted reply activity, not only root creation time.
+  const multiPageRows: SpaceCommentRow[] = [
+    row('p1-root', { page: 'page-1', body: 'Older root on page 1', slide: null, createdAt: '2026-10-20T08:00:00.000Z' }),
+    row('p1-reply', { page: 'page-1', body: 'Newest reply on page 1', thread: 'p1-root', slide: null, createdAt: '2026-10-22T12:00:00.000Z' }),
+    row('p2-root', { page: 'page-2', body: 'Newer root on page 2', slide: null, createdAt: '2026-10-21T08:00:00.000Z' }),
+    row('p2-deleted-reply', { page: 'page-2', body: 'Deleted reply', thread: 'p2-root', slide: null, status: 'Deleted', createdAt: '2026-10-23T12:00:00.000Z' }),
+  ];
+  await mount(<Harness pins={false} scope={null} />, fakeRuntime(multiPageRows, []));
+  const groupKeys = [...doc.querySelectorAll('.nui-comment-group')].map(el => el.getAttribute('data-group'));
+  assert.deepEqual(groupKeys, ['page:page-1', 'page:page-2'], 'page with newest non-deleted reply activity leads over page with newer root or deleted reply');
+});
+
+test('Review run Round 2 regressions: delayed focus cancels on run end, waitingIds refresh preserves explicit target, and late DOM reorder republishes reviewRunPane keys', async () => {
+  const rects = dom.window.HTMLElement.prototype.getClientRects;
+  dom.window.HTMLElement.prototype.getClientRects = function shownRects() { return [{}] as unknown as DOMRectList; };
+  resetReviewRunAnswered();
+  setWaitingCommentThreads(['c1', 'c2']);
+  try {
+    const runtime = fakeRuntime(ROWS, [], { comments: runPanel });
+    await mount(<Harness {...base} />, runtime);
+
+    // 1. Delayed focus from an ended run does not steal selection from a newer revealThread.
+    const token1 = reviewRunHost().startToken + 1;
+    await act(async () => {
+      setReviewRunHost({ active: true, startToken: token1, startKey: 'c2', scopeCount: 2, hasNext: false, advance: false });
+    });
+    await settle();
+    await act(async () => {
+      setReviewRunHost({ active: false, startKey: null });
+      const c1 = controller!.threads.find(t => t.root.recordKey === 'c1')!;
+      controller!.revealThread(c1);
+    });
+    await settle();
+    await settle();
+    assert.equal(controller!.threadKey, 'c1', 'ending a run and revealing c1 must not let a queued focus frame revert to c2');
+
+    // 2. Waiting-list refresh dropping the clicked comment keeps it visible and selected under Focus.
+    const token2 = reviewRunHost().startToken + 1;
+    await act(async () => {
+      setReviewRunHost({ active: true, startToken: token2, startKey: 'c1', scopeCount: 2, hasNext: false, advance: false });
+    });
+    await settle();
+    await settle();
+    assert.equal(controller!.threadKey, 'c1');
+    await act(async () => { setWaitingCommentThreads(['c2']); });
+    await settle();
+    assert.equal(controller!.threadKey, 'c1', 'refreshing waitingIds without c1 keeps explicit target c1 selected');
+    assert.ok(reviewRunPane()?.keys.includes('c1'), 'explicit target c1 stays listed under Focus until reader moves');
+
+    // 3. Rendered anchored pin without a [data-comment-anchor] wrapper is ordered by its rendered pin rect.
+    const pinPage = doc.createElement('div');
+    const pinA = doc.createElement('button');
+    pinA.className = 'nui-comment-pin';
+    pinA.dataset.pin = 'p-a';
+    pinA.getBoundingClientRect = () => ({ top: 400, left: 20, bottom: 424, right: 44, width: 24, height: 24, x: 20, y: 400, toJSON: () => ({}) }) as DOMRect;
+    const pinB = doc.createElement('button');
+    pinB.className = 'nui-comment-pin';
+    pinB.dataset.pin = 'p-b';
+    pinB.getBoundingClientRect = () => ({ top: 80, left: 20, bottom: 104, right: 44, width: 24, height: 24, x: 20, y: 80, toJSON: () => ({}) }) as DOMRect;
+    pinPage.append(pinA, pinB);
+    doc.body.appendChild(pinPage);
+    try {
+      const anchoredPinThreads = commentThreads([
+        commentFromRow(row('p-a', { body: 'Lower pin', slide: 'img-a', x: 0.2, y: 0.8, createdAt: '2026-10-21T12:00:00.000Z' })),
+        commentFromRow(row('p-b', { body: 'Higher pin', slide: 'img-b', x: 0.2, y: 0.2, createdAt: '2026-10-21T08:00:00.000Z' })),
+      ], []);
+      assert.deepEqual(
+        orderThreadsByPageDom(anchoredPinThreads, [pinPage]).map(t => t.root.recordKey),
+        ['p-b', 'p-a'],
+        'rendered pins order by visual position even without [data-comment-anchor] wrappers',
+      );
+    } finally {
+      pinPage.remove();
+    }
+
+    // 4. Late DOM anchors reorder both rendered cards and published reviewRunPane().keys / waitingKeys.
+    const latePage = doc.createElement('div');
+    latePage.setAttribute('data-notis-app-root', '');
+    try {
+      const lateRows: SpaceCommentRow[] = [
+        row('a', { body: 'Anchor A', slide: 'sec-a', createdAt: '2026-10-21T09:00:00.000Z' }),
+        row('b', { body: 'Anchor B', slide: 'sec-b', createdAt: '2026-10-21T10:00:00.000Z' }),
+      ];
+      setWaitingCommentThreads(['a', 'b']);
+      await mount(<Harness scope={base.scope} pins={false} anchors={[]} />, fakeRuntime(lateRows, [], { comments: runPanel }));
+      assert.deepEqual(reviewRunPane()?.keys, ['b', 'a']);
+      await act(async () => {
+        doc.body.appendChild(latePage);
+        const sa = doc.createElement('section');
+        sa.setAttribute('data-comment-anchor', 'sec-a');
+        const sb = doc.createElement('section');
+        sb.setAttribute('data-comment-anchor', 'sec-b');
+        latePage.append(sa, sb);
+      });
+      await settle();
+      await settle();
+      assert.deepEqual(reviewRunPane()?.keys, ['a', 'b'], 'reviewRunPane().keys republishes after async DOM anchor reorder');
+      assert.deepEqual(reviewRunPane()?.waitingKeys, ['a', 'b'], 'reviewRunPane().waitingKeys stays in sync with rendered order');
+    } finally {
+      latePage.remove();
+    }
+  } finally {
+    await act(async () => { setReviewRunHost({ active: false, startKey: null, startAtFirst: false, scopeCount: null, hasNext: false, advance: false, sheet: null }); });
+    resetReviewRunAnswered();
+    setWaitingCommentThreads(null);
+    dom.window.HTMLElement.prototype.getClientRects = rects;
+  }
+});
+
+test('Review run & pageOrder Round 3 regressions: sibling unmount preserves pin, Previous retry cancels on run end/reveal, unrendered pin uses unpadded scrollable surface height, and shadow roots observe late app roots', async () => {
+  const { measureCommentSurface } = await import('./pageRoot');
+  const rects = dom.window.HTMLElement.prototype.getClientRects;
+  dom.window.HTMLElement.prototype.getClientRects = function shownRects() { return [{}] as unknown as DOMRectList; };
+  resetReviewRunAnswered();
+  setWaitingCommentThreads(['c1', 'c2']);
+  try {
+    // 1. R3-1: Unmounting a sibling pane does not clear the main pane's pinned target.
+    const runtime = fakeRuntime(ROWS, [], { comments: runPanel });
+    let showSibling: (on: boolean) => void = () => {};
+    function SiblingPane() {
+      const siblingCtrl = useComments({ scope: base.scope, anchors: base.anchors, anchorKey: 'sk1' });
+      return <CommentPane controller={siblingCtrl} />;
+    }
+    function MainWithSibling() {
+      const [sibling, setSibling] = useState(true);
+      showSibling = setSibling;
+      return (
+        <>
+          <Harness {...base} />
+          {sibling ? <SiblingPane /> : null}
+        </>
+      );
+    }
+    await mount(<MainWithSibling />, runtime);
+    const token1 = reviewRunHost().startToken + 1;
+    await act(async () => {
+      setReviewRunHost({ active: true, startToken: token1, startKey: 'c1', scopeCount: 2, hasNext: false, advance: false });
+    });
+    await settle();
+    await settle();
+    assert.equal(controller!.threadKey, 'c1');
+    await act(async () => { setWaitingCommentThreads(['c2']); });
+    await settle();
+    assert.equal(controller!.threadKey, 'c1', 'c1 stays pinned after waitingIds drops it');
+    await act(async () => { showSibling(false); });
+    await settle();
+    assert.equal(controller!.threadKey, 'c1', 'unmounting a sibling pane must not clear the main pane pin');
+    assert.ok(reviewRunPane()?.keys.includes('c1'), 'c1 remains visible in the main pane after sibling unmount');
+
+    // 2. R3-2: Queued Previous command retries cancel on run termination and newer explicit revealThread.
+    const rows3: SpaceCommentRow[] = [
+      row('c1', { body: 'First', slide: 'slide-1', createdAt: '2026-10-21T08:00:00.000Z' }),
+      row('c2', { body: 'Second', slide: 'slide-1', createdAt: '2026-10-21T09:00:00.000Z' }),
+      row('c3', { body: 'Third', slide: 'slide-1', createdAt: '2026-10-21T10:00:00.000Z' }),
+    ];
+    setWaitingCommentThreads(['c1', 'c2']);
+    await mount(<Harness {...base} />, fakeRuntime(rows3, [], { comments: runPanel }));
+    const token2 = reviewRunHost().startToken + 1;
+    await act(async () => {
+      setReviewRunHost({ active: true, startToken: token2, startKey: 'c1', scopeCount: 2, hasNext: false, advance: false });
+    });
+    await settle();
+    await settle();
+    assert.equal(controller!.threadKey, 'c1');
+    // Request Previous on c3 while c3 is not yet rendered as a card (forces queued rAF retry), then end run & reveal c2.
+    await act(async () => {
+      reviewRunCommands()?.select('c3');
+      setReviewRunHost({ active: false, startKey: null });
+      const c2 = controller!.threads.find(t => t.root.recordKey === 'c2')!;
+      controller!.revealThread(c2);
+    });
+    await settle();
+    await settle();
+    await settle();
+    assert.equal(controller!.threadKey, 'c2', 'queued Previous retry must not revert a newer revealThread after run exit');
+
+    // 3. R3-4 & R3-6: measureCommentSurface excludes data-notis-sheet-room and orderThreadsByPageDom uses unpadded scrollable height for page pins.
+    const scrollSurface = doc.createElement('div');
+    scrollSurface.style.overflowY = 'auto';
+    scrollSurface.style.height = '800px';
+    scrollSurface.style.paddingBottom = '400px';
+    scrollSurface.dataset.notisSheetRoom = '400';
+    Object.defineProperties(scrollSurface, {
+      clientHeight: { configurable: true, value: 800 },
+      clientWidth: { configurable: true, value: 390 },
+      scrollHeight: { configurable: true, value: 2800 },
+      scrollTop: { configurable: true, value: 1600 },
+    });
+    scrollSurface.getBoundingClientRect = () => ({ top: 0, left: 0, bottom: 800, right: 390, width: 390, height: 800, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    const itemAt1000 = doc.createElement('section');
+    itemAt1000.setAttribute('data-comment-anchor', 'item-mid');
+    // At scrollTop = 1600, content Y=1000 sits at viewport Y = -600; 80% pin on 2400px unpadded surface sits at 1920 - 1600 = +320.
+    itemAt1000.getBoundingClientRect = () => ({ top: -600, left: 0, bottom: -500, right: 390, width: 390, height: 100, x: 0, y: -600, toJSON: () => ({}) }) as DOMRect;
+    const bottomContent = doc.createElement('div');
+    bottomContent.getBoundingClientRect = () => ({ top: 700, left: 0, bottom: 800, right: 390, width: 390, height: 100, x: 0, y: 700, toJSON: () => ({}) }) as DOMRect;
+    scrollSurface.append(itemAt1000, bottomContent);
+    doc.body.appendChild(scrollSurface);
+    try {
+      const metrics = measureCommentSurface(scrollSurface);
+      assert.equal(metrics.height, 2400, 'measureCommentSurface excludes data-notis-sheet-room from padding and scrollHeight');
+      const mixedThreads = commentThreads([
+        commentFromRow(row('pin-80', { body: 'Bottom pin', slide: null, x: 0.5, y: 0.8, createdAt: '2026-10-21T12:00:00.000Z' })),
+        commentFromRow(row('item-1000', { body: 'Middle item', slide: 'item-mid', createdAt: '2026-10-21T08:00:00.000Z' })),
+      ], []);
+      assert.deepEqual(
+        orderThreadsByPageDom(mixedThreads, [scrollSurface]).map(t => t.root.recordKey),
+        ['item-1000', 'pin-80'],
+        'unrendered 80% pin on 2400px page sorts after item at 1000px even in an 800px viewport with sheet room',
+      );
+    } finally {
+      scrollSurface.remove();
+    }
+
+    // 4. R3-7: Shadow host mounted before [data-notis-app-root] is inserted still triggers DOM reorder when [data-notis-app-root] arrives inside its shadow root.
+    const shadowRows: SpaceCommentRow[] = [
+      row('sa', { body: 'First section', slide: 'sec-1', createdAt: '2026-10-21T08:00:00.000Z' }),
+      row('sb', { body: 'Second section', slide: 'sec-2', createdAt: '2026-10-21T10:00:00.000Z' }),
+    ];
+    setWaitingCommentThreads(['sa', 'sb']);
+    let showPane: (on: boolean) => void = () => {};
+    function DelayedPane() {
+      const [on, setOn] = useState(false);
+      showPane = setOn;
+      return on ? <Harness scope={base.scope} pins={false} anchors={[]} /> : null;
+    }
+    await mount(<DelayedPane />, fakeRuntime(shadowRows, [], { comments: runPanel }));
+    const shadowHost = doc.createElement('div');
+    shadowHost.setAttribute('data-notis-space-host', '');
+    const shadow = shadowHost.attachShadow({ mode: 'open' });
+    doc.body.appendChild(shadowHost);
+    try {
+      await act(async () => { showPane(true); });
+      await settle();
+      assert.deepEqual(reviewRunPane()?.keys, ['sb', 'sa']);
+      await act(async () => {
+        const appRoot = doc.createElement('div');
+        appRoot.setAttribute('data-notis-app-root', '');
+        const s1 = doc.createElement('section');
+        s1.setAttribute('data-comment-anchor', 'sec-1');
+        const s2 = doc.createElement('section');
+        s2.setAttribute('data-comment-anchor', 'sec-2');
+        appRoot.append(s1, s2);
+        shadow.appendChild(appRoot);
+      });
+      await settle();
+      await settle();
+      assert.deepEqual(reviewRunPane()?.keys, ['sa', 'sb'], 'observer on open shadow root picks up late [data-notis-app-root] insertion');
+    } finally {
+      shadowHost.remove();
+    }
+  } finally {
+    await act(async () => { setReviewRunHost({ active: false, startKey: null, startAtFirst: false, scopeCount: null, hasNext: false, advance: false, sheet: null }); });
+    resetReviewRunAnswered();
+    setWaitingCommentThreads(null);
+    dom.window.HTMLElement.prototype.getClientRects = rects;
+  }
 });

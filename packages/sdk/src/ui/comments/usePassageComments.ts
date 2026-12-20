@@ -10,10 +10,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SpaceCommentAnchor } from '../../space';
 import { commentDraftKey, forgetCommentDraft, hasDraftContent, readCommentDraft, writeCommentDraft } from './commentDrafts';
 import { inheritedCommentState, useCommentHandover, useCommentViewToken } from './handover';
-import type { CommentThread } from './commentModel';
+import { compareThreadPagePlace, isWholePageComment, type CommentThread } from './commentModel';
 import { useCommentFocusParam } from './hostComments';
+import { activeCommentPageRoots, orderThreadsByPageDom, type PageDomOrderOptions } from './pageOrder';
 import { useComments, type CommentController, type CommentFile, type UseCommentsOptions } from './useComments';
 import { passageOffset, type PassageAnchor, type PassageField } from './passageModel';
+
+const passageDomOptionsMap = new WeakMap<PassageCommentController, PageDomOrderOptions>();
+
+/** Internal DOM-order fallback options for `PassageCommentPane`'s `usePageOrderedThreads`. */
+export function passageDomOrderOptions(controller: PassageCommentController): PageDomOrderOptions | undefined {
+  return passageDomOptionsMap.get(controller);
+}
 
 /** Where a thread was opened: its highlight in the text, its card or its quote in the pane, or a link to one comment. */
 export type PassageOpenedFrom = 'passage' | 'pane' | 'quote' | 'link';
@@ -85,8 +93,8 @@ export interface PassageCommentController {
   openKey(rootKey: string, from: PassageOpenedFrom): void;
   /** Starts at 0 and goes up by one on each comment picked on the page: the same number as `controller.revealRequest`. */
   revealRequest: number;
-  /** Rich text on screen reports which passages it shows: Text changed then follows what is rendered. */
-  reportFound(field: string, keys: ReadonlySet<string> | null): void;
+  /** Rich text on screen reports which passages it shows and their character offsets: Text changed and ordering then follow what is rendered. */
+  reportFound(field: string, keys: ReadonlySet<string> | null, offsets?: ReadonlyMap<string, number> | null): void;
 }
 
 const NO_FIELDS: readonly PassageField[] = Object.freeze([]);
@@ -138,9 +146,13 @@ export function usePassageComments(options: UsePassageCommentsOptions): PassageC
   }, [controller.comments, fieldIndex]);
   passagesRef.current = passages;
 
-  // What rich text on screen shows, by field: it wins over the value for Text changed.
-  const [found, setFound] = useState<Readonly<Record<string, ReadonlySet<string>>>>({});
-  const reportFound = useCallback((key: string, keys: ReadonlySet<string> | null) => {
+  // What rich text on screen shows, by field: it wins over the value for Text changed and supplies reading offsets when `values` is omitted.
+  const [found, setFound] = useState<Readonly<Record<string, { keys: ReadonlySet<string>; offsets: ReadonlyMap<string, number> | null }>>>({});
+  const reportFound = useCallback((
+    key: string,
+    keys: ReadonlySet<string> | null,
+    offsets?: ReadonlyMap<string, number> | null,
+  ) => {
     setFound(current => {
       const previous = current[key];
       if (!keys) {
@@ -149,25 +161,39 @@ export function usePassageComments(options: UsePassageCommentsOptions): PassageC
         delete next[key];
         return next;
       }
-      if (previous && previous.size === keys.size && [...keys].every(item => previous.has(item))) return current;
-      return { ...current, [key]: new Set(keys) };
+      const nextOffsets = offsets ? new Map(offsets) : null;
+      const sameKeys = Boolean(previous && previous.keys.size === keys.size && [...keys].every(item => previous.keys.has(item)));
+      const sameOffsets = Boolean(
+        previous
+        && ((previous.offsets == null && nextOffsets == null)
+          || (previous.offsets != null && nextOffsets != null
+            && previous.offsets.size === nextOffsets.size
+            && [...nextOffsets].every(([id, offset]) => previous.offsets!.get(id) === offset))),
+      );
+      if (sameKeys && sameOffsets) return current;
+      return { ...current, [key]: { keys: new Set(keys), offsets: nextOffsets } };
     });
   }, []);
 
-  // Reading position and Text changed of every passage, from the values on screen.
+  // Reading position and Text changed of every passage, from the rendered text or values on screen.
   const placement = useMemo(() => {
     const changed = new Set<string>();
     const rank = new Map<string, number>();
+    const unlocated = new Set<string>();
     for (const [key, passage] of passages) {
       const index = fieldIndex.get(passage.field) ?? fields.length;
       const value = values?.[passage.field];
-      const shown = found[passage.field];
-      const at = value == null ? 0 : passageOffset(value, passage, field(passage.field)?.markdown);
-      const gone = shown ? !shown.has(key) : value != null && at == null;
+      const entry = found[passage.field];
+      const shown = entry?.keys;
+      const renderedAt = entry?.offsets?.get(key);
+      const valueAt = value == null ? null : passageOffset(value, passage, field(passage.field)?.markdown);
+      const at = renderedAt ?? valueAt;
+      const gone = shown ? !shown.has(key) : value != null && valueAt == null;
       if (gone) changed.add(key);
+      if (at == null && !gone) unlocated.add(key);
       rank.set(key, (gone ? fields.length + 1 : 0) + index + Math.min(at ?? 0, 999999) / 1000000);
     }
-    return { changed, rank };
+    return { changed, rank, unlocated };
   }, [passages, fieldIndex, fields.length, values, found, field]);
 
   const inGroup = useCallback((thread: CommentThread, wanted: string | null) => {
@@ -176,11 +202,28 @@ export function usePassageComments(options: UsePassageCommentsOptions): PassageC
     if (!passage) return true;
     return (field(passage.field)?.group ?? null) === wanted;
   }, [passages, field]);
-  const ordered = useCallback((list: CommentThread[]) => {
-    const rankOf = (thread: CommentThread) => placement.rank.get(thread.root.recordKey) ?? -1;
-    const sorted = [...list].sort((a, b) => rankOf(a) - rankOf(b));
-    return [...sorted.filter(thread => thread.root.status !== 'Resolved'), ...sorted.filter(thread => thread.root.status === 'Resolved')];
+  const comparePassageFallback = useCallback((a: CommentThread, b: CommentThread) => {
+    const aWhole = isWholePageComment(a);
+    const bWhole = isWholePageComment(b);
+    if (aWhole !== bWhole) return aWhole ? -1 : 1;
+    if (aWhole && bWhole) return compareThreadPagePlace(a, b);
+    const ra = placement.rank.get(a.root.recordKey);
+    const rb = placement.rank.get(b.root.recordKey);
+    if (ra !== undefined && rb !== undefined) {
+      if (ra !== rb) return ra - rb;
+      return compareThreadPagePlace(a, b);
+    }
+    if (ra !== undefined || rb !== undefined) return ra !== undefined ? -1 : 1;
+    return compareThreadPagePlace(a, b);
   }, [placement]);
+  const domOrderOptions = useMemo<PageDomOrderOptions>(() => ({
+    fallbackCompare: comparePassageFallback,
+    changedIds: placement.changed,
+  }), [comparePassageFallback, placement.changed]);
+  const ordered = useCallback((list: CommentThread[]) => {
+    const roots = typeof document !== 'undefined' ? activeCommentPageRoots(document) : [];
+    return orderThreadsByPageDom(list, roots, domOrderOptions);
+  }, [domOrderOptions]);
   const threads = useCallback((wanted?: string | null) => {
     const target = wanted === undefined ? group : wanted;
     const base = controller.filter === 'anchor' ? controller.threadsOn(controller.anchorKey) : controller.threads;
@@ -292,10 +335,12 @@ export function usePassageComments(options: UsePassageCommentsOptions): PassageC
     open(thread, 'link');
   }, [focusKey, controller.threads, open]);
 
-  return {
+  const result: PassageCommentController = {
     controller, fields, field, passageOf: (rootKey: string) => passages.get(rootKey), group, threads, threadsOn, openCount,
     isChanged: (rootKey: string) => placement.changed.has(rootKey),
     draft, draftPin, startDraft, startAnchor, cancelDraft, send, sending, failed, flash, open, openKey, reportFound,
     revealRequest: controller.revealRequest,
   };
+  passageDomOptionsMap.set(result, domOrderOptions);
+  return result;
 }

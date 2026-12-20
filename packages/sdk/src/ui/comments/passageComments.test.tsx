@@ -1132,3 +1132,184 @@ test('usePassageComments.threads() respects controller.filter === anchor when an
   await settle();
   assert.deepEqual(current!.threads().map(t => t.root.recordKey), ['p1', 'p2'], 'switching filter to all shows every anchor thread');
 });
+
+test('PassageCommentPane defaults to page reading order (not creation date), while explicit order="newest" sorts newest first', async () => {
+  const rows = [
+    row('earlier-field-older', { body: 'First on page', field: 'subjectEn', quote: 'Notis Hub', createdAt: '2026-11-01T09:00:00.000Z' }),
+    row('later-field-newer', { body: 'Second on page', field: 'bodyEn', quote: 'three new things', createdAt: '2026-11-02T09:00:00.000Z' }),
+  ];
+  function Plain({ order }: { order?: 'reading' | 'newest' }) {
+    current = usePassageComments({
+      fields: FIELDS, values: VALUES, group: 'EN',
+      scope: { id: 'issue-1', recordKey: PAGE, name: '10.26', checkpoint: null },
+    });
+    return <PassageCommentPane comments={current} order={order} />;
+  }
+  await mount(<Plain />, fakeRuntime(rows, []));
+  assert.deepEqual(quotes(), ['Notis Hub', 'three new things'], 'default order follows reading order even when the later quote is newer');
+
+  await mount(<Plain order="newest" />, fakeRuntime(rows, []));
+  assert.deepEqual(quotes(), ['three new things', 'Notis Hub'], 'explicit order="newest" still sorts newest first');
+});
+
+test('usePassageComments orders whole-page comments first (newest first), equal passages newest first, and non-passage pins after passages', async () => {
+  const rows = [
+    commentRow({ id: 'wp-old', page_key: PAGE, mode: 'page', body: 'Old whole page', created_at: '2026-11-01T08:00:00.000Z' }),
+    commentRow({ id: 'wp-new', page_key: PAGE, mode: 'page', body: 'New whole page', created_at: '2026-11-02T08:00:00.000Z' }),
+    row('same-old', { body: 'Older on same quote', field: 'subjectEn', quote: 'Notis Hub', createdAt: '2026-11-01T09:00:00.000Z' }),
+    row('same-new', { body: 'Newer on same quote', field: 'subjectEn', quote: 'Notis Hub', createdAt: '2026-11-02T09:00:00.000Z' }),
+    commentRow({ id: 'pin-low', page_key: PAGE, mode: 'point', x: 0.5, y: 0.8, body: 'Lower pin', created_at: '2026-11-03T08:00:00.000Z' }),
+    commentRow({ id: 'pin-high', page_key: PAGE, mode: 'point', x: 0.5, y: 0.2, body: 'Higher pin', created_at: '2026-11-01T07:00:00.000Z' }),
+  ];
+  function Plain() {
+    current = usePassageComments({
+      fields: FIELDS, values: VALUES, group: 'EN',
+      scope: { id: 'issue-1', recordKey: PAGE, name: '10.26', checkpoint: null },
+    });
+    return <PassageCommentPane comments={current} />;
+  }
+  await mount(<Plain />, fakeRuntime(rows, []));
+  assert.deepEqual(
+    current!.threads().map(t => t.root.recordKey),
+    ['wp-new', 'wp-old', 'same-new', 'same-old', 'pin-high', 'pin-low'],
+    'whole-page newest first, then passage reading order (equal-place newest first), then non-passage pins in structural page-place order',
+  );
+});
+
+test('PassageCommentPane default page order keeps resolved whole-page comments ahead of open passages and orders whole-Space groups by newest page activity', async () => {
+  const rows = [
+    commentRow({ id: 'wp-done', page_key: PAGE, mode: 'page', status: 'archived', body: 'Resolved whole page', created_at: '2026-11-01T08:00:00.000Z' }),
+    row('open-quote', { body: 'Open quote', field: 'subjectEn', quote: 'Notis Hub', createdAt: '2026-11-02T09:00:00.000Z' }),
+  ];
+  function AllStatuses() {
+    current = usePassageComments({
+      fields: FIELDS, values: VALUES, group: 'EN',
+      scope: { id: 'issue-1', recordKey: PAGE, name: '10.26', checkpoint: null },
+    });
+    return <PassageCommentPane comments={current} />;
+  }
+  await mount(<AllStatuses />, fakeRuntime(rows, []));
+  await act(async () => { current!.controller.setStatusFilter('all'); });
+  await settle();
+  assert.deepEqual(
+    current!.threads().map(t => t.root.recordKey),
+    ['wp-done', 'open-quote'],
+    'status all preserves whole-page-first page-place order without sinking resolved whole-page comments below open passages',
+  );
+
+  // Whole-Space groups in default PassageCommentPane stay ordered by newest page activity.
+  const multiPageRows = [
+    commentRow({ id: 'p1-root', page_key: 'page-a', mode: 'page', body: 'Older root', created_at: '2026-11-01T08:00:00.000Z' }),
+    commentRow({ id: 'p1-reply', page_key: 'page-a', thread_root_id: 'p1-root', mode: 'page', body: 'Newest reply', created_at: '2026-11-05T12:00:00.000Z' }),
+    commentRow({ id: 'p2-root', page_key: 'page-b', mode: 'page', body: 'Newer root', created_at: '2026-11-03T08:00:00.000Z' }),
+  ];
+  function WholeSpace() {
+    current = usePassageComments({ fields: FIELDS, values: VALUES, group: 'EN', scope: null });
+    return <PassageCommentPane comments={current} />;
+  }
+  await mount(<WholeSpace />, fakeRuntime(multiPageRows, []));
+  const groups = [...doc.querySelectorAll('.nui-comment-group')].map(el => el.getAttribute('data-group'));
+  assert.deepEqual(groups, ['page:page-a', 'page:page-b'], 'default PassageCommentPane orders whole-Space groups by newest page activity');
+});
+
+test('PassageComments Round 3 regressions: omitted values use rendered rich-text offsets, and explicit order="reading" keeps open threads ahead of resolved threads under All', async () => {
+  // 1. R3-8: Without optional `values`, CommentableRichText reports exact located offsets so earlier passages precede newer later passages.
+  const rows = [
+    row('p-first', { body: 'Earlier quote, older comment', field: 'bodyEn', quote: 'alpha opening', createdAt: '2026-11-01T08:00:00.000Z' }),
+    row('p-second', { body: 'Later quote, newer comment', field: 'bodyEn', quote: 'omega ending', createdAt: '2026-11-02T12:00:00.000Z' }),
+  ];
+  function WithoutValues() {
+    current = usePassageComments({
+      fields: [{ key: 'bodyEn', label: { en: 'Body', fr: 'Corps' } }],
+      scope: { id: 'issue-1', recordKey: PAGE, name: '10.26', checkpoint: null },
+    });
+    return (
+      <>
+        <CommentableRichText comments={current} field="bodyEn">
+          <p>Start with alpha opening in paragraph one.</p>
+          <p>Finish with omega ending in paragraph two.</p>
+        </CommentableRichText>
+        <PassageCommentPane comments={current} />
+      </>
+    );
+  }
+  await mount(<WithoutValues />, fakeRuntime(rows, []));
+  await settle();
+  assert.deepEqual(quotes(), ['alpha opening', 'omega ending'], 'rich-text passages order by rendered reading position even when values is omitted');
+
+  // 2. R3-9: Explicit order="reading" preserves open-first ordering under All status filter.
+  const mixedStatusRows = [
+    row('p-resolved-early', { body: 'Resolved early', field: 'subjectEn', quote: 'Notis Hub', status: 'archived', createdAt: '2026-11-01T08:00:00.000Z' }),
+    row('p-open-late', { body: 'Open late', field: 'bodyEn', quote: 'three new things', createdAt: '2026-11-02T09:00:00.000Z' }),
+  ];
+  function ExplicitReading() {
+    current = usePassageComments({
+      fields: FIELDS, values: VALUES, group: 'EN',
+      scope: { id: 'issue-1', recordKey: PAGE, name: '10.26', checkpoint: null },
+    });
+    return <PassageCommentPane comments={current} order="reading" />;
+  }
+  await mount(<ExplicitReading />, fakeRuntime(mixedStatusRows, []));
+  await act(async () => { current!.controller.setStatusFilter('all'); });
+  await settle();
+  assert.deepEqual(quotes(), ['three new things', 'Notis Hub'], 'explicit order="reading" keeps open passages ahead of resolved ones under All');
+});
+
+test('PassageComments orders mixed named-field and unnamed page-text comments together by live page place (newest first on same passage)', async () => {
+  const mixedRows = [
+    row('named-top', { body: 'Named top newer', field: 'body', quote: 'third Monday of March', createdAt: '2026-11-21T10:00:00.000Z' }),
+    row('named-mid', { body: 'Named body mid', field: 'body', quote: 'invitation email', createdAt: '2026-11-21T09:00:00.000Z' }),
+    row('named-plan', { body: 'Named plan bottom', field: 'plan', quote: 'three waves', createdAt: '2026-11-21T08:00:00.000Z' }),
+    row('named-gone', { body: 'Changed passage', field: 'body', quote: 'deleted sentence', createdAt: '2026-11-22T10:00:00.000Z' }),
+    commentRow({
+      id: 'text-top-older', page_key: PAGE, mode: 'text', quote: 'third Monday of March', body: 'Unnamed top older',
+      created_at: '2026-11-19T10:00:00.000Z',
+    }),
+    commentRow({
+      id: 'text-body-late', page_key: PAGE, mode: 'text', quote: 'one headline', body: 'Unnamed body late',
+      created_at: '2026-11-19T09:00:00.000Z',
+    }),
+  ];
+  function LaunchBrief() {
+    current = usePassageComments({
+      fields: [
+        { key: 'body', label: { en: 'Body', fr: 'Corps' } },
+        { key: 'plan', label: { en: 'Plan', fr: 'Plan' } },
+      ],
+      scope: { id: 'brief-1', recordKey: PAGE, name: 'Launch brief', checkpoint: null },
+    });
+    return (
+      <>
+        <CommentableRichText comments={current} field="body">
+          <p>Launch on the third Monday of March.</p>
+          <p>Send the invitation email first.</p>
+          <p>Lead with one headline only.</p>
+        </CommentableRichText>
+        <CommentableRichText comments={current} field="plan">
+          <p>Roll out in three waves.</p>
+        </CommentableRichText>
+        <PassageCommentPane comments={current} />
+      </>
+    );
+  }
+  await mount(<LaunchBrief />, fakeRuntime(mixedRows, []));
+  await settle();
+  const cardIds = () => [...doc.querySelectorAll('.nui-comment-card')].map(el => el.getAttribute('data-thread'));
+  assert.deepEqual(
+    cardIds(),
+    ['named-top', 'text-top-older', 'named-mid', 'text-body-late', 'named-plan', 'named-gone'],
+    'same-passage named-field and page-text comments stay adjacent (newest first), unnamed body comments precede plan comments, and changed passages stay last',
+  );
+
+  // When the unnamed page-text comment on the exact same passage is newer, equal-place newest-first puts it first.
+  const newerTextRows = mixedRows.map(item => (
+    item.id === 'text-top-older' ? { ...item, created_at: '2026-11-23T12:00:00.000Z' } : item
+  ));
+  await mount(<LaunchBrief />, fakeRuntime(newerTextRows, []));
+  await settle();
+  assert.deepEqual(
+    cardIds().slice(0, 2),
+    ['text-top-older', 'named-top'],
+    'equal-place tie-break uses newest first regardless of named-field vs page-text origin',
+  );
+});

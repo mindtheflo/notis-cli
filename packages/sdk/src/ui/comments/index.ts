@@ -2,6 +2,7 @@
 // passages of a record's text (highlights, Comment on a selection, Passage changed) in the same pane: archive with
 // Undo, delete and edit by the viewer's rights, where a thread goes, comment modes and the page tool bar.
 export * from './commentModel';
+export { activeCommentPageRoots, orderThreadsByPageDom } from './pageOrder';
 export * from './commentWords';
 export * from './useComments';
 export {
