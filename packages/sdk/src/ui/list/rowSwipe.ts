@@ -79,23 +79,29 @@ function startsOnControl(target: EventTarget | null, row: HTMLElement): boolean 
   return false;
 }
 
-/** A touch phone: where swipe actions and the hold menu belong (a tablet keeps its touch drag to the sidebar). */
-// A phone in portrait (under 700 px) or landscape (under 500 px tall). An iPad full screen or in portrait is not; one in a
-// narrow split view is treated as a phone, as its layout already is.
-export const PHONE_TOUCH_QUERY = '(pointer: coarse) and (max-width: 699px), (pointer: coarse) and (max-height: 499px)';
-const phoneQuery = () => (typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-  ? window.matchMedia(PHONE_TOUCH_QUERY) : null);
-export function usePhoneTouch(): boolean {
+/** Any touch-capable device (phone, touch-only iPad, or iPad with Magic Keyboard/trackpad): where touch row swipes and hold menus belong. */
+export const PHONE_TOUCH_QUERY = '(any-pointer: coarse)';
+/** Coarse primary pointer (no fine trackpad/mouse primary pointer): hides hover-only row dots. */
+export const COARSE_PRIMARY_QUERY = '(pointer: coarse)';
+const matchMediaQuery = (query: string) => (typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+  ? window.matchMedia(query) : null);
+function useMediaQueryMatch(query: string): boolean {
   return useSyncExternalStore(
     (onChange) => {
-      const query = phoneQuery();
-      if (!query) return () => {};
-      query.addEventListener('change', onChange);
-      return () => query.removeEventListener('change', onChange);
+      const mql = matchMediaQuery(query);
+      if (!mql) return () => {};
+      mql.addEventListener('change', onChange);
+      return () => mql.removeEventListener('change', onChange);
     },
-    () => phoneQuery()?.matches ?? false,
+    () => matchMediaQuery(query)?.matches ?? false,
     () => false,
   );
+}
+export function usePhoneTouch(): boolean {
+  return useMediaQueryMatch(PHONE_TOUCH_QUERY);
+}
+export function useCoarsePrimaryPointer(): boolean {
+  return useMediaQueryMatch(COARSE_PRIMARY_QUERY);
 }
 
 export function useRowSwipe({ box, buttonsFor, onFullSwipe, enabled }: UseRowSwipeOptions) {
@@ -175,6 +181,7 @@ export function useRowSwipe({ box, buttonsFor, onFullSwipe, enabled }: UseRowSwi
       const dx = touch.clientX - g.x;
       const dy = touch.clientY - g.y;
       if (!g.locked) {
+        if (event.defaultPrevented) { gesture = null; return; }
         if (Math.max(Math.abs(dx), Math.abs(dy)) < AXIS_SLOP_PX) return;
         // Down wins, or a swipe right on a closed row: that is the page's (scroll, swipe back).
         if (Math.abs(dx) < Math.abs(dy) * AXIS_RATIO || (dx > 0 && g.base === 0)) {

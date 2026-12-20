@@ -250,6 +250,11 @@ export function MultiSelectActionBar({
           [data-notis-bulk-actions] kbd { display: none !important; }
           [data-notis-bulk-action-icon][data-has-shortcut] { display: inline-flex !important; }
         }
+        @media (hover: none) and (pointer: coarse) and (min-width: 640px) {
+          [data-notis-bulk-actions] { border-radius: 1rem !important; padding: 0.375rem 0.625rem !important; gap: 0.375rem !important; }
+          [data-notis-bulk-actions] button { min-height: 40px; padding: 0.5rem 0.75rem !important; border-radius: 0.625rem !important; font-size: 14px !important; }
+          [data-notis-bulk-actions] [data-notis-bulk-clear] { min-width: 40px; justify-content: center; }
+        }
       `}</style>
       <span data-notis-bulk-count style={countStyle}>{countLabel}</span>
       {actions.length > 0 ? <span data-notis-bulk-divider aria-hidden style={dividerStyle} /> : null}

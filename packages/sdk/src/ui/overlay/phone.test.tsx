@@ -442,8 +442,9 @@ test('a phone menu is the Portal\'s one iOS 26 menu: name first, glyph trailing,
   assert.match(toolkitCss, /\.nui-menu\[data-nui-phone\] \.nui-menu-item > \.nui-menu-check \{ order: 0; margin-left: 0; \}/);
   assert.match(toolkitCss, /\.nui-menu\[data-nui-phone\] \.nui-menu-item \{ border-radius: 16px; \}/);
   assert.match(toolkitCss, /\.nui-menu\[data-nui-phone\] \.nui-menu-sep \{ height: 8px; margin: 6px -6px; border: 0; background: hsl\(var\(--foreground\) \/ \.06\); \}/);
-  // The blurred list behind a held row keeps its colours: a green unread bar never smears neon down the edge.
-  assert.match(toolkitCss, /\.nui-lift-pane \{[^}]*backdrop-filter: blur\(14px\) saturate\(1\);/);
+  // The dimmed list behind a held row stays crisp (no backdrop blur) in both light and dark themes.
+  assert.match(toolkitCss, /\.nui-lift-pane \{ position: absolute; background: rgb\(0 0 0 \/ \.12\); \}/);
+  assert.doesNotMatch(toolkitCss, /\.nui-lift-pane \{[^}]*backdrop-filter/);
   assert.match(toolkitCss, /:is\(\.dark, \[data-notis-theme="dark"\]\) \.nui-lift-pane, :host\(\[data-notis-theme="dark"\]\) \.nui-lift-pane \{ background: rgb\(0 0 0 \/ \.4\); \}/);
 });
 

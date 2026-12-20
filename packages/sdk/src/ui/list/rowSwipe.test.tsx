@@ -375,3 +375,58 @@ test('with a mouse or on a wider screen rows never swipe', async () => {
     assert.equal(row('a').hasAttribute('data-swiped'), false);
   } finally { phone = true; }
 });
+
+test('explicit touchDraggable and onTouchDragStart stay active alongside holdAction=menu on touch iPads', async () => {
+  const runs: string[] = [];
+  const touchDrags: string[] = [];
+  await mount(
+    <ListReader
+      items={ITEMS}
+      getId={(item) => item.id}
+      label="Skills"
+      listId="skills-drag"
+      swipeActions={['pause', 'delete']}
+      holdAction="menu"
+      touchDraggable={() => true}
+      onTouchDragStart={(dragged) => { touchDrags.push(dragged.map((item) => item.id).join(',')); }}
+      actions={[
+        { id: 'pause', label: 'Pause', run: (items) => { runs.push(`pause:${items[0]!.id}`); } },
+        { id: 'delete', label: 'Delete', tone: 'danger', run: (items) => { runs.push(`delete:${items[0]!.id}`); } },
+      ]}
+      row={(item) => <Row title={item.title} />}
+      onOpen={(item) => { if (item) runs.push(`open:${item.id}`); }}
+    />,
+  );
+  await act(async () => { touch(row('a'), 'touchstart', 100, 10); });
+  assert.deepEqual(touchDrags, ['a'], 'touch drag handler fires even when holdAction=menu is active');
+});
+
+test('on a hybrid iPad (fine primary pointer + coarse touch), rows keep swipe actions and the hover More button', async () => {
+  const runs: string[] = [];
+  const prevMatchMedia = dom.window.matchMedia;
+  Object.defineProperty(dom.window, 'matchMedia', {
+    configurable: true,
+    value: (query: string) => ({
+      matches: query === '(any-pointer: coarse)',
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    }),
+  });
+  try {
+    await mount(setup(runs));
+    assert.ok(row('a').querySelector('button.nui-row-more'), 'trackpad/mouse keeps the row More button');
+    await swipe(row('a'), 300, 180);
+    assert.equal(row('a').hasAttribute('data-swiped'), true, 'finger swipe still opens trailing buttons');
+  } finally {
+    Object.defineProperty(dom.window, 'matchMedia', { configurable: true, value: prevMatchMedia });
+  }
+});
+
+test('the lifted row veil (.nui-lift-pane) dims softly without backdrop-filter blur', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../toolkit.css', import.meta.url), 'utf8');
+  const paneRule = css.match(/\.nui-lift-pane\s*\{[^}]*\}/)?.[0] ?? '';
+  assert.ok(paneRule.includes('background: rgb(0 0 0 / .12)'), '.nui-lift-pane softly dims around the held row');
+  assert.doesNotMatch(paneRule, /backdrop-filter\s*:\s*blur/i, '.nui-lift-pane omits backdrop-filter blur');
+});

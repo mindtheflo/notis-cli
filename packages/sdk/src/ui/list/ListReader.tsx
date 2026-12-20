@@ -79,7 +79,7 @@ import { ROW_ID_ATTRIBUTE, ROW_INTERACTIVE_SELECTOR, findRow, useListKeys } from
 import { REORDER_WORDS, chainReorderProps, useReorder, type ReorderChange } from './useReorder';
 import { useAnimatedOrder } from './useAnimatedOrder';
 import { useSelection, type Selection } from './useSelection';
-import { rowHaptic, usePhoneTouch, useRowSwipe } from './rowSwipe';
+import { rowHaptic, useCoarsePrimaryPointer, usePhoneTouch, useRowSwipe } from './rowSwipe';
 import { ignoreHoldLift } from '../../interactions/ignoreHoldLift';
 import { READER_EDGE_PX, readerSwipe, swipeOwnedByContent } from './readerSwipe';
 import { hasSelectionIn } from '../../components/selectionRange';
@@ -1347,11 +1347,12 @@ function ListReaderInner<T>({
     void Promise.resolve(load()).catch(() => {});
   }, [latest]);
   // ---- press and hold: offer the row actions where the finger was ----
-  // Swipe actions and the hold menu are a touch phone's; a tablet or a mouse keeps selection and drag (touchDrag.ts).
+  // Swipe actions and the hold menu run on touch phones and tablets alike (`usePhoneTouch`).
   const phoneTouch = usePhoneTouch();
+  const coarsePrimary = useCoarsePrimaryPointer();
   const holdMenu = holdAction === 'menu' && phoneTouch;
-  // A reorder or a touch drag owns the hold. Keep its explicit action buttons, as on a tablet.
-  const phoneRows = phoneTouch && layout === 'list' && (holdMenu || (!reorder && !onTouchDragStart && !touchDraggable))
+  // A reorder or a touch drag owns the hold. Keep explicit action buttons when a fine primary pointer is attached.
+  const phoneRows = coarsePrimary && layout === 'list' && (holdMenu || (!reorder && !onTouchDragStart && !touchDraggable))
     && (canSelect || controller.actions.length > 0);
   const usesHold = holdMenu || phoneRows;
   const [held, setHeld] = useState<{ id: string; row: HTMLElement } | null>(null);
@@ -1371,7 +1372,7 @@ function ListReaderInner<T>({
   const swipeCancelRef = useRef<() => void>(() => {});
   const holdMenuShowsRef = useRef<(id: string) => boolean>(() => true);
   const holdRow = useCallback((id: string, row: HTMLElement) => {
-    if (!holdMenuShowsRef.current(id)) return;
+    if (!holdMenuShowsRef.current(id) || row.ownerDocument.querySelector('[data-notis-touch-drag-ghost]')) return;
     // A held finger must not also swipe a row, or tap a control that moves under it during selection.
     swipeCancelRef.current();
     ignoreHoldLift(row.ownerDocument);
@@ -1925,8 +1926,11 @@ function ListReaderInner<T>({
   const dragOn = draggable ?? boardMove;
   const canDrag = (item: T, id: string) => !!dragOn && !blockedIds.has(id)
     && (typeof dragOn === 'function' ? dragOn(item) : true);
-  // A row that swipes or holds for its menu does not also lift to be dragged: both would start from one touch.
-  const touchDragOn = (swipeOn || holdMenu) ? false : touchDraggable ?? (boardMove ? dragOn : Boolean(onTouchDragStart));
+  // Explicit touch drag (e.g. Skills/Automations drag-to-Space on iPads) coexists with holdMenu and swipe:
+  // touchDrag lifts after 260ms + drag (yielding if a lifted hold menu opened first), while holdMenu opens on a still hold.
+  const touchDragOn = touchDraggable !== undefined || onTouchDragStart !== undefined
+    ? (touchDraggable ?? Boolean(onTouchDragStart))
+    : (holdMenu ? false : (boardMove ? dragOn : false));
   const canTouchDrag = (item: T, id: string) => !!touchDragOn && !blockedIds.has(id)
     && (typeof touchDragOn === 'function' ? touchDragOn(item) : true);
   const carriedItemsFor = (id: string) => {

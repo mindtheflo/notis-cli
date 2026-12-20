@@ -206,12 +206,19 @@ export function startTouchDrag(event: TouchEvent | ReactTouchEvent<HTMLElement>,
   let holdTimer: number | null = null;
 
   const suppressNextClick = () => {
+    const stop = () => {
+      win.removeEventListener('click', swallow, true);
+      win.removeEventListener('pointerdown', stop, true);
+      win.clearTimeout(timer);
+    };
     const swallow = (clickEvent: MouseEvent) => {
       clickEvent.preventDefault();
       clickEvent.stopPropagation();
+      stop();
     };
     win.addEventListener('click', swallow, true);
-    win.setTimeout(() => win.removeEventListener('click', swallow, true), 400);
+    win.addEventListener('pointerdown', stop, true);
+    const timer = win.setTimeout(stop, 400);
   };
 
   const blockSelectionOrMenu = (ev: Event) => {
@@ -289,6 +296,11 @@ export function startTouchDrag(event: TouchEvent | ReactTouchEvent<HTMLElement>,
     // seize the gesture on a tiny 2–5px move before `TOUCH_DRAG_LIFT_PX` is reached.
     if (moveEvent.cancelable) moveEvent.preventDefault();
     if (!active) {
+      // If a lifted touch hold menu (e.g. ThreadHoldMenu) opened while the finger stayed still, abort drag cleanly.
+      if (doc.querySelector('.nui-menu[data-nui-lift], [data-nui-lifted]')) {
+        onTouchCancel();
+        return;
+      }
       if (distance < TOUCH_DRAG_LIFT_PX) return;
       if (!engage()) return;
     }

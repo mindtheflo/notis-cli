@@ -2317,14 +2317,11 @@ button.nui-heat-cell { cursor: pointer; }
   box-shadow: inset 0 1px 0 hsl(0 0% 100% / .16), inset 0 -1px 0 hsl(0 0% 100% / .04), inset 0 0 0 .5px hsl(0 0% 100% / .1), 0 1px 2px rgb(0 0 0 / .2), 0 18px 48px -12px rgb(0 0 0 / .55); }
 :is(.dark, [data-notis-theme="dark"]) :is(.nui-menu, .nui-popover)[data-nui-phone="sheet"], :host([data-notis-theme="dark"]) :is(.nui-menu, .nui-popover)[data-nui-phone="sheet"] {
   background: hsl(0 0% 13%); box-shadow: 0 0 0 .5px hsl(0 0% 100% / .08), 0 -4px 32px rgb(0 0 0 / .5); }
-/* A held row's menu (Menu `lift`, an iOS 26 context menu): the page blurs and dims around the row, which stays sharp
+/* A held row's menu (Menu `lift`): the page dims softly around the row without blurring, keeping the row sharp
  * and raised in a rounded window; the menu is the phone card's Liquid Glass (dense tint, strong frost, the specular rim),
  * 22px corners, its rows and 8px group bands the phone card's (above). The veil itself stays clear: its panes and ring draw it, so the row shows through. */
-/* The veil itself never fades: an opacity animation would make it a backdrop root, and its panes would then blur
- * nothing. Its panes and ring fade instead (below). */
 .nui-phone-veil[data-nui-phone-veil="lift"] { background: transparent; animation: none !important; }
-/* No saturation boost: the rows' coloured accents (a green unread bar) would smear neon down the blur. */
-.nui-lift-pane { position: absolute; background: rgb(0 0 0 / .12); -webkit-backdrop-filter: blur(14px) saturate(1); backdrop-filter: blur(14px) saturate(1); }
+.nui-lift-pane { position: absolute; background: rgb(0 0 0 / .12); }
 .nui-lift-ring { position: absolute; border-radius: 16px; pointer-events: none;
   box-shadow: 0 14px 36px rgb(0 0 0 / .22), inset 0 0 0 .5px hsl(var(--foreground) / .1); }
 [data-nui-lifted] { border-radius: 16px; background-color: hsl(var(--background)) !important; }
