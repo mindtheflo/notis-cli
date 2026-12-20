@@ -621,6 +621,9 @@ export async function callTool({
       cwd: process.cwd(),
       agent_mode: runtime.agentMode,
       cli_version: runtime.cliVersion,
+      ...(process.env.NOTIS_SANDBOX_ID?.trim()
+        ? { sandbox_id: process.env.NOTIS_SANDBOX_ID.trim() }
+        : {}),
       ...(runtime.debugEntitlementOverride
         ? { debug_entitlement_override: runtime.debugEntitlementOverride }
         : {}),

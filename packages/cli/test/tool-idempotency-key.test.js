@@ -74,3 +74,19 @@ test('a read-only call opting in forwards its idempotency key', async () => {
   });
   assert.equal(request.idempotency_key, 'diagnostic-key-123');
 });
+
+test('forwards NOTIS_SANDBOX_ID in cli_context.sandbox_id when present', async () => {
+  const prev = process.env.NOTIS_SANDBOX_ID;
+  try {
+    process.env.NOTIS_SANDBOX_ID = '  bx_cli_self_123  ';
+    const withSandbox = await captureToolRequest({ mutating: false });
+    assert.equal(withSandbox.cli_context.sandbox_id, 'bx_cli_self_123');
+
+    delete process.env.NOTIS_SANDBOX_ID;
+    const withoutSandbox = await captureToolRequest({ mutating: false });
+    assert.equal('sandbox_id' in withoutSandbox.cli_context, false);
+  } finally {
+    if (prev === undefined) delete process.env.NOTIS_SANDBOX_ID;
+    else process.env.NOTIS_SANDBOX_ID = prev;
+  }
+});
