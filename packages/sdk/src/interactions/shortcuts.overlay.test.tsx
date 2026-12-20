@@ -33,18 +33,22 @@ for (const provider of [true, false]) {
     try {
       await act(async () => root.render(provider ? <ShortcutProvider><Collection /></ShortcutProvider> : <Collection />));
       for (const parent of [doc.body, shadow]) {
-        for (const role of ['menu', 'menubar']) {
+        for (const variant of [
+          { label: 'menu', setup: (el: HTMLElement) => el.setAttribute('role', 'menu') },
+          { label: 'menubar', setup: (el: HTMLElement) => el.setAttribute('role', 'menubar') },
+          { label: 'data-notis-keys="off"', setup: (el: HTMLElement) => { el.setAttribute('role', 'dialog'); el.setAttribute('data-notis-keys', 'off'); } },
+        ]) {
           const overlay = parent.appendChild(doc.createElement('div'));
-          overlay.setAttribute('role', role);
+          variant.setup(overlay);
           overlay.tabIndex = -1;
           const received: string[] = [];
           overlay.addEventListener('keydown', event => {
             received.push(event.key);
             event.preventDefault();
           });
-          // A pointer-opened menu initially focuses its container, before an item has focus.
+          // A pointer-opened menu or dialog initially focuses its container, before an item or field has focus.
           for (const key of ['ArrowDown', 'ArrowUp', 'j', 'k', 'Enter', 'Escape']) await press(overlay, key);
-          assert.deepEqual(moves, [], `${role} in ${parent === shadow ? 'shadow root' : 'document'} keeps the Manager selection`);
+          assert.deepEqual(moves, [], `${variant.label} in ${parent === shadow ? 'shadow root' : 'document'} keeps the Manager selection`);
           assert.deepEqual(received, ['ArrowDown', 'ArrowUp', 'j', 'k', 'Enter', 'Escape']);
           overlay.remove();
         }

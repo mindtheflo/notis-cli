@@ -242,12 +242,13 @@ function collectionItems(root: Document | ShadowRoot): Element[] {
   return items;
 }
 
-// Document capture runs before an open menu's own key handler. Leave its keys alone,
-// including when a menu has just opened and focus is on the menu rather than an item.
+// Document capture runs before an open menu's or key-owning overlay's own key handler. Leave its keys alone,
+// including when an overlay has just opened and focus is on the container rather than an item or input.
 // The composed path includes overlays portaled into a Space's shadow root.
 function isOverlayEvent(event: KeyboardEvent): boolean {
   return event.composedPath().some((target) =>
-    target instanceof HTMLElement && target.matches('dialog.notis-dialog[open], [role="menu"], [role="menubar"]'),
+    target instanceof HTMLElement
+    && target.matches('dialog.notis-dialog[open], [role="menu"], [role="menubar"], [data-notis-keys="off"]'),
   );
 }
 
