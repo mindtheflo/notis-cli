@@ -37,11 +37,13 @@ import {
 import {
   credentialIsExpired,
   ensureProfile,
+  getJwtExpiration,
   getOAuthApiBase,
   getOAuthResource,
   getProfile,
   signedOutRoute,
   loadConfig,
+  oauthAccessNeedsRefresh,
   oauthGrantIsDead,
   oauthGrantOnRetiredAddress,
   refreshTokenFingerprint,
@@ -1109,6 +1111,19 @@ async function exchangeCode(metadata, {
 function persistOAuthTokenResponse(runtime, metadata, tokenResponse) {
   const now = Math.floor(Date.now() / 1000);
   const payload = decodeJwtPayload(tokenResponse.access_token);
+  const rawExpiresIn = tokenResponse.expires_in;
+  const parsedExpiresIn = typeof rawExpiresIn === 'number'
+    ? rawExpiresIn
+    : (typeof rawExpiresIn === 'string' && rawExpiresIn.trim() !== '' ? Number(rawExpiresIn) : Number.NaN);
+  const hasValidExpiresIn = Number.isFinite(parsedExpiresIn) && parsedExpiresIn > 0;
+  const computedAccessExpiresAt = hasValidExpiresIn ? now + parsedExpiresIn : now;
+  const jwtExp = getJwtExpiration(tokenResponse.access_token);
+  // Clamp to the JWT's own `exp` so HTTP round-trip time after minting never
+  // records an expiry later than the server will accept, while failing closed
+  // for missing, zero, negative, or non-numeric expires_in values.
+  const oauthAccessExpiresAt = hasValidExpiresIn && jwtExp !== null
+    ? Math.min(computedAccessExpiresAt, jwtExp)
+    : computedAccessExpiresAt;
   const oauthApiBase = (metadata.apiBase || runtime.apiBase || '').replace(/\/+$/, '');
   const refreshExpiryFromServer = Boolean(tokenResponse.refresh_token)
     && tokenResponse.refresh_expires_in !== null
@@ -1135,7 +1150,7 @@ function persistOAuthTokenResponse(runtime, metadata, tokenResponse) {
       oauth_resource: metadata.resource,
       oauth_access_token: tokenResponse.access_token,
       oauth_refresh_token: tokenResponse.refresh_token || profile.oauth_refresh_token,
-      oauth_access_expires_at: now + Number(tokenResponse.expires_in || 0),
+      oauth_access_expires_at: oauthAccessExpiresAt,
       oauth_refresh_expires_at: now + (
         refreshExpiryFromServer ? Number(tokenResponse.refresh_expires_in) : DEFAULT_REFRESH_EXPIRES_IN
       ),
@@ -2192,12 +2207,19 @@ export async function ensureFreshOAuthCredential(runtime, fetchImpl = fetch) {
   const profile = getProfile(loadConfig(), runtime.profileName);
   if (oauthGrantOnRetiredAddress(profile)) throw retiredAddressGrantError(runtime, profile);
   assertOAuthApiTarget(runtime, profile);
-  if (!credentialIsExpired({ credentialKind: 'oauth' }, profile)) {
+  if (!oauthAccessNeedsRefresh(profile)) {
     updateRuntimeFromOAuthProfile(runtime, profile);
     return true;
   }
 
-  return refreshOAuthCredential(runtime, fetchImpl);
+  const refreshed = await refreshOAuthCredential(runtime, fetchImpl);
+  if (refreshed) return true;
+  const latest = getProfile(loadConfig(), runtime.profileName);
+  if (latest.oauth_access_token && !credentialIsExpired({ credentialKind: 'oauth' }, latest)) {
+    updateRuntimeFromOAuthProfile(runtime, latest);
+    return true;
+  }
+  return false;
 }
 
 async function readPastedCode() {
@@ -2977,6 +2999,19 @@ function lockIsStale() {
   }
 }
 
+function canAdoptRotatedOAuthProfile(profile, staleAccessToken) {
+  if (!profile.oauth_access_token || profile.oauth_access_token === staleAccessToken) {
+    return false;
+  }
+  if (!oauthAccessNeedsRefresh(profile)) {
+    return true;
+  }
+  const canRefresh = Boolean(
+    profile.oauth_refresh_token && profile.oauth_client_id && profile.oauth_issuer,
+  );
+  return !canRefresh && !credentialIsExpired({ credentialKind: 'oauth' }, profile);
+}
+
 async function acquireRefreshLock(runtime, staleAccessToken, waitMs = OAUTH_REFRESH_LOCK_WAIT_MS) {
   mkdirSync(join(homedir(), '.notis'), { recursive: true });
   const deadline = Date.now() + waitMs;
@@ -2987,11 +3022,7 @@ async function acquireRefreshLock(runtime, staleAccessToken, waitMs = OAUTH_REFR
     } catch (error) {
       if (error?.code !== 'EEXIST') throw error;
       const profile = getProfile(loadConfig(), runtime.profileName);
-      if (
-        profile.oauth_access_token
-        && profile.oauth_access_token !== staleAccessToken
-        && !credentialIsExpired({ credentialKind: 'oauth' }, profile)
-      ) {
+      if (canAdoptRotatedOAuthProfile(profile, staleAccessToken)) {
         updateRuntimeFromOAuthProfile(runtime, profile);
         return false;
       }
@@ -3053,11 +3084,7 @@ export async function refreshOAuthCredential(runtime, fetchImpl = fetch, tokenRe
     // retired one, and nothing is sent with it (CLI-038).
     if (oauthGrantOnRetiredAddress(profile)) throw retiredAddressGrantError(runtime, profile);
     assertOAuthApiTarget(runtime, profile);
-    if (
-      profile.oauth_access_token
-      && profile.oauth_access_token !== staleAccessToken
-      && !credentialIsExpired({ credentialKind: 'oauth' }, profile)
-    ) {
+    if (canAdoptRotatedOAuthProfile(profile, staleAccessToken)) {
       updateRuntimeFromOAuthProfile(runtime, profile);
       return true;
     }
@@ -3109,7 +3136,7 @@ export async function refreshOAuthCredential(runtime, fetchImpl = fetch, tokenRe
     }
     const updated = await persistRefreshedSignIn(runtime, metadata, rotatedResponse);
     updateRuntimeFromOAuthProfile(runtime, updated);
-    return true;
+    return !credentialIsExpired({ credentialKind: 'oauth' }, updated);
   } catch (error) {
     if (error instanceof CliError) {
       throw new CliError({

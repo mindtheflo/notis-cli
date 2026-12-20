@@ -743,9 +743,9 @@ export function oauthGrantIsDead(profile = {}, nowSeconds = Math.floor(Date.now(
   }
   if (profile.oauth_refresh_expiry_from_server !== true) return false;
   const refreshExpiry = Number(profile.oauth_refresh_expires_at);
-  const accessExpiry = Number(profile.oauth_access_expires_at);
+  const accessExpiry = getOAuthAccessExpiration(profile);
   return Number.isFinite(refreshExpiry) && refreshExpiry <= nowSeconds
-    && Number.isFinite(accessExpiry) && accessExpiry <= nowSeconds;
+    && accessExpiry !== null && accessExpiry <= nowSeconds;
 }
 
 /**
@@ -1170,6 +1170,36 @@ export function isJwtExpired(jwt, nowSeconds = Math.floor(Date.now() / 1000)) {
   return expiration !== null && expiration <= nowSeconds;
 }
 
+// Renew rotating OAuth access tokens before their server-side JWT `exp`
+// boundary so network transit and sub-second clock skew never send a lapsed
+// bearer token into an authenticated route.
+export const OAUTH_PROACTIVE_REFRESH_LEAD_SECONDS = 60;
+
+export function getOAuthAccessExpiration(profile = {}) {
+  const rawStored = profile.oauth_access_expires_at;
+  if (rawStored === null || rawStored === undefined || rawStored === '') {
+    return null;
+  }
+  const stored = Number(rawStored);
+  if (!Number.isFinite(stored)) {
+    return null;
+  }
+  const jwtExp = getJwtExpiration(profile.oauth_access_token);
+  return jwtExp !== null ? Math.min(stored, jwtExp) : stored;
+}
+
+export function oauthAccessNeedsRefresh(
+  profile = {},
+  nowSeconds = Math.floor(Date.now() / 1000),
+  leadSeconds = OAUTH_PROACTIVE_REFRESH_LEAD_SECONDS,
+) {
+  if (credentialIsExpired({ credentialKind: 'oauth' }, profile, nowSeconds)) {
+    return true;
+  }
+  const expiration = getOAuthAccessExpiration(profile);
+  return expiration === null || expiration <= nowSeconds + leadSeconds;
+}
+
 export function credentialIsExpired(
   runtime,
   profile = {},
@@ -1184,8 +1214,8 @@ export function credentialIsExpired(
       // A grant the server proved dead (oauthGrantIsDead) is spent even while
       // its access token has time left: the next use refreshes, so the issuer
       // reports the refusal, and its token never reaches the stable route.
-      const expiration = Number(profile.oauth_access_expires_at);
-      return !Number.isFinite(expiration) || expiration <= nowSeconds
+      const expiration = getOAuthAccessExpiration(profile);
+      return expiration === null || expiration <= nowSeconds
         || oauthGrantIsDead(profile, nowSeconds);
     }
     case 'env':

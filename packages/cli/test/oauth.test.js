@@ -26,13 +26,16 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 import {
+  OAUTH_PROACTIVE_REFRESH_LEAD_SECONDS,
   credentialIsExpired,
   ensureProfile,
   getApiBase,
+  getOAuthAccessExpiration,
   getProfile,
   listProfiles,
   loadConfig,
   normalizeConfig,
+  oauthAccessNeedsRefresh,
   refreshTokenFingerprint,
   resolveRuntimeProfile,
   saveConfig,
@@ -5285,4 +5288,250 @@ test('waiting for an approval that never comes stops with a command to keep wait
     loginWithOAuth(runtime(), { approved: true, wait: 5, approvalIntervalMs: 5 }, null, fetchImpl),
     (error) => error.code === 'oauth_approval_expired' && /login --mode link/.test(JSON.stringify(error.hints)),
   );
+});
+
+test('OAuth access expiry clamps to JWT exp and triggers proactive refresh inside the lead window', () => {
+  const now = 2_000_000_000;
+  // Stored expiry overshoots the JWT exp by +1s (round-trip after minting).
+  const profile = {
+    oauth_access_token: makeJwt('oauth-user', now + 30),
+    oauth_access_expires_at: now + 31,
+  };
+  assert.equal(getOAuthAccessExpiration(profile), now + 30);
+  assert.equal(credentialIsExpired({ credentialKind: 'oauth' }, profile, now), false);
+  assert.equal(credentialIsExpired({ credentialKind: 'oauth' }, profile, now + 30), true);
+  assert.equal(oauthAccessNeedsRefresh(profile, now), true);
+
+  // Outside the proactive lead window, neither expired nor due for refresh.
+  const freshProfile = {
+    oauth_access_token: makeJwt('oauth-user', now + OAUTH_PROACTIVE_REFRESH_LEAD_SECONDS + 1),
+    oauth_access_expires_at: now + OAUTH_PROACTIVE_REFRESH_LEAD_SECONDS + 2,
+  };
+  assert.equal(oauthAccessNeedsRefresh(freshProfile, now), false);
+  assert.equal(oauthAccessNeedsRefresh(freshProfile, now + 1), true);
+  // Missing stored expiry still fails closed even if the JWT carries an exp.
+  assert.equal(getOAuthAccessExpiration({ oauth_access_token: makeJwt('oauth-user', now + 900) }), null);
+  assert.equal(credentialIsExpired({ credentialKind: 'oauth' }, { oauth_access_token: makeJwt('oauth-user', now + 900) }, now), true);
+});
+
+test('refreshOAuthCredential clamps persisted oauth_access_expires_at to the JWT exp claim', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'notis-cli-oauth-exp-clamp-'));
+  mkdirSync(join(home, '.notis'), { recursive: true });
+  const configFile = join(home, '.notis', 'config.json');
+  const now = Math.floor(Date.now() / 1000);
+  const serverJwtExp = now + 898; // Simulates 2s round-trip / clock skew after minting a 900s JWT.
+  const rotatedToken = makeJwt('oauth-user', serverJwtExp);
+  writeFileSync(configFile, JSON.stringify({
+    current_profile: 'default',
+    profiles: {
+      default: {
+        api_base: 'https://api-nightly.notis.ai',
+        oauth_api_base: 'https://api-nightly.notis.ai',
+        oauth_issuer: 'https://api-nightly.notis.ai',
+        oauth_resource: 'https://api-nightly.notis.ai/cli',
+        oauth_client_id: 'notis_cli',
+        oauth_access_token: makeJwt('oauth-user', now + 10),
+        oauth_refresh_token: 'initial-refresh',
+        oauth_access_expires_at: now + 11,
+        oauth_refresh_expires_at: now + 7200,
+      },
+    },
+  }));
+  const fetchImpl = async () => new Response(JSON.stringify({
+    access_token: rotatedToken,
+    refresh_token: 'rotated-refresh',
+    token_type: 'Bearer',
+    expires_in: 900,
+    refresh_expires_in: 7200,
+    scope: 'notis:read',
+  }));
+  const prevConfig = process.env.NOTIS_CLI_CONFIG_FILE;
+  const prevJwt = process.env.NOTIS_JWT;
+  process.env.NOTIS_CLI_CONFIG_FILE = configFile;
+  delete process.env.NOTIS_JWT;
+  try {
+    const runtime = resolveRuntimeProfile({ profile: 'default', apiBase: 'https://api-nightly.notis.ai' });
+    assert.equal(await refreshOAuthCredential(runtime, fetchImpl), true);
+    const saved = getProfile(loadConfig(), 'default');
+    assert.equal(saved.oauth_access_token, rotatedToken);
+    assert.equal(saved.oauth_access_expires_at, serverJwtExp);
+    assert.equal(runtime.oauthAccessExpiresAt, serverJwtExp);
+  } finally {
+    if (prevConfig === undefined) delete process.env.NOTIS_CLI_CONFIG_FILE;
+    else process.env.NOTIS_CLI_CONFIG_FILE = prevConfig;
+    if (prevJwt === undefined) delete process.env.NOTIS_JWT;
+    else process.env.NOTIS_JWT = prevJwt;
+  }
+});
+
+test('ensureFreshOAuthCredential proactively refreshes inside the lead window and shares one refresh across concurrent callers', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'notis-cli-oauth-proactive-'));
+  mkdirSync(join(home, '.notis'), { recursive: true });
+  const configFile = join(home, '.notis', 'config.json');
+  const now = Math.floor(Date.now() / 1000);
+  const rotatedToken = makeJwt('oauth-user', now + 900);
+  writeFileSync(configFile, JSON.stringify({
+    current_profile: 'default',
+    profiles: {
+      default: {
+        api_base: 'https://api-nightly.notis.ai',
+        oauth_api_base: 'https://api-nightly.notis.ai',
+        oauth_issuer: 'https://api-nightly.notis.ai',
+        oauth_resource: 'https://api-nightly.notis.ai/cli',
+        oauth_client_id: 'notis_cli',
+        oauth_access_token: makeJwt('oauth-user', now + 30),
+        oauth_refresh_token: 'initial-refresh',
+        oauth_access_expires_at: now + 30,
+        oauth_refresh_expires_at: now + 7200,
+      },
+      access_only: {
+        api_base: 'https://api-nightly.notis.ai',
+        oauth_api_base: 'https://api-nightly.notis.ai',
+        oauth_access_token: makeJwt('oauth-user', now + 30),
+        oauth_access_expires_at: now + 30,
+      },
+    },
+  }));
+  let refreshCalls = 0;
+  const fetchImpl = async () => {
+    refreshCalls += 1;
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    return new Response(JSON.stringify({
+      access_token: rotatedToken,
+      refresh_token: 'rotated-refresh',
+      token_type: 'Bearer',
+      expires_in: 900,
+      refresh_expires_in: 7200,
+      scope: 'notis:read',
+    }));
+  };
+  const prevConfig = process.env.NOTIS_CLI_CONFIG_FILE;
+  const prevJwt = process.env.NOTIS_JWT;
+  process.env.NOTIS_CLI_CONFIG_FILE = configFile;
+  delete process.env.NOTIS_JWT;
+  try {
+    const r1 = resolveRuntimeProfile({ profile: 'default', apiBase: 'https://api-nightly.notis.ai' });
+    const r2 = resolveRuntimeProfile({ profile: 'default', apiBase: 'https://api-nightly.notis.ai' });
+    const [ok1, ok2] = await Promise.all([
+      ensureFreshOAuthCredential(r1, fetchImpl),
+      ensureFreshOAuthCredential(r2, fetchImpl),
+    ]);
+    assert.equal(ok1, true);
+    assert.equal(ok2, true);
+    assert.equal(refreshCalls, 1);
+    assert.equal(r1.jwt, rotatedToken);
+    assert.equal(r2.jwt, rotatedToken);
+
+    // An access-only profile still inside its valid lifetime remains usable even in the lead window.
+    const accessOnly = resolveRuntimeProfile({ profile: 'access_only', apiBase: 'https://api-nightly.notis.ai' });
+    assert.equal(await ensureFreshOAuthCredential(accessOnly, fetchImpl), true);
+    assert.equal(refreshCalls, 1);
+  } finally {
+    if (prevConfig === undefined) delete process.env.NOTIS_CLI_CONFIG_FILE;
+    else process.env.NOTIS_CLI_CONFIG_FILE = prevConfig;
+    if (prevJwt === undefined) delete process.env.NOTIS_JWT;
+    else process.env.NOTIS_JWT = prevJwt;
+  }
+});
+
+test('refreshOAuthCredential preserves fail-closed expiry when expires_in is missing, zero, negative, or invalid', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'notis-cli-oauth-bad-exp-'));
+  mkdirSync(join(home, '.notis'), { recursive: true });
+  const configFile = join(home, '.notis', 'config.json');
+  const now = Math.floor(Date.now() / 1000);
+  const jwtWithFutureExp = makeJwt('oauth-user', now + 900);
+  const prevConfig = process.env.NOTIS_CLI_CONFIG_FILE;
+  const prevJwt = process.env.NOTIS_JWT;
+  process.env.NOTIS_CLI_CONFIG_FILE = configFile;
+  delete process.env.NOTIS_JWT;
+  try {
+    for (const badExpiresIn of [0, -1, 'invalid', '', true, [900], null, undefined]) {
+      writeFileSync(configFile, JSON.stringify({
+        current_profile: 'default',
+        profiles: {
+          default: {
+            api_base: 'https://api-nightly.notis.ai',
+            oauth_api_base: 'https://api-nightly.notis.ai',
+            oauth_issuer: 'https://api-nightly.notis.ai',
+            oauth_resource: 'https://api-nightly.notis.ai/cli',
+            oauth_client_id: 'notis_cli',
+            oauth_access_token: makeJwt('oauth-user', 1),
+            oauth_refresh_token: 'initial-refresh',
+            oauth_access_expires_at: 1,
+            oauth_refresh_expires_at: now + 7200,
+          },
+        },
+      }));
+      const fetchImpl = async () => new Response(JSON.stringify({
+        access_token: jwtWithFutureExp,
+        refresh_token: 'rotated-refresh',
+        token_type: 'Bearer',
+        ...(badExpiresIn === undefined ? {} : { expires_in: badExpiresIn }),
+        refresh_expires_in: 7200,
+        scope: 'notis:read',
+      }));
+      const runtime = resolveRuntimeProfile({ profile: 'default', apiBase: 'https://api-nightly.notis.ai' });
+      assert.equal(await refreshOAuthCredential(runtime, fetchImpl), false);
+      const saved = getProfile(loadConfig(), 'default');
+      assert.equal(
+        credentialIsExpired({ credentialKind: 'oauth' }, saved, Math.floor(Date.now() / 1000)),
+        true,
+        `expires_in=${String(badExpiresIn)} must fail closed`,
+      );
+      const freshCheckRuntime = resolveRuntimeProfile({ profile: 'default', apiBase: 'https://api-nightly.notis.ai' });
+      assert.equal(await ensureFreshOAuthCredential(freshCheckRuntime, fetchImpl), false);
+    }
+  } finally {
+    if (prevConfig === undefined) delete process.env.NOTIS_CLI_CONFIG_FILE;
+    else process.env.NOTIS_CLI_CONFIG_FILE = prevConfig;
+    if (prevJwt === undefined) delete process.env.NOTIS_JWT;
+    else process.env.NOTIS_JWT = prevJwt;
+  }
+});
+
+test('refreshOAuthCredential adopts a concurrent unexpired access-only replacement inside the lead window', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'notis-cli-oauth-access-only-replace-'));
+  mkdirSync(join(home, '.notis'), { recursive: true });
+  const configFile = join(home, '.notis', 'config.json');
+  const now = Math.floor(Date.now() / 1000);
+  const expiredToken = makeJwt('oauth-user', 1);
+  const replacementToken = makeJwt('oauth-user', now + 30);
+  writeFileSync(configFile, JSON.stringify({
+    current_profile: 'default',
+    profiles: {
+      default: {
+        api_base: 'https://api-nightly.notis.ai',
+        oauth_api_base: 'https://api-nightly.notis.ai',
+        oauth_access_token: replacementToken,
+        oauth_access_expires_at: now + 30,
+      },
+    },
+  }));
+  const prevConfig = process.env.NOTIS_CLI_CONFIG_FILE;
+  const prevJwt = process.env.NOTIS_JWT;
+  process.env.NOTIS_CLI_CONFIG_FILE = configFile;
+  delete process.env.NOTIS_JWT;
+  try {
+    const runtime = {
+      apiBase: 'https://api-nightly.notis.ai',
+      profileName: 'default',
+      jwt: expiredToken,
+      credentialKind: 'oauth',
+      credentialSource: 'oauth',
+      oauthAccessToken: expiredToken,
+      oauthAccessExpiresAt: 1,
+      timeoutMs: 5000,
+    };
+    const fetchImpl = async () => {
+      throw new Error('should not call token endpoint for access-only replacement');
+    };
+    assert.equal(await refreshOAuthCredential(runtime, fetchImpl), true);
+    assert.equal(runtime.jwt, replacementToken);
+    assert.equal(runtime.oauthAccessToken, replacementToken);
+  } finally {
+    if (prevConfig === undefined) delete process.env.NOTIS_CLI_CONFIG_FILE;
+    else process.env.NOTIS_CLI_CONFIG_FILE = prevConfig;
+    if (prevJwt === undefined) delete process.env.NOTIS_JWT;
+    else process.env.NOTIS_JWT = prevJwt;
+  }
 });
