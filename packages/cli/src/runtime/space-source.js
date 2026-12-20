@@ -9,10 +9,11 @@ import { fixtureImageEntries } from './space-test-server.js';
 import { VIEW_DEFINITION_FIELDS, validateCollectionSidebar, validateCollectionWhere, viewManifestFields } from './space-view-manifest.js';
 import { editorOnlyColumns, editorsOnlyFlag, withoutMarker } from './space-audience.js';
 import { functionHandlerPaths, validateSpaceFunctions } from './space-functions.js';
+import { validateSpaceWidgets, widgetEntryPaths } from './space-widgets.js';
 
-const CONFIG_FIELDS = new Set(['name', 'description', 'icon', 'accent', 'entry', 'layout', 'readableContext', 'resources', 'actions', 'navigation', 'viewerReads', 'cloudComputer', 'keys', 'agents', 'threadItems', 'functions', 'threadHooks', 'commentOptions', 'collection', 'sourceIncludes', 'verificationFixtures', 'editorsOnly', 'store', ...VIEW_DEFINITION_FIELDS]);
+const CONFIG_FIELDS = new Set(['name', 'description', 'icon', 'accent', 'entry', 'layout', 'readableContext', 'resources', 'actions', 'navigation', 'viewerReads', 'cloudComputer', 'keys', 'agents', 'threadItems', 'functions', 'widgets', 'threadHooks', 'commentOptions', 'collection', 'sourceIncludes', 'verificationFixtures', 'editorsOnly', 'store', ...VIEW_DEFINITION_FIELDS]);
 /** Reads with each signed-in viewer's own authority (never an issuer grant); see docs/notis-spaces-platform.md. */
-export const VIEWER_READ_FAMILIES = Object.freeze(['databases', 'skills']);
+export const VIEWER_READ_FAMILIES = Object.freeze(['databases', 'skills', 'usage']);
 const WORKSPACE_INDEXES = new Set(['notis.config.ts', 'notis.config.js', 'notis.config.mjs']);
 const ROOT_CONFIGS = ['package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts', 'vite.config.js', 'vite.config.mjs',
   'postcss.config.js', 'postcss.config.cjs', 'postcss.config.mjs', 'tailwind.config.ts', 'tailwind.config.js', 'tailwind.config.cjs', 'tailwind.config.mjs'];
@@ -295,7 +296,7 @@ export async function loadSelectedSpace(projectDir, selectedKey) {
   if (definition.viewerReads != null && (!Array.isArray(definition.viewerReads)
     || definition.viewerReads.some(family => !VIEWER_READ_FAMILIES.includes(family))
     || new Set(definition.viewerReads).size !== definition.viewerReads.length)) {
-    throw usageError("viewerReads lists 'databases' and/or 'skills' once each: the page reads what each signed-in viewer can open.");
+    throw usageError("viewerReads lists 'databases', 'skills' and/or 'usage' once each: the page reads what each signed-in viewer can open.");
   }
   if (definition.viewerReads?.length && !entry) throw usageError('A container has no page, so it cannot declare viewerReads.');
   if (definition.cloudComputer != null) validateCloudComputer(definition.cloudComputer);
@@ -328,6 +329,7 @@ export async function loadSelectedSpace(projectDir, selectedKey) {
   if (definition.agents != null) validateSpaceAgents(definition.agents, resources);
   if (definition.threadItems != null) validateThreadItems(definition.threadItems, definition.actions || {}, definition.functions || {});
   validateSpaceFunctions(definition, { entry });
+  validateSpaceWidgets(definition, { entry });
   if (definition.store != null) validateStoreShips(definition.store, selectedKey);
   if (definition.collection) {
     const unknown = Object.keys(definition.collection).filter(field => !['database', 'titleProperty', 'parentProperty', 'allowCreate', 'where', 'groupBy', 'openChildSpace'].includes(field));
@@ -364,7 +366,9 @@ export async function loadSelectedSpace(projectDir, selectedKey) {
   const fixturePath = definition.verificationFixtures ? resolveDefinitionPath(definition.verificationFixtures) : null;
   // Each function's handler module, by function name: built into functions/index.js, never into the page bundle.
   const functionHandlers = functionHandlerPaths(definition, resolveDefinitionPath);
-  return { key: selectedKey, workspace, definition, definitionPath, entry, layout, markdown, fixturePath, functionHandlers, resolveDefinitionPath };
+  // Each widget's renderer module, by widget id: built into widgets/index.js for iOS WidgetKit JavaScriptCore.
+  const widgetEntries = widgetEntryPaths(definition, resolveDefinitionPath);
+  return { key: selectedKey, workspace, definition, definitionPath, entry, layout, markdown, fixturePath, functionHandlers, widgetEntries, resolveDefinitionPath };
 }
 
 
@@ -423,6 +427,7 @@ export function collectSelectedSpaceSource(projectDir, selection, { buildInputs 
   if (selection.layout) add(selection.layout);
   if (selection.markdown) add(selection.markdown);
   Object.values(selection.functionHandlers || {}).forEach(add);
+  Object.values(selection.widgetEntries || {}).forEach(add);
   if (selection.fixturePath) {
     add(selection.fixturePath);
     // The image files the fixtures show travel with them; verify reports a bad entry on its own.

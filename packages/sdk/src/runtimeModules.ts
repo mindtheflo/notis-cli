@@ -29,5 +29,5 @@ export const REACT_HOST_MODULES = Object.freeze([
  * built bundle never imports them at runtime.
  */
 export const NOTIS_SDK_BUNDLED_MODULES = Object.freeze([
-  '@notis/sdk/words', '@notis/sdk/config', '@notis/sdk/vite',
+  '@notis/sdk/words', '@notis/sdk/config', '@notis/sdk/vite', '@notis/sdk/widgets',
 ] as const);

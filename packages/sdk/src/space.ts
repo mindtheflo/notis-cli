@@ -19,10 +19,10 @@ export interface SpaceActionTemplate {
  * already open, never the Space owner's or an action issuer's. Read-only, no grant, no
  * billing, never on a Site or anonymous link.
  */
-export type SpaceViewerReadFamily = 'databases' | 'skills';
-export type SpaceViewerReadOperation = 'list_databases' | 'get_database' | 'query_database' | 'list_skills' | 'get_skill';
+export type SpaceViewerReadFamily = 'databases' | 'skills' | 'usage';
+export type SpaceViewerReadOperation = 'list_databases' | 'get_database' | 'query_database' | 'list_skills' | 'get_skill' | 'read_usage';
 export const SPACE_VIEWER_READ_OPERATIONS: Readonly<Record<SpaceViewerReadOperation, SpaceViewerReadFamily>> = Object.freeze({
-  list_databases: 'databases', get_database: 'databases', query_database: 'databases', list_skills: 'skills', get_skill: 'skills',
+  list_databases: 'databases', get_database: 'databases', query_database: 'databases', list_skills: 'skills', get_skill: 'skills', read_usage: 'usage',
 });
 
 /**
@@ -981,6 +981,7 @@ export type SpaceViewerReadInput = {
   query_database: { database_id: string; request: NativeQuery };
   list_skills: { after?: string; limit?: number; include_disabled?: boolean; include_content?: boolean };
   get_skill: { skill_id: string };
+  read_usage: Record<string, never>;
 };
 export type SpaceViewerReadResult = {
   list_databases: { databases: SpaceViewerDatabase[] };
@@ -988,6 +989,7 @@ export type SpaceViewerReadResult = {
   query_database: { rows?: Array<Record<string, unknown>>; database_id: string; [key: string]: unknown };
   list_skills: SpaceViewerSkillPage;
   get_skill: { skill: SpaceViewerSkill & { skill_md: string | null } };
+  read_usage: { notisUsage: Record<string, unknown> | null; accounts: Array<Record<string, unknown>>; observedAt: string };
 };
 
 /** V11 can atomically create a database as part of a source release.
@@ -1163,6 +1165,11 @@ export interface SpaceDefinition {
    * thread items, thread hooks and comment options (see `SpaceFunctionDeclaration`).
    */
   functions?: Record<string, import('./functions').SpaceFunctionDeclaration>;
+  /**
+   * Native iOS & iPadOS widgets declared by this Space (executed in JavaScriptCore on device and
+   * rendered natively by SwiftUI in WidgetKit; also previewed in Notis Portal).
+   */
+  widgets?: Record<string, import('./widgets').SpaceWidgetDeclaration>;
   /**
    * The function that runs after a built-in thread action (archive, read, star, Later, delete and their opposites)
    * on a thread one of this Space's items is attached to. The action itself never waits for it. Its `input` is

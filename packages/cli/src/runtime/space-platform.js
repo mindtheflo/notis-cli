@@ -10,6 +10,7 @@ import { usageError } from './errors.js';
 import { assertSourceRoot } from './source-root.js';
 import { ensureSpaceDependencies } from './space-dependencies.js';
 import { buildSpaceFunctions, functionManifestFields } from './space-functions.js';
+import { buildSpaceWidgets, widgetManifestFields } from './space-widgets.js';
 
 const SPACE_ICON = /^(phosphor:[a-z0-9]+(-[a-z0-9]+)*|https:\/\/\S{1,2000})$/;
 
@@ -44,6 +45,8 @@ export function generateSpaceManifest(selection) {
     ...(definition.threadItems && Object.keys(definition.threadItems).length ? { thread_items: definition.threadItems } : {}),
     // Server functions and what runs them; each absent when undeclared. Handler paths stay in the source.
     ...functionManifestFields(definition),
+    // Native iOS widgets; absent when undeclared. Entry paths stay in the source.
+    ...widgetManifestFields(definition),
     // Absent when nothing is editor-only (SPC-073: unmarked means public).
     ...(editorsOnly ? { editors_only: editorsOnly } : {}),
     // What ships to the Store (SPC-150); absent when undeclared, so existing manifests stay byte-identical.
@@ -101,6 +104,8 @@ export function assertSpaceBundleUsesHostSdk(source) {
 async function finalizeSelectedArtifact(projectDir, selection) {
   // The handlers of this Space's functions, as one module of their own next to the page bundle.
   await buildSpaceFunctions(projectDir, selection?.functionHandlers);
+  // The renderers of this Space's iOS widgets, as one ES2020 IIFE module for JavaScriptCore.
+  await buildSpaceWidgets(projectDir, selection?.widgetEntries);
   const manifestPath = join(projectDir, '.notis/output/manifest.json');
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
   if (manifest.bundle?.js) assertSpaceBundleUsesHostSdk(readFileSync(join(projectDir, '.notis/output', manifest.bundle.js), 'utf8'));

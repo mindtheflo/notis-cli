@@ -97,6 +97,10 @@ export type { SpaceFunctionDeclaration, SpaceFunctionHandler, SpaceFunctionConte
   SpaceFunctionRole, SpaceFunctionUses, SpaceThreadOperation, SpaceThreadHookEvent, SpaceThreadHookInput, SpaceThreadIdleInput, SpaceThreadSettleInput,
   SpaceCommentOption, SpaceCommentOptionInput, SpaceFunctionThread, SpaceFunctionThreadItem, SpaceFunctionCloudComputer, SpaceFunctionDescriptor,
   SpaceFunctionCallOptions } from './functions';
+export { SPACE_WIDGET_FAMILIES, vstack, hstack, zstack, grid, gridRow, card, text, icon, bar, ring, badge, spacer, divider, timer, button, link } from './widgets';
+export type { SpaceWidgetDeclaration, SpaceWidgetFamily, SpaceWidgetText, SpaceWidgetUses, SpaceWidgetContext, SpaceWidgetRenderOutput,
+  SpaceWidgetNode, SpaceWidgetAction, SpaceWidgetHandler, SpaceWidgetAlignment, SpaceWidgetColorToken, SpaceWidgetBackgroundToken,
+  SpaceWidgetFontStyle, SpaceWidgetFontWeight } from './widgets';
 export type { UseThreadItemResult } from './hooks/useThreadItem';
 export { useAgentQueue, AGENT_QUEUE_WORDS } from './hooks/useAgentQueue';
 export type { UseAgentQueueResult, AgentQueueStatus } from './hooks/useAgentQueue';

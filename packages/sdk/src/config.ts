@@ -3,6 +3,8 @@ export type { SpaceDefinition, SpacesWorkspace, SpaceActionTemplate, SpaceResour
 export type { SpaceViewParam, SpaceViewParamType, SpaceShows, SpaceMemoryPolicy, SpaceMemorySnapshot, SpaceChrome, SpaceMarkdownInput } from './space';
 export { threadHookInput, threadIdleInput, threadSettleInput, commentOptionInput } from './functions';
 export type { SpaceFunctionDeclaration, SpaceFunctionHandler, SpaceFunctionContext } from './functions';
+export { SPACE_WIDGET_FAMILIES } from './widgets';
+export type { SpaceWidgetDeclaration, SpaceWidgetFamily, SpaceWidgetUses, SpaceWidgetText, SpaceWidgetHandler, SpaceWidgetContext, SpaceWidgetNode, SpaceWidgetRenderOutput, SpaceWidgetAction } from './widgets';
 
 /**
  * Configuration utilities for notis.config.ts and Space definitions.

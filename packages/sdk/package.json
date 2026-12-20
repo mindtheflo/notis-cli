@@ -11,6 +11,7 @@
     "./ui": "./src/ui/index.ts",
     "./words": "./src/words/index.ts",
     "./config": "./src/config.ts",
+    "./widgets": "./src/widgets.ts",
     "./vite": "./src/vite.ts",
     "./toolkit.css": "./src/ui/toolkit.css",
     "./interactions": "./src/interactions.ts",
