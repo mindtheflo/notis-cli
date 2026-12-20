@@ -154,7 +154,7 @@ export function fixtureImageEntries(fixtures,fixturePath) {
   });
 }
 
-const VIEWER_READS={list_databases:'databases',get_database:'databases',query_database:'databases',list_skills:'skills',get_skill:'skills'};
+const VIEWER_READS={list_databases:'databases',get_database:'databases',query_database:'databases',list_skills:'skills',get_skill:'skills',read_usage:'usage'};
 
 /**
  * A shown fixture holds the whole list; a read asks for one page of it (page_size rows from offset), as the host
