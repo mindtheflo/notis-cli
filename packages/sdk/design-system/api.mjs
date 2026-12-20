@@ -25,7 +25,7 @@ const PACKAGE_NAME = '@notis/sdk';
 const JS_FILE = /\.(?:ts|tsx|mts|js|mjs|jsx)$/;
 
 export const COMPONENT_ENTRIES = Object.freeze(['@notis/sdk', '@notis/sdk/ui', '@notis/sdk/interactions']);
-export const NO_COMPONENT_ENTRIES = Object.freeze(['@notis/sdk/words', '@notis/sdk/config', '@notis/sdk/vite']);
+export const NO_COMPONENT_ENTRIES = Object.freeze(['@notis/sdk/words', '@notis/sdk/config', '@notis/sdk/vite', '@notis/sdk/widgets']);
 /** The entries a specimen or fixture may import from `src/`: the component entries plus the words. */
 export const SPECIMEN_IMPORT_ENTRIES = Object.freeze([...COMPONENT_ENTRIES, '@notis/sdk/words']);
 

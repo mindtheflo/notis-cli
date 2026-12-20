@@ -1,5 +1,5 @@
 export type ComponentEntry = '@notis/sdk' | '@notis/sdk/ui' | '@notis/sdk/interactions';
-export type NoComponentEntry = '@notis/sdk/words' | '@notis/sdk/config' | '@notis/sdk/vite';
+export type NoComponentEntry = '@notis/sdk/words' | '@notis/sdk/config' | '@notis/sdk/vite' | '@notis/sdk/widgets';
 export type PackageEntryName = ComponentEntry | NoComponentEntry;
 
 export interface PackageEntry {
