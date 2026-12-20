@@ -601,4 +601,63 @@ export const vaultCommandSpecs = [{
   async handler(ctx) {
     return runEnvFileSyncCommand(ctx, 'vault sync-env');
   },
+}, {
+  command_path: ['vault', 'bundles', 'list'],
+  summary: 'List encrypted CLI credential bundles stored in Notis Vault (metadata only, never secret bytes).',
+  when_to_use: 'Inspect which CLI sessions (e.g. gh-auth, vercel-cli) are synced in Vault and which Spaces they are linked to.',
+  args_schema: {
+    arguments: [],
+    options: [
+      { flags: '--space <space_id>', description: 'Filter to bundles linked to this Space.' },
+    ],
+  },
+  examples: ['notis vault bundles list'],
+  mutates: false, idempotent: true, require_auth: true,
+  backend_call: { type: 'http', path: PATH },
+  async handler(ctx) {
+    const { payload, requestId } = await call(ctx, {
+      action: 'bundle_list',
+      ...(ctx.options.space ? { space_id: ctx.options.space } : {}),
+    });
+    const bundles = Array.isArray(payload?.bundles) ? payload.bundles : [];
+    const lines = bundles.map(b => {
+      const files = Array.isArray(b.files) ? b.files.map(f => f.path).join(', ') : '';
+      const spaces = Array.isArray(b.links) && b.links.length
+        ? b.links.map(l => l.space_name || l.space_id).join(', ')
+        : 'Only me';
+      return `${b.name}  [${b.sync_status}]  ${spaces}  (${files || '0 files'})`;
+    });
+    return ctx.output.emitSuccess({
+      command: 'vault bundles list',
+      data: { bundles },
+      meta: { mutating: false, request_id: requestId },
+      humanSummary: bundles.length ? lines.join('\n') : 'No CLI credential bundles stored in Vault yet.',
+    });
+  },
+}, {
+  command_path: ['vault', 'bundles', 'revoke'],
+  summary: 'Revoke a CLI credential bundle in Notis Vault so it is wiped and purged on next sandbox boot.',
+  when_to_use: 'Immediately invalidate a synced CLI session (e.g. gh-auth or vercel-cli) across your Cloud Computer.',
+  args_schema: {
+    arguments: [{ token: '<bundle>', key: 'bundle', description: 'Bundle name or UUID to revoke.' }],
+    options: [],
+  },
+  examples: ['notis vault bundles revoke gh-auth'],
+  mutates: true, idempotent: true, require_auth: true,
+  backend_call: { type: 'http', path: PATH },
+  async handler(ctx) {
+    const target = String(ctx.args.bundle || '').trim();
+    if (!target) throw usageError('Pass the bundle name or id to revoke.');
+    const { payload, requestId } = await call(ctx, {
+      action: 'bundle_revoke',
+      name: target,
+      bundle_id: target,
+    });
+    return ctx.output.emitSuccess({
+      command: 'vault bundles revoke',
+      data: payload,
+      meta: { mutating: true, request_id: requestId },
+      humanSummary: `Revoked CLI bundle ${payload?.bundle?.name || target}.`,
+    });
+  },
 }];

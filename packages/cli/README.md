@@ -1376,6 +1376,44 @@ Examples:
 - `npx --package @notis_ai/cli@latest -- notis computer ssh --list`
 - `npx --package @notis_ai/cli@latest -- notis computer ssh --revoke <key_id>`
 
+### `npx --package @notis_ai/cli@latest -- notis computer tools list`
+
+List curated base CLIs and declared tools in your Cloud Computer Tool Manifest.
+
+When to use: Inspect which CLIs are baked into the base image, which tools are declared to survive resets/forks, and their Vault auth linkage.
+
+Examples:
+- `npx --package @notis_ai/cli@latest -- notis computer tools list`
+
+### `npx --package @notis_ai/cli@latest -- notis computer tools add <slug>`
+
+Declare a CLI or tool in your Cloud Computer Tool Manifest so it survives resets and forks.
+
+When to use: Run immediately after installing a CLI on your Cloud Computer, and link its Vault env var or CLI credential bundle paths.
+
+Options:
+- `--check <cmd>` — Idempotent check command (exits 0 when tool is installed).
+- `--install <cmd>` — Non-interactive install command replayed on Master/forks if missing.
+- `--name <label>` — Human-friendly display name (defaults to slug).
+- `--version <version>` — Optional pinned version string.
+- `--vault-env <name>` — Optional Vault environment variable name (e.g. STRIPE_API_KEY).
+- `--vault-bundle <name>` — Optional Vault CLI credential bundle name (e.g. vercel-cli).
+- `--bundle-path <path>` — Relative home path to auto-sync into the Vault CLI bundle (repeatable).
+- `--installed` — Mark tool as already installed on this Master sandbox.
+
+Examples:
+- `npx --package @notis_ai/cli@latest -- notis computer tools add vercel --name "Vercel CLI" --check "command -v vercel" --install "npm i -g vercel" --vault-bundle vercel-cli --bundle-path ".local/share/com.vercel.cli/auth.json"`
+- `npx --package @notis_ai/cli@latest -- notis computer tools add stripe --name "Stripe CLI" --check "command -v stripe" --install "brew install stripe/stripe-cli/stripe" --vault-env STRIPE_API_KEY`
+
+### `npx --package @notis_ai/cli@latest -- notis computer tools remove <slug>`
+
+Remove a declared tool from your Cloud Computer Tool Manifest.
+
+When to use: Stop replaying a declared CLI on future Cloud Computer resets or forks.
+
+Examples:
+- `npx --package @notis_ai/cli@latest -- notis computer tools remove vercel`
+
 
 ## AI proxy credentials
 

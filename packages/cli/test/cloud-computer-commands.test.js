@@ -342,3 +342,51 @@ test('a refused restart or recover is an error with its code, and nothing is app
   await assert.rejects(ctx.spec.handler(ctx), error => error.code === 'nothing_to_recover' && /answering/.test(error.message));
   assert.equal(calls.length, 1);
 });
+
+test('computer tools list, add and remove call /portal_cloud_computer/tools endpoints', async t => {
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    requests.push({ url, method: init?.method || 'GET', body: init?.body ? JSON.parse(init.body) : null });
+    if (url.endsWith('/portal_cloud_computer/tools') && (init?.method || 'GET') === 'GET') {
+      return new Response(JSON.stringify({
+        status: 'ok',
+        base_tools: [{ slug: 'gh' }, { slug: 'jq' }],
+        tools: [{ slug: 'vercel', master_status: 'installed', vault_links: [{ kind: 'cli_bundle', name: 'vercel-cli', status: 'synced' }] }],
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (url.endsWith('/portal_cloud_computer/tools/remove')) {
+      return new Response(JSON.stringify({ status: 'ok', deleted: true, slug: 'vercel' }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      });
+    }
+    return new Response(JSON.stringify({
+      status: 'ok',
+      tool: { slug: 'vercel', name: 'Vercel CLI', master_status: 'pending' },
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
+  });
+
+  const listCtx = context(computerCommandSpecs, 'computer tools list');
+  const listed = await listCtx.spec.handler(listCtx);
+  assert.match(listed.humanSummary, /vercel/);
+  assert.equal(requests[0].method, 'GET');
+
+  const addCtx = context(computerCommandSpecs, 'computer tools add', {
+    args: { slug: 'vercel' },
+    options: {
+      name: 'Vercel CLI',
+      check: 'command -v vercel',
+      install: 'npm i -g vercel',
+      vaultBundle: 'vercel-cli',
+      bundlePath: ['.local/share/com.vercel.cli/auth.json'],
+    },
+  });
+  const added = await addCtx.spec.handler(addCtx);
+  assert.match(added.humanSummary, /Declared Vercel CLI/);
+  assert.equal(requests[1].method, 'POST');
+  assert.deepEqual(requests[1].body.vault_bundle_paths, ['.local/share/com.vercel.cli/auth.json']);
+
+  const rmCtx = context(computerCommandSpecs, 'computer tools remove', { args: { slug: 'vercel' } });
+  const removed = await rmCtx.spec.handler(rmCtx);
+  assert.match(removed.humanSummary, /Removed vercel/);
+  assert.equal(requests[2].body.slug, 'vercel');
+});

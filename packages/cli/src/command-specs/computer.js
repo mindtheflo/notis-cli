@@ -351,4 +351,118 @@ export const computerCommandSpecs = [{
     await waitForComputer(ctx, readPublicKey(paths));
     return runSsh(ctx.args.sshArgs || []);
   },
+}, {
+  command_path: ['computer', 'tools', 'list'],
+  summary: 'List curated base CLIs and declared tools in your Cloud Computer Tool Manifest.',
+  when_to_use: 'Inspect which CLIs are baked into the base image, which tools are declared to survive resets/forks, and their Vault auth linkage.',
+  args_schema: { arguments: [], options: [] },
+  examples: ['notis computer tools list'],
+  mutates: false, idempotent: true, require_auth: true,
+  backend_call: { type: 'http', path: '/portal_cloud_computer/tools' },
+  async handler(ctx) {
+    const { payload, requestId } = await httpRequest({
+      runtime: ctx.runtime,
+      method: 'GET',
+      path: '/portal_cloud_computer/tools',
+    });
+    const tools = Array.isArray(payload?.tools) ? payload.tools : [];
+    const baseTools = Array.isArray(payload?.base_tools) ? payload.base_tools : [];
+    const lines = [
+      `Base image CLIs (${baseTools.length}): ${baseTools.map(t => t.slug).join(', ')}`,
+      ...tools.map(t => {
+        const links = (t.vault_links || []).map(l => `${l.kind}:${l.name}(${l.status})`).join(', ');
+        return `${t.slug}  [${t.master_status}]  ${links || 'no vault link'}`;
+      }),
+    ];
+    return ctx.output.emitSuccess({
+      command: 'computer tools list',
+      data: payload,
+      meta: { mutating: false, request_id: requestId },
+      humanSummary: tools.length ? lines.join('\n') : `${lines[0]}\nNo declared tools yet.`,
+    });
+  },
+}, {
+  command_path: ['computer', 'tools', 'add'],
+  summary: 'Declare a CLI or tool in your Cloud Computer Tool Manifest so it survives resets and forks.',
+  when_to_use: 'Run immediately after installing a CLI on your Cloud Computer, and link its Vault env var or CLI credential bundle paths.',
+  args_schema: {
+    arguments: [{ token: '<slug>', key: 'slug', description: 'Short tool identifier (e.g. vercel, stripe, aws).' }],
+    options: [
+      { flags: '--check <cmd>', description: 'Idempotent check command (exits 0 when tool is installed).' },
+      { flags: '--install <cmd>', description: 'Non-interactive install command replayed on Master/forks if missing.' },
+      { flags: '--name <label>', description: 'Human-friendly display name (defaults to slug).' },
+      { flags: '--version <version>', description: 'Optional pinned version string.' },
+      { flags: '--vault-env <name>', description: 'Optional Vault environment variable name (e.g. STRIPE_API_KEY).' },
+      { flags: '--vault-bundle <name>', description: 'Optional Vault CLI credential bundle name (e.g. vercel-cli).' },
+      { flags: '--bundle-path <path>', description: 'Relative home path to auto-sync into the Vault CLI bundle (repeatable).', collect: true },
+      { flags: '--installed', description: 'Mark tool as already installed on this Master sandbox.' },
+    ],
+  },
+  examples: [
+    'notis computer tools add vercel --name "Vercel CLI" --check "command -v vercel" --install "npm i -g vercel" --vault-bundle vercel-cli --bundle-path ".local/share/com.vercel.cli/auth.json"',
+    'notis computer tools add stripe --name "Stripe CLI" --check "command -v stripe" --install "brew install stripe/stripe-cli/stripe" --vault-env STRIPE_API_KEY',
+  ],
+  mutates: true, idempotent: true, require_auth: true,
+  backend_call: { type: 'http', path: '/portal_cloud_computer/tools' },
+  async handler(ctx) {
+    const slug = String(ctx.args.slug || '').trim().toLowerCase();
+    const checkCmd = String(ctx.options.check || '').trim();
+    const installCmd = String(ctx.options.install || '').trim();
+    if (!slug) throw usageError('Pass a tool slug, e.g. notis computer tools add vercel --check ... --install ...');
+    if (!checkCmd) throw usageError('Pass --check "<cmd>" to verify whether the tool is installed.');
+    if (!installCmd) throw usageError('Pass --install "<cmd>" to install the tool if missing.');
+    const rawPaths = ctx.options.bundlePath;
+    const bundlePaths = Array.isArray(rawPaths) ? rawPaths : rawPaths ? [rawPaths] : [];
+    const { payload, requestId } = await httpRequest({
+      runtime: ctx.runtime,
+      method: 'POST',
+      path: '/portal_cloud_computer/tools',
+      body: {
+        slug,
+        name: ctx.options.name || slug,
+        version: ctx.options.version || null,
+        check_cmd: checkCmd,
+        install_cmd: installCmd,
+        vault_env_name: ctx.options.vaultEnv || null,
+        vault_bundle_name: ctx.options.vaultBundle || null,
+        vault_bundle_paths: bundlePaths,
+        declared_by: 'agent',
+        ...(ctx.options.installed ? { master_status: 'installed' } : {}),
+      },
+    });
+    const tool = payload?.tool || {};
+    return ctx.output.emitSuccess({
+      command: 'computer tools add',
+      data: payload,
+      meta: { mutating: true, request_id: requestId },
+      humanSummary: `Declared ${tool.name || slug} (${tool.slug || slug}) in Tool Manifest [${tool.master_status || 'pending'}].`,
+    });
+  },
+}, {
+  command_path: ['computer', 'tools', 'remove'],
+  summary: 'Remove a declared tool from your Cloud Computer Tool Manifest.',
+  when_to_use: 'Stop replaying a declared CLI on future Cloud Computer resets or forks.',
+  args_schema: {
+    arguments: [{ token: '<slug>', key: 'slug', description: 'Tool slug to remove from the manifest.' }],
+    options: [],
+  },
+  examples: ['notis computer tools remove vercel'],
+  mutates: true, idempotent: true, require_auth: true,
+  backend_call: { type: 'http', path: '/portal_cloud_computer/tools/remove' },
+  async handler(ctx) {
+    const slug = String(ctx.args.slug || '').trim().toLowerCase();
+    if (!slug) throw usageError('Pass the tool slug to remove.');
+    const { payload, requestId } = await httpRequest({
+      runtime: ctx.runtime,
+      method: 'POST',
+      path: '/portal_cloud_computer/tools/remove',
+      body: { slug },
+    });
+    return ctx.output.emitSuccess({
+      command: 'computer tools remove',
+      data: payload,
+      meta: { mutating: true, request_id: requestId },
+      humanSummary: `Removed ${slug} from your Cloud Computer Tool Manifest.`,
+    });
+  },
 }];

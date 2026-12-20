@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildScrubber, runScrubbedCommand, vaultCommandSpecs } from '../src/command-specs/vault.js';
 
-test('vaultCommandSpecs registers all 11 required notis vault subcommands', () => {
+test('vaultCommandSpecs registers all 13 required notis vault subcommands', () => {
   const paths = vaultCommandSpecs.map(spec => spec.command_path.join(' ')).sort();
   assert.deepEqual(paths, [
     'vault activity',
+    'vault bundles list',
+    'vault bundles revoke',
     'vault check-env',
     'vault delete',
     'vault env',
