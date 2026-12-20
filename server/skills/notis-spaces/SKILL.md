@@ -18,7 +18,7 @@ file built on pieces Notis provides. Use the Notis CLI (`notis ...`, or
 Distinguish showing an answer from building a Space. A simple fact or a request
 for text stays in text. Chart trends and numerical comparisons and make scenarios
 interactive on any channel when `LOCAL_NOTIS_EMBED_SPACE_VIEW` is available.
-Use a published view first, including a small permitted adjustment. If none
+Use a published view first, including a small permitted adjustment (or pass `widget_id` with `kind: "space"` and `space_id` to preview a published Space iOS widget inline with family and Light/Dark/Tinted controls). If none
 fits, generate a thread-only visual. Use `promote` to save a specific visual
 only on request, with `parent_space_id` for a named destination. Bot and
 messaging deliver a link automatically. Keep long written material in Notes

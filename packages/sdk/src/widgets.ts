@@ -246,12 +246,16 @@ export interface SpaceWidgetRenderOutput {
   refreshAfterMinutes?: number;
 }
 
+export type SpaceWidgetRenderingMode = 'fullColor' | 'accented' | 'vibrant';
+
 export interface SpaceWidgetContext<TData = Record<string, unknown>, TState = Record<string, unknown>> {
   family: SpaceWidgetFamily;
   data: TData;
   state: TState;
   locale: 'en' | 'fr';
   colorScheme: 'light' | 'dark';
+  /** WidgetKit rendering mode: 'fullColor' (Light/Dark), 'accented' (Tinted Home Screen), or 'vibrant' (Lock Screen). */
+  renderingMode?: SpaceWidgetRenderingMode;
   /** Current epoch milliseconds. */
   now: number;
   /** True when the user is signed in and authorized data is loaded. */
