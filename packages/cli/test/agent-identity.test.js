@@ -222,6 +222,9 @@ test('the CLI detects the harness that runs it from its environment', () => {
   assert.equal(detectAgentHarness({ CODEX_HOME: '/home/me/.codex' }), null);
   assert.equal(detectAgentHarness({ CURSOR_AGENT: '1' }), 'cursor_agent');
   assert.equal(detectAgentHarness({ GEMINI_CLI: '1' }), 'gemini');
+  assert.equal(detectAgentHarness({ ANTIGRAVITY_AGENT: '1' }), 'antigravity');
+  assert.equal(detectAgentHarness({ ANTIGRAVITY_CONVERSATION_ID: 'conv-123' }), 'antigravity');
+  assert.equal(detectAgentHarness({ AI_AGENT: 'antigravity-1.0' }), 'antigravity');
   assert.equal(detectAgentHarness({ AI_AGENT: 'claude-code_2-1-328_agent' }), 'claude_code');
 });
 
@@ -245,6 +248,54 @@ test('runtime headers carry a bounded report, separate from the durable identity
   assert.equal(result['X-Notis-Agent-Speed'], 'normal');
   assert.equal(agentIdentityHeaders({ agentIdentity: { ...agentIdentity, model: 'x'.repeat(97) } })['X-Notis-Agent-Model'], undefined);
   assert.equal(readAgentIdentity({}, { NOTIS_AGENT_EFFORT: 'high' }), null);
+});
+
+test('ambient runtime, harness, sandbox, and thread headers are sent even when NOTIS_AGENT_NAME is unset', async () => {
+  const {
+    SANDBOX_ID_HEADER,
+    THREAD_ID_HEADER,
+    readAgentRuntime,
+  } = await import('../src/runtime/agent-identity.js');
+
+  assert.equal(readAgentRuntime({}), null);
+  const env = {
+    CLAUDECODE: '1',
+    NOTIS_AGENT_MODEL: 'claude-opus-4-7',
+    NOTIS_AGENT_EFFORT: 'high',
+    NOTIS_SANDBOX_ID: 'bx_fork_abc',
+    NOTIS_THREAD_ID: 'f42340fc-0a08-584a-a40d-a576f49b6b57',
+  };
+  // Ambient env does NOT fabricate a band-name declaration.
+  assert.equal(readAgentIdentity({}, env), null);
+  const agentRuntime = readAgentRuntime(env);
+  assert.deepEqual(agentRuntime, {
+    harness: 'claude_code',
+    model: 'claude-opus-4-7',
+    effort: 'high',
+    sandboxId: 'bx_fork_abc',
+    threadId: 'f42340fc-0a08-584a-a40d-a576f49b6b57',
+  });
+  const headers = agentIdentityHeaders({ agentIdentity: null, agentRuntime });
+  assert.equal(headers[AGENT_NAME_HEADER], undefined);
+  assert.equal(headers[AGENT_ID_HEADER], undefined);
+  assert.equal(headers[AGENT_HARNESS_HEADER], 'claude_code');
+  assert.equal(headers['X-Notis-Agent-Model'], 'claude-opus-4-7');
+  assert.equal(headers['X-Notis-Agent-Effort'], 'high');
+  assert.equal(headers[SANDBOX_ID_HEADER], 'bx_fork_abc');
+  assert.equal(headers[THREAD_ID_HEADER], 'f42340fc-0a08-584a-a40d-a576f49b6b57');
+
+  // BOAT_ID acts as fallback when NOTIS_SANDBOX_ID is absent.
+  assert.equal(readAgentRuntime({ BOAT_ID: 'bx_boat_1' }).sandboxId, 'bx_boat_1');
+  // Explicit agentIdentity fields win over ambient agentRuntime while keeping sandbox/thread headers.
+  const merged = agentIdentityHeaders({
+    agentIdentity: { name: 'velvet-turbines', id: 'sess-1', harness: 'codex', model: 'gpt-5.4' },
+    agentRuntime,
+  });
+  assert.equal(merged[AGENT_NAME_HEADER], 'velvet-turbines');
+  assert.equal(merged[AGENT_HARNESS_HEADER], 'codex');
+  assert.equal(merged['X-Notis-Agent-Model'], 'gpt-5.4');
+  assert.equal(merged[SANDBOX_ID_HEADER], 'bx_fork_abc');
+  assert.equal(merged[THREAD_ID_HEADER], 'f42340fc-0a08-584a-a40d-a576f49b6b57');
 });
 
 test('self-declaration headers carry provider, place, and custom logoUrl', () => {

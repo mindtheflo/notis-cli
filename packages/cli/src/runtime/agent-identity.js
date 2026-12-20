@@ -34,6 +34,8 @@ export const AGENT_ID_HEADER = 'X-Notis-Agent-Id';
 export const AGENT_THREAD_HEADER = 'X-Notis-Agent-Thread';
 export const AGENT_THREAD_NAME_HEADER = 'X-Notis-Agent-Thread-Name';
 export const AGENT_HARNESS_HEADER = 'X-Notis-Agent-Harness';
+export const SANDBOX_ID_HEADER = 'X-Notis-Sandbox-Id';
+export const THREAD_ID_HEADER = 'X-Notis-Thread-Id';
 export const AGENT_IDENTITY_ENV = {
   name: 'NOTIS_AGENT_NAME',
   id: 'NOTIS_AGENT_ID',
@@ -70,19 +72,22 @@ const HARNESS_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
  * The harness running this process, from the variables each tool sets in the shells it starts, or null. Claude Code
  * sets CLAUDECODE=1 with CLAUDE_CODE_ENTRYPOINT and CLAUDE_CODE_SESSION_ID, Codex CODEX_* (CODEX_SANDBOX,
  * CODEX_THREAD_ID...; CODEX_HOME is a person's own setting), Cursor's agent CURSOR_AGENT, Gemini CLI GEMINI_CLI,
- * OpenCode OPENCODE; AI_AGENT names it in the shared convention. T3 Code runs one of these, which names the harness.
+ * OpenCode OPENCODE, Antigravity ANTIGRAVITY_AGENT / ANTIGRAVITY_CONVERSATION_ID; AI_AGENT names it in the shared
+ * convention. T3 Code runs one of these, which names the harness.
  */
 export function detectAgentHarness(env = process.env) {
   const set = (name) => typeof env[name] === 'string' && env[name].trim() !== '';
   if (set('CLAUDECODE') || set('CLAUDE_CODE_ENTRYPOINT') || set('CLAUDE_CODE_SESSION_ID')) return 'claude_code';
   if (Object.keys(env).some((key) => key.startsWith('CODEX_') && key !== 'CODEX_HOME' && set(key))) return 'codex';
   if (set('CURSOR_AGENT')) return 'cursor_agent';
+  if (set('ANTIGRAVITY_AGENT') || set('ANTIGRAVITY_CONVERSATION_ID')) return 'antigravity';
   if (set('GEMINI_CLI')) return 'gemini';
   if (set('OPENCODE')) return 'opencode';
   const named = String(env.AI_AGENT ?? '').toLowerCase();
   if (named.startsWith('claude')) return 'claude_code';
   if (named.startsWith('codex')) return 'codex';
   if (named.startsWith('cursor')) return 'cursor_agent';
+  if (named.startsWith('antigravity')) return 'antigravity';
   return null;
 }
 
@@ -96,6 +101,29 @@ function pick(flag, variable) {
   return typeof variable === 'string' ? variable : undefined;
 }
 
+/**
+ * Ambient runtime metadata and Cloud Computer sandbox context detected from the environment,
+ * separate from a band-name declaration (readAgentIdentity). Safe to send on every call without
+ * claiming a declared agent identity or bypassing comment-author rules.
+ */
+export function readAgentRuntime(env = process.env) {
+  const source = env || {};
+  const runtime = {};
+  const harness = pick(undefined, source[AGENT_IDENTITY_ENV.harness]) ?? detectAgentHarness(source);
+  if (typeof harness === 'string' && harness.trim()) runtime.harness = harness.trim();
+  for (const key of ['provider', 'place', 'model', 'effort', 'speed', 'intelligence']) {
+    const value = source['NOTIS_AGENT_' + key.toUpperCase()]?.trim();
+    if (value) runtime[key] = value;
+  }
+  const logoUrl = source.NOTIS_AGENT_LOGO_URL?.trim();
+  if (logoUrl) runtime.logoUrl = logoUrl;
+  const sandboxId = (source.NOTIS_SANDBOX_ID || source.BOAT_ID || '').trim();
+  if (sandboxId) runtime.sandboxId = sandboxId;
+  const threadId = (source.NOTIS_THREAD_ID || '').trim();
+  if (threadId) runtime.threadId = threadId;
+  return Object.keys(runtime).length > 0 ? runtime : null;
+}
+
 /** The raw declaration from the global flags and the environment, or null when nothing is declared. */
 export function readAgentIdentity(globalOptions = {}, env = process.env) {
   const raw = {
@@ -106,7 +134,7 @@ export function readAgentIdentity(globalOptions = {}, env = process.env) {
   const threadName = pick(globalOptions.agentThreadName, env[AGENT_IDENTITY_ENV.threadName]);
   if (threadName !== undefined) raw.threadName = threadName;
   if (!Object.values(raw).some((value) => typeof value === 'string' && value.trim())) return null;
-  // The harness alone declares nothing: it is only sent with a declaration.
+  // The harness alone declares nothing: it travels via readAgentRuntime when no declaration is present.
   const harness = pick(undefined, env[AGENT_IDENTITY_ENV.harness]) ?? detectAgentHarness(env);
   for (const key of ['provider', 'place', 'model', 'effort', 'speed', 'intelligence']) {
     const value = env['NOTIS_AGENT_' + key.toUpperCase()]?.trim();
@@ -184,6 +212,32 @@ function rawIdentityHeaders(raw) {
   return headers;
 }
 
+function runtimeMetadataHeaders(source) {
+  if (!source || typeof source !== 'object') return {};
+  const headers = {};
+  const harnessText = String(source.harness ?? '').trim().toLowerCase();
+  if (harnessText && harnessText.length <= AGENT_HARNESS_LIMIT && HARNESS_PATTERN.test(harnessText)) {
+    headers[AGENT_HARNESS_HEADER] = encodeURIComponent(harnessText);
+  }
+  for (const [field, limit] of [['Provider', 40], ['Place', 60], ['Model', 96], ['Effort', 24], ['Speed', 24], ['Intelligence', 24]]) {
+    const value = source[field.toLowerCase()];
+    if (typeof value === 'string' && value.length <= limit
+        && value.trim() && value.isWellFormed()) headers['X-Notis-Agent-' + field] = encodeURIComponent(value.trim());
+  }
+  if (typeof source.logoUrl === 'string' && source.logoUrl.length <= 2048 && source.logoUrl.startsWith('https://') && source.logoUrl.isWellFormed()) {
+    headers['X-Notis-Agent-Logo-Url'] = encodeURIComponent(source.logoUrl.trim());
+  }
+  const sandboxId = typeof source.sandboxId === 'string' ? source.sandboxId.trim() : '';
+  if (sandboxId && sandboxId.length <= AGENT_ID_LIMIT && ID_PATTERN.test(sandboxId)) {
+    headers[SANDBOX_ID_HEADER] = encodeURIComponent(sandboxId);
+  }
+  const threadId = typeof source.threadId === 'string' ? source.threadId.trim() : '';
+  if (threadId && threadId.length <= AGENT_THREAD_LIMIT && THREAD_PATTERN.test(threadId)) {
+    headers[THREAD_ID_HEADER] = encodeURIComponent(threadId);
+  }
+  return headers;
+}
+
 /** Whether `name` follows the band-name rule (BAND_NAME_RULE) and is no harness or product name. */
 export function isBandName(name) {
   return typeof name === 'string' && name.length >= AGENT_NAME_MIN && name.length <= AGENT_NAME_LIMIT
@@ -236,12 +290,13 @@ export function agentIdForName(name, options = {}) {
 }
 
 /**
- * The headers that declare the runtime's agent (empty when it declares none). A name without an explicit id carries
- * the id this computer keeps for it; when that id cannot be kept (a read-only disk) the name goes alone and the
- * backend asks for NOTIS_AGENT_ID before a comment write.
+ * The headers that declare the runtime's agent and ambient runtime metadata (empty when neither is present).
+ * A name without an explicit id carries the id this computer keeps for it; when that id cannot be kept (a read-only
+ * disk) the name goes alone and the backend asks for NOTIS_AGENT_ID before a comment write.
  */
 export function agentIdentityHeaders(runtime, options = {}) {
   const raw = runtime?.agentIdentity ?? null;
+  const ambientHeaders = runtimeMetadataHeaders(runtime?.agentRuntime ?? null);
   let identity;
   try {
     identity = validateAgentIdentity(raw);
@@ -249,9 +304,9 @@ export function agentIdentityHeaders(runtime, options = {}) {
     // A declaration that breaks the rules is sent as written, with no kept id: the routes that read declarations
     // (tools, Space data and actions, document restores and removes) refuse the call with invalid_agent_identity,
     // reads included. The server is the one judge, so the CLI never refuses it first.
-    return rawIdentityHeaders(raw);
+    return { ...ambientHeaders, ...rawIdentityHeaders(raw) };
   }
-  if (!identity) return {};
+  if (!identity) return ambientHeaders;
   let id = identity.id;
   if (!id) {
     try {
@@ -260,18 +315,10 @@ export function agentIdentityHeaders(runtime, options = {}) {
       id = undefined;
     }
   }
-  const headers = { [AGENT_NAME_HEADER]: encodeURIComponent(identity.name) };
+  const headers = { ...ambientHeaders, [AGENT_NAME_HEADER]: encodeURIComponent(identity.name) };
   if (id) headers[AGENT_ID_HEADER] = encodeURIComponent(id);
   if (identity.thread) headers[AGENT_THREAD_HEADER] = encodeURIComponent(identity.thread);
   if (identity.threadName) headers[AGENT_THREAD_NAME_HEADER] = encodeURIComponent(identity.threadName);
   if (identity.harness) headers[AGENT_HARNESS_HEADER] = encodeURIComponent(identity.harness);
-  for (const [field, limit] of [['Provider', 40], ['Place', 60], ['Model', 96], ['Effort', 24], ['Speed', 24], ['Intelligence', 24]]) {
-    const value = raw?.[field.toLowerCase()];
-    if (typeof value === 'string' && value.length <= limit
-        && value.trim() && value.isWellFormed()) headers['X-Notis-Agent-' + field] = encodeURIComponent(value.trim());
-  }
-  if (typeof raw?.logoUrl === 'string' && raw.logoUrl.length <= 2048 && raw.logoUrl.startsWith('https://') && raw.logoUrl.isWellFormed()) {
-    headers['X-Notis-Agent-Logo-Url'] = encodeURIComponent(raw.logoUrl.trim());
-  }
-  return headers;
+  return { ...headers, ...runtimeMetadataHeaders(raw) };
 }

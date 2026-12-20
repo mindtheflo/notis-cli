@@ -14,7 +14,7 @@ import { withConfigFileWriteLock } from './config-lock.js';
 import { getAuthRecovery, quoteShellArgument } from './auth-recovery.js';
 import { channelFromProfile, cliCommandForChannel, pinnedReleaseChannel } from './channel.js';
 import { resolveRetryEnabled } from './retry.js';
-import { readAgentIdentity } from './agent-identity.js';
+import { readAgentIdentity, readAgentRuntime } from './agent-identity.js';
 import { selectAgentCredential } from './agent-credential.js';
 import {
   LIVE_API_HOSTS,
@@ -1113,6 +1113,8 @@ export function resolveRuntimeProfile(
     retry: resolveRetryEnabled(globalOptions),
     // The agent this run declares (--agent-name / NOTIS_AGENT_NAME, ...), checked and sent by httpRequest.
     agentIdentity: readAgentIdentity(globalOptions),
+    // Ambient runtime metadata (detected harness, model/effort, sandbox/thread context) sent even without a declaration.
+    agentRuntime: readAgentRuntime(),
     debugEntitlementOverride,
     worktreeRuntime: devRuntime,
     detachedWorktreeRuntime: devRuntime ? null : worktreeRuntime,
