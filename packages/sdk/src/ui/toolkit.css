@@ -496,6 +496,7 @@ tr.nui-row[data-cursor], tr.nui-row[data-open], tr.nui-row[data-selected] { box-
 .nui-lr-list[data-footer] > .nui-toast-wrap { bottom: max(66px, calc(var(--nui-fab-safe-bottom, var(--notis-fab-safe-bottom, 0px)) + 12px)); }
 .nui-lr[data-bar] .nui-lr-list[data-footer] > .nui-toast-wrap { bottom: max(114px, calc(var(--nui-fab-safe-bottom, var(--notis-fab-safe-bottom, 0px)) + 12px)); }
 .nui-toast { pointer-events: auto; box-sizing: border-box; display: flex; align-items: center; gap: 10px; max-width: min(560px, 100%); padding: 7px 8px 7px 14px; border-radius: 10px; font-size: 13px; color: hsl(var(--popover-foreground, var(--foreground))); background: hsl(var(--popover)); box-shadow: var(--nui-pop-ring, 0 0 0 1px rgb(0 0 0 / .08)), var(--nui-elev, 0 1px 2px rgb(0 0 0 / .05), 0 4px 12px rgb(0 0 0 / .06)); }
+.nui-toast[data-swipe-dismiss="true"] { touch-action: none; user-select: none; -webkit-user-select: none; }
 /* The words, with the reason as a muted second line under them. */
 .nui-toast-text { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
 .nui-toast-reason { font-size: 12px; line-height: 16px; color: hsl(var(--muted-foreground)); }
@@ -535,9 +536,6 @@ tr.nui-row[data-cursor], tr.nui-row[data-open], tr.nui-row[data-selected] { box-
   :is(.dark, [data-notis-theme="dark"]) .nui-toast, :host([data-notis-theme="dark"]) .nui-toast {
     color: hsl(210 40% 98%); background: hsl(var(--sidebar-background, 0 0% 7.5%));
     box-shadow: -6px 8px 32px rgb(0 0 0 / .58), -1px 2px 12px rgb(0 0 0 / .34); }
-  .nui-toast[data-tone="danger"] { box-shadow: inset 3px 0 0 hsl(0 91% 71%), -4px 8px 24px rgb(0 0 0 / .14), -1px 2px 8px rgb(0 0 0 / .08); }
-  :is(.dark, [data-notis-theme="dark"]) .nui-toast[data-tone="danger"], :host([data-notis-theme="dark"]) .nui-toast[data-tone="danger"] {
-    box-shadow: inset 3px 0 0 hsl(0 91% 71%), -6px 8px 32px rgb(0 0 0 / .58), -1px 2px 12px rgb(0 0 0 / .34); }
   .nui-toast-text { gap: 2px; width: 100%; }
   .nui-toast-words { font-size: 14px; font-weight: 500; line-height: 1.25; text-wrap: balance; }
   .nui-toast-reason { color: inherit; opacity: .72; font-size: 12.5px; line-height: 1.3; }

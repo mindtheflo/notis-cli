@@ -55,8 +55,8 @@ export interface ToastController {
    * they all worked.
    */
   undo(): Promise<void>;
-  /** Hides the toast (not while its Undo runs: the outcome still shows). */
-  dismiss(): void;
+  /** Hides the toast (not while its Undo runs: the outcome still shows). When `expectedId` is given, ignores stale calls for a replaced toast. */
+  dismiss(expectedId?: number): void;
 }
 
 type ToastInput = Omit<ActionToastState, 'id' | 'undoing'> & { durationMs?: number; onExpire?: () => void };
@@ -195,8 +195,10 @@ export function useToast(options: UseToastOptions = {}): ToastController {
     });
   }, [show]);
 
-  const dismiss = useCallback(() => {
-    if (current.current?.undoing) return;
+  const dismiss = useCallback((expectedId?: number) => {
+    const shown = current.current;
+    if (!shown || shown.undoing) return;
+    if (typeof expectedId === 'number' && shown.id !== expectedId) return;
     clearTimer();
     clearPending(true);
     set(null);

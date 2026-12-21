@@ -13,12 +13,13 @@ import { Keycap } from '../keycap';
 import { useIsoLayoutEffect, useT } from '../util';
 import { ACTION_WORDS } from './actionWords';
 import type { ActionToastState } from './useToast';
+import { useToastSwipeDismiss } from './useToastSwipeDismiss';
 
 export interface ActionToastProps {
   toast: ActionToastState | null;
   onUndo(): void;
   /** Draws a Dismiss button that hides the toast (hidden while an Undo runs). */
-  onDismiss?(): void;
+  onDismiss?(expectedId?: number): void;
   /** Owner override for the Z key (default the nearest ShortcutScope). */
   owner?: string;
 }
@@ -87,6 +88,12 @@ export function ActionToast({ toast, onUndo, onDismiss, owner }: ActionToastProp
   const entry = DEFAULT_KEYMAP.undo;
   const canUndo = !!toast?.undo;
   const undoing = !!toast?.undoing;
+  const swipeDismiss = useToastSwipeDismiss({
+    enabled: Boolean(toast && onDismiss && !undoing),
+    phoneQuery: PHONE_TOAST_QUERY,
+    onDismiss,
+    resetKey: toast?.id ?? null,
+  });
   // Several actions still within their own timers: Undo undoes them all and says how many ("Undo (2)", LAY-035).
   const undoCount = toast?.undoCount ?? 1;
   // Registered only while Undo is offered, so two lists on a page never hold Z at once. A running Undo keeps Z, so a
@@ -108,7 +115,7 @@ export function ActionToast({ toast, onUndo, onDismiss, owner }: ActionToastProp
   if (!toast) return null;
   return (
     <div ref={wrap} className="nui-toast-wrap">
-      <div className="nui-toast" role="status" aria-live="polite" data-tone={toast.tone === 'danger' ? 'danger' : undefined}>
+      <div {...swipeDismiss} className="nui-toast" role="status" aria-live="polite" data-tone={toast.tone === 'danger' ? 'danger' : undefined}>
         <span className="nui-toast-text">
           <span className="nui-toast-words">{t(toast.words)}</span>
           {toast.reason && <span className="nui-toast-reason">{t(toast.reason)}</span>}
@@ -124,7 +131,7 @@ export function ActionToast({ toast, onUndo, onDismiss, owner }: ActionToastProp
           </button>
         )}
         {onDismiss && !undoing && (
-          <button type="button" className="nui-toast-x" aria-label={t(ACTION_WORDS.dismiss)} onClick={onDismiss}>
+          <button type="button" className="nui-toast-x" aria-label={t(ACTION_WORDS.dismiss)} onClick={() => onDismiss(toast.id)}>
             <Icon name="x" />
           </button>
         )}

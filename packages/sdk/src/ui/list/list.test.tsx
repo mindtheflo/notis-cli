@@ -912,6 +912,186 @@ test('ActionToast: on a phone the toast is in the top layer while it shows, so n
   }
 });
 
+test('ActionToast: swiping down (or right on a phone) dismisses the toast, while buttons, active Undo and replacements stay guarded (LAY-213)', async () => {
+  const win = dom.window;
+  const before = win.matchMedia;
+  let phone = true;
+  let reducedMotion = false;
+  win.matchMedia = ((query: string) => ({
+    matches: query === PHONE_TOAST_QUERY ? phone : query === '(prefers-reduced-motion: reduce)' ? reducedMotion : false,
+    media: query,
+    addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
+  })) as unknown as typeof win.matchMedia;
+
+  const ptr = (type: string, clientX: number, clientY: number, pointerId = 1, pointerType = 'touch', buttons = 1) => {
+    const event = new win.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, buttons, clientX, clientY });
+    Object.defineProperty(event, 'pointerId', { value: pointerId });
+    Object.defineProperty(event, 'pointerType', { value: pointerType });
+    return event;
+  };
+
+  try {
+    const css = readFileSync(new URL('../toolkit.css', import.meta.url), 'utf8');
+    assert.match(css, /\.nui-toast\[data-swipe-dismiss="true"\] \{ touch-action: none; user-select: none; -webkit-user-select: none; \}/);
+
+    const page: { toaster?: ToastController } = {};
+    function Page() {
+      const toaster = useToast();
+      page.toaster = toaster;
+      return <ActionToast toast={toaster.toast} onUndo={() => { void toaster.undo(); }} onDismiss={toaster.dismiss} />;
+    }
+    await mount(<Page />);
+
+    // Swipe down dismisses the toast on a phone.
+    let undoRan = 0;
+    await act(async () => { page.toaster!.notify('Archived.', { undo: () => { undoRan += 1; } }); });
+    const toastEl = q('.nui-toast')!;
+    const wordsEl = q('.nui-toast-words')!;
+    assert.equal(toastEl.getAttribute('data-swipe-dismiss'), 'true');
+
+    // Dragging starting on the Undo button does not swipe or dismiss.
+    const undoBtn = q('.nui-toast-btn')!;
+    await act(async () => {
+      undoBtn.dispatchEvent(ptr('pointerdown', 280, 300));
+      undoBtn.dispatchEvent(ptr('pointermove', 280, 360));
+      undoBtn.dispatchEvent(ptr('pointerup', 280, 360));
+    });
+    assert.equal(toastEl.getAttribute('data-swipe-out'), null, 'starting a drag on Undo does not swipe-dismiss');
+
+    // Cross-realm (iframe) button protection: even if target fails `instanceof Element`,
+    // realm-independent `closest` still treats interactive targets as non-swipeable.
+    const fakeIframeButton = { closest: (selector: string) => selector.includes('button') ? {} : null };
+    const crossRealmDown = ptr('pointerdown', 280, 300, 9);
+    Object.defineProperty(crossRealmDown, 'target', { value: fakeIframeButton });
+    await act(async () => {
+      toastEl.dispatchEvent(crossRealmDown);
+      toastEl.dispatchEvent(ptr('pointermove', 280, 360, 9));
+      toastEl.dispatchEvent(ptr('pointerup', 280, 360, 9));
+    });
+    assert.equal(toastEl.getAttribute('data-swipe-out'), null, 'cross-realm interactive target does not start swipe');
+
+    // Short drag starting on child text with bubbling lostpointercapture must NOT cancel,
+    // must suppress compatibility clicks on underlying controls, AND must NOT swallow an immediate Undo tap.
+    const behindBtn = doc.createElement('button');
+    let behindClicks = 0;
+    behindBtn.addEventListener('click', () => { behindClicks += 1; });
+    doc.body.appendChild(behindBtn);
+    await act(async () => {
+      wordsEl.dispatchEvent(ptr('pointerdown', 280, 300, 1));
+      wordsEl.dispatchEvent(ptr('lostpointercapture', 280, 300, 1));
+      // Second simultaneous touch must be ignored.
+      wordsEl.dispatchEvent(ptr('pointerdown', 250, 300, 2));
+      wordsEl.dispatchEvent(ptr('pointermove', 280, 310, 1));
+      wordsEl.dispatchEvent(ptr('pointerup', 280, 310, 1));
+      behindBtn.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: 280, clientY: 310 }));
+    });
+    assert.equal(behindClicks, 0, 'short drag suppresses retargeted click underneath');
+    // Assistive/programmatic clicks (detail=0) are never swallowed.
+    await act(async () => { behindBtn.click(); });
+    assert.equal(behindClicks, 1, 'assistive/programmatic click (detail=0) is never swallowed');
+    // Immediate legitimate Undo tap (pointerdown disarms suppression before click) still works!
+    await act(async () => {
+      undoBtn.dispatchEvent(ptr('pointerdown', 280, 315, 3));
+      undoBtn.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: 280, clientY: 315 }));
+    });
+    assert.equal(undoRan, 1, 'legitimate Undo tap right after a short drag is never swallowed');
+    behindBtn.remove();
+
+    // Clear 180px downward swipe from child text exits strictly forward (> 180px) and dismisses.
+    await act(async () => { page.toaster!.notify('Archived again.', { undo: () => {} }); });
+    const toast2 = q('.nui-toast')!;
+    const words2 = q('.nui-toast-words')!;
+    await act(async () => {
+      words2.dispatchEvent(ptr('pointerdown', 280, 300, 4));
+      words2.dispatchEvent(ptr('lostpointercapture', 280, 300, 4));
+      words2.dispatchEvent(ptr('pointermove', 280, 480, 4));
+      words2.dispatchEvent(ptr('pointerup', 280, 480, 4));
+    });
+    assert.equal(toast2.getAttribute('data-swipe-out'), 'true');
+    assert.equal(toast2.getAttribute('data-swipe-direction'), 'bottom');
+    const exitMatch = toast2.style.transform.match(/translateY\((\d+(?:\.\d+)?)px\)/);
+    assert.ok(exitMatch && Number(exitMatch[1]) > 180, `exit travel continues forward past 180px, got ${toast2.style.transform}`);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
+    assert.equal(q('.nui-toast'), null, 'swiping down dismisses ActionToast');
+
+    // Replacement toast during exit animation (and stale dismiss(oldId)) never dismisses or expires the replacement's Undo.
+    let expiredSecond = 0;
+    await act(async () => { page.toaster!.notify('First toast.'); });
+    const firstId = page.toaster!.toast!.id;
+    const first = q('.nui-toast')!;
+    await act(async () => {
+      first.dispatchEvent(ptr('pointerdown', 280, 300, 5));
+      first.dispatchEvent(ptr('pointermove', 280, 360, 5));
+      first.dispatchEvent(ptr('pointerup', 280, 360, 5));
+    });
+    assert.equal(first.getAttribute('data-swipe-out'), 'true');
+    await act(async () => {
+      page.toaster!.notify('Second toast.', { undo: () => {}, onExpire: () => { expiredSecond += 1; } });
+      // Even a direct stale dismiss(firstId) before React effects run is ignored by useToast.
+      page.toaster!.dismiss(firstId);
+    });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
+    assert.equal(q('.nui-toast-words')?.textContent, 'Second toast.', 'replacement toast stays visible');
+    assert.equal(expiredSecond, 0, 'stale dismissal never expires the replacement Undo');
+
+    // Phone swipe right still dismisses.
+    const second = q('.nui-toast')!;
+    await act(async () => {
+      second.dispatchEvent(ptr('pointerdown', 240, 300, 6));
+      second.dispatchEvent(ptr('pointermove', 300, 300, 6));
+      second.dispatchEvent(ptr('pointerup', 300, 300, 6));
+    });
+    assert.equal(second.getAttribute('data-swipe-direction'), 'right');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
+    assert.equal(q('.nui-toast'), null, 'swiping right dismisses on a phone');
+
+    // Reduced-motion snap-back skips transition.
+    reducedMotion = true;
+    await act(async () => { page.toaster!.notify('Reduced motion toast.'); });
+    const rmToast = q('.nui-toast')!;
+    await act(async () => {
+      rmToast.dispatchEvent(ptr('pointerdown', 280, 300, 7));
+      rmToast.dispatchEvent(ptr('pointermove', 280, 310, 7));
+      rmToast.dispatchEvent(ptr('pointerup', 280, 310, 7));
+    });
+    assert.equal(rmToast.style.transition, '', 'reduced motion skips snap-back transition');
+    reducedMotion = false;
+
+    // Desktop swipe down AND swipe left both dismiss, while an active Undo disables swipe dismissal.
+    phone = false;
+    let releaseUndo: (() => void) | null = null;
+    await act(async () => {
+      page.toaster!.notify('Deleted.', { undo: () => new Promise<void>((resolve) => { releaseUndo = resolve; }) });
+    });
+    await act(async () => { void page.toaster!.undo(); });
+    const busyToast = q('.nui-toast')!;
+    assert.equal(busyToast.getAttribute('data-swipe-dismiss'), null, 'swipe disabled while Undo runs');
+    await act(async () => { releaseUndo?.(); });
+    await act(async () => { page.toaster!.notify('Desktop notice.'); });
+    const desktopToast = q('.nui-toast')!;
+    await act(async () => {
+      desktopToast.dispatchEvent(ptr('pointerdown', 200, 500, 8, 'mouse', 1));
+      desktopToast.dispatchEvent(ptr('pointermove', 200, 560, 8, 'mouse', 1));
+      desktopToast.dispatchEvent(ptr('pointerup', 200, 560, 8, 'mouse', 1));
+    });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
+    assert.equal(q('.nui-toast'), null, 'swiping down dismisses ActionToast on desktop too');
+
+    await act(async () => { page.toaster!.notify('Desktop left notice.'); });
+    const desktopLeft = q('.nui-toast')!;
+    await act(async () => {
+      desktopLeft.dispatchEvent(ptr('pointerdown', 200, 500, 9, 'mouse', 1));
+      desktopLeft.dispatchEvent(ptr('pointermove', 110, 500, 9, 'mouse', 1));
+      desktopLeft.dispatchEvent(ptr('pointerup', 110, 500, 9, 'mouse', 1));
+    });
+    assert.equal(desktopLeft.getAttribute('data-swipe-direction'), 'left');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
+    assert.equal(q('.nui-toast'), null, 'swiping left dismisses ActionToast on desktop');
+  } finally {
+    win.matchMedia = before;
+  }
+});
+
 test('reader: Enter opens in side peek, J/K open the next item, Esc closes and keeps its row the focused cursor row, then clears', async () => {
   const opened: Array<string | null> = [];
   await mount(list({ actions: ['complete'], handlers: { complete: () => {} }, onOpen: (t) => opened.push(t?.id ?? null) }));

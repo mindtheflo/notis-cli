@@ -96,7 +96,7 @@ export interface ActionsController<T> {
   /** Shows other words in the same toast (a note, a refusal), replacing the one on screen. */
   notify(words: Words | string, options?: ToastOptions): void;
   undo(): Promise<void>;
-  dismiss(): void;
+  dismiss(expectedId?: number): void;
 }
 
 export function resolveActions<T>(refs: readonly ActionRef<T>[], handlers: ActionHandlers<T> = {}): ResolvedAction<T>[] {
