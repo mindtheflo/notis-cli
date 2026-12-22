@@ -68,7 +68,9 @@ export const DEFAULT_KEYMAP = Object.freeze({
     { host: true, managerOnly: true }),
   'host.goStarred': entry('host.goStarred', ['g s'], 'app', 'Go to Starred', 'Aller aux Favoris',
     { host: true, managerOnly: true }),
-  'host.goDone': entry('host.goDone', ['g d'], 'app', 'Go to Done', 'Aller à Terminé',
+  // Manager's All view. The id stays host.goDone so existing references keep working; G D is the former Done key,
+  // kept as an alias of G A.
+  'host.goDone': entry('host.goDone', ['g a', 'g d'], 'app', 'Go to All', 'Aller à Tout',
     { host: true, managerOnly: true }),
 }) satisfies Readonly<Record<string, KeymapEntry>>;
 

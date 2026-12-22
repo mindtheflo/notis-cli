@@ -103,6 +103,17 @@ test('every host key in the default keymap is host-reserved or Manager only, and
   assert.ok(isHostReserved('ctrl+k'), 'ctrl+k is mod+k off a Mac');
 });
 
+test('the Manager All key is G A with the former Done key G D kept as its alias, worded like Manager', () => {
+  const all = DEFAULT_KEYMAP['host.goDone'];
+  assert.deepEqual([...all.keys], ['g a', 'g d']);
+  assert.deepEqual({ ...all.label }, { en: 'Go to All', fr: 'Aller à Tout' });
+  assert.equal(all.host, true);
+  assert.equal(all.managerOnly, true);
+  assert.equal(all.scope, 'app');
+  const words = Object.values(DEFAULT_KEYMAP).flatMap((entry) => [entry.label.en, entry.label.fr]);
+  assert.equal(words.some((word) => /\bDone\b|Terminé/.test(word)), false, 'no shortcut still names Done');
+});
+
 test('formatKey reads like the deck on Mac and elsewhere, in both languages', () => {
   assert.equal(formatKey('shift+e', { platform: 'mac', locale: 'en' }), '⇧E');
   assert.equal(formatKey('mod+a', { platform: 'mac', locale: 'en' }), '⌘A');
