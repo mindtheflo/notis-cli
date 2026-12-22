@@ -212,6 +212,33 @@ With a `main: true` record param over `notes`, promotion creates the database,
 link, main view, optional fictional `starterRows` and source atomically. Later
 schema edits use native database tools.
 
+## 3D and canvas
+
+A view shares the page with the rest of Notis: a heavy 3D scene can close the
+whole tab, on a phone first.
+
+- **One renderer per view.** Several models on a page show a still picture each,
+  and the one on screen borrows the single canvas. Never one `WebGLRenderer`
+  per item.
+- **Book each frame once.** Draw on change and stop when nothing moves. In a
+  render function, keep the pending frame's id set until its end: controls such
+  as `OrbitControls` raise `change` inside `update()`, and booking there and
+  again at the end doubles the work every frame.
+- **Size it.** Pixel ratio at most 2, no `preserveDrawingBuffer`, textures no
+  larger than they show (2048 px at most).
+- **Let go.** On unmount cancel the frame, dispose geometries, materials,
+  textures and render targets, then `renderer.dispose()` and
+  `renderer.forceContextLoss()`. Release it too once out of view for a few
+  seconds.
+- **Expect to lose it.** Notis lets go of 3D canvases out of sight when the
+  device is short of memory, and gives them back empty. On
+  `webglcontextrestored`, rebuild render targets (an environment map from
+  `PMREMGenerator` is one) and draw again, also in a view that draws on change. When WebGL
+  is missing, show the still.
+- **Keep pictures small.** Imported images are embedded in the view's code and
+  load before it shows: AVIF or WebP at the size shown, a few MB in all. Larger
+  sets belong in a database files property.
+
 ## Rendering and memory
 
 Choose [memory](memory.md) deliberately. `chrome: 'hidden'` is for full-screen
