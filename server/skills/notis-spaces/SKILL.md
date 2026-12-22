@@ -132,6 +132,14 @@ first, then either send its page link so they can press Share themselves, or
 call `store_publish` with `confirmed: true` once they explicitly ask or confirm
 which place to share to (`link`, `team` or `public`).
 
+Asked to put a Space online, publish it to the web or make it a website (an
+address anyone opens, not a Store listing others install), do it yourself:
+`publish_site` with `confirmed: true` and a short `site_name` from their words
+puts it online in one call. Send the `address` it returns, exactly as returned.
+Set only what they asked for; every other setting stays as it is. If the Space has
+a deployed view, look at it first with `notis views render <link> --view-as public`.
+Sub-Spaces go online with it: name them, or send `include_children: false`.
+
 ## Install a shared Space
 
 For a Store or team listing or a pasted share link (`/store/<id>`,

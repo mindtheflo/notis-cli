@@ -45,7 +45,7 @@ happens to data and links, then act within their authorization.
   loses the subtree. Keep a copy (default) gives them private copies of what
   they lose and relinks their own Spaces to them; otherwise those links become
   unavailable. The owner hands ownership over before leaving.
-- **Site** (Portal Share panel or `ShareControl`, no agent tool): anyone with the
+- **Site** (`publish_site`, `update_site`, `unpublish_site`): anyone with the
   link, signed out, reaches only declared actions and read-only snapshots; paid
   reads bill the grant issuer. No agent, Skill, automation, upload or
   collaboration; a record Site cannot reach sibling records. Turning it off
