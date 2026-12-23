@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { refreshDatabaseStructures } from '../src/runtime/space-database-structures.js';
+import { refreshSpaceAuthoring } from '../src/runtime/space-database-structures.js';
 
 function fixture(definition) {
   const root = mkdtempSync(join(tmpdir(), 'notis-live-structure-'));
@@ -24,14 +24,14 @@ throw new Error('The source must not execute during pull');
   const root = fixture(source);
   try {
     const structures = { notes: { name: 'Current', schema: { properties: { title: { kind: 'title' } } } } };
-    assert.deepEqual(refreshDatabaseStructures(root, 'notes', structures), ['spaces/notes.ts']);
+    assert.deepEqual(refreshSpaceAuthoring(root, 'notes', { databaseStructures: structures }), ['spaces/notes.ts']);
     const updated = readFileSync(join(root, 'spaces/notes.ts'), 'utf8');
     assert.ok(updated.includes("export const columns = ['Name'];"));
     assert.ok(updated.includes("starterRows:[{title:'Keep'}]"));
     assert.ok(updated.includes('// shared export'));
     assert.ok(updated.includes('name:"Current"'));
     assert.ok(!updated.includes('old:true'));
-    refreshDatabaseStructures(root, 'notes', structures);
+    refreshSpaceAuthoring(root, 'notes', { databaseStructures: structures });
     assert.equal(readFileSync(join(root, 'spaces/notes.ts'), 'utf8'), updated);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
@@ -45,11 +45,11 @@ export const keep='unchanged';`;
   writeFileSync(join(root, 'spaces/shared.ts'), shared);
   try {
     const structures = { notes: { name: 'Live notes', schema: { properties: { Title: {} } } } };
-    assert.deepEqual(refreshDatabaseStructures(root, 'notes', structures), ['spaces/shared.ts']);
+    assert.deepEqual(refreshSpaceAuthoring(root, 'notes', { databaseStructures: structures }), ['spaces/shared.ts']);
     const first = readFileSync(join(root, 'spaces/shared.ts'), 'utf8');
     assert.ok(first.includes("calendar:{kind:'database',key:'calendar'}"));
     assert.ok(first.includes("export const keep='unchanged';"));
-    refreshDatabaseStructures(root, 'notes', structures);
+    refreshSpaceAuthoring(root, 'notes', { databaseStructures: structures });
     assert.equal(readFileSync(join(root, 'spaces/shared.ts'), 'utf8'), first);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
@@ -58,8 +58,8 @@ test('ambiguous or unsupported declarations fail before changing any downloaded 
   const source = `export default buildUnknownDefinition();`;
   const root = fixture(source);
   try {
-    assert.throws(() => refreshDatabaseStructures(root, 'notes', { notes: { name: 'Live', schema: {} } }), /statically addressable/);
+    assert.throws(() => refreshSpaceAuthoring(root, 'notes', { databaseStructures: { notes: { name: 'Live', schema: {} } } }), /statically addressable/);
     assert.equal(readFileSync(join(root, 'spaces/notes.ts'), 'utf8'), source);
-    assert.deepEqual(refreshDatabaseStructures(root, 'notes', {}), []);
+    assert.deepEqual(refreshSpaceAuthoring(root, 'notes', { databaseStructures: {} }), []);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

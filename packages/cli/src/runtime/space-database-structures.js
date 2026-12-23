@@ -6,10 +6,6 @@ import { usageError } from './errors.js';
 
 const nameOf = node => node?.type === 'Identifier' ? node.name : node?.type === 'StringLiteral' ? node.value : null;
 
-export function refreshDatabaseStructures(projectDir, localKey, structures) {
-  return refreshSpaceAuthoring(projectDir, localKey, { databaseStructures: structures });
-}
-
 /** Exact current-host overrides for copied source. Archives remain byte-preserved. */
 export function refreshSpaceAuthoring(projectDir, localKey, { databaseStructures, authoringOverrides } = {}) {
   let rewritten = new Map();

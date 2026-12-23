@@ -6,7 +6,6 @@ import { join } from 'node:path';
 
 import {
   isComputerSshProxyInvocation,
-  isSkillsSyncInvocation,
   channelProfileForArgs,
   executeChannelSwitch,
   readChannelRelevantFlags,
@@ -21,12 +20,6 @@ import {
   resolveChannelSwitch,
 } from '../src/runtime/channel.js';
 import { listProfiles, resolveRuntimeProfile } from '../src/runtime/profiles.js';
-
-test('CLI launch defers base refresh only to the already-locked skills sync command', () => {
-  assert.equal(isSkillsSyncInvocation(['--json', 'skills', 'sync']), true);
-  assert.equal(isSkillsSyncInvocation(['skills', 'list']), false);
-  assert.equal(isSkillsSyncInvocation(['tools', 'search', 'skills sync']), false);
-});
 
 test('isComputerSshProxyInvocation matches only computer ssh --proxy invocations', () => {
   assert.equal(isComputerSshProxyInvocation(['computer', 'ssh', '--proxy']), true);

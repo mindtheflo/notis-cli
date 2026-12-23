@@ -431,10 +431,6 @@ const FLAGS_WITH_VALUE = new Set([
   '--revoke',
 ]);
 
-export function isSkillsSyncInvocation(args) {
-  return args.some((value, index) => value === 'skills' && args[index + 1] === 'sync');
-}
-
 /**
  * True when `notis` was launched as the OpenSSH `ProxyCommand` (`computer ssh --proxy`).
  * That process owns the raw SSH byte stream under OpenSSH's ConnectTimeout and must never

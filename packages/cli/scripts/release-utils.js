@@ -103,29 +103,6 @@ export function readPackageManifest(cwd = process.cwd()) {
   return JSON.parse(readFileSync(manifestPath, 'utf-8'));
 }
 
-export function fetchLatestRegistryVersion(packageName, { cwd = process.cwd(), env = process.env } = {}) {
-  if (env.NPM_LATEST_VERSION_OVERRIDE) {
-    return normalizeRegistryVersion(env.NPM_LATEST_VERSION_OVERRIDE);
-  }
-
-  const result = spawnSync('npm', ['view', packageName, 'version', '--json'], {
-    cwd,
-    env,
-    encoding: 'utf-8',
-  });
-
-  if (result.status !== 0) {
-    return null;
-  }
-
-  const stdout = result.stdout.trim();
-  if (!stdout) {
-    return null;
-  }
-
-  return normalizeRegistryVersion(JSON.parse(stdout));
-}
-
 export function applyVersion(nextVersion, { cwd = process.cwd(), env = process.env } = {}) {
   const result = spawnSync(
     'npm',

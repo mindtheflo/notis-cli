@@ -510,6 +510,8 @@ export function updateConfig(updater) {
  * lost `dev_workspace_root`, so requiring the ownership marker alone leaves a
  * dead local profile behind after archive.
  *
+ * Called by archive.sh, never by the CLI itself.
+ *
  * Do this without normalizing the rest of the shared file. Archive cleanup can
  * run before a packaged Desktop upgrade has migrated its legacy `jwt`;
  * preserving unknown/raw fields here keeps that migrate-then-strip handoff

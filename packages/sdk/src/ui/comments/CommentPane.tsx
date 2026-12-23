@@ -41,7 +41,7 @@ import { ESCAPE_PRIORITY, isAppleTouchDevice, type KeyboardEngineCore } from '..
 import { useEngineCore, useEscapeLayer, useShortcutOwner } from '../engine/hooks';
 import { Icon } from '../icons';
 import { Keycap } from '../keycap/Keycap';
-import { Menu, Popover, Tooltip } from '../overlay';
+import { Menu, Tooltip } from '../overlay';
 import { fixedOrigin } from '../overlay/floating';
 import { LAYER_ROOT_ATTRIBUTE, findLayerRoot, usePinnedLayerRoot } from '../overlay/layerRoot';
 import { cx, useIsoLayoutEffect } from '../util';

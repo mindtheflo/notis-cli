@@ -18,9 +18,7 @@ import React, {
 } from 'react';
 import { pick, type Words } from '../../words';
 import { ActionToast } from '../actions/ActionToast';
-import { Badge, Button, EmptyState, Notice } from '../blocks';
-import { ESCAPE_PRIORITY } from '../engine/core';
-import { useEscapeLayer } from '../engine/hooks';
+import { Button, EmptyState, Notice } from '../blocks';
 import { cx } from '../util';
 import { CommentPageOverlay, CommentThreadCard, NewCommentBox, NewCommentFrame, commentWaitingChoices } from './CommentPane';
 import { reviewRunHost, useNextCardComesIntoPlace, useReviewRunPane } from './reviewRun';

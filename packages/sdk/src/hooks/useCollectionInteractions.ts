@@ -295,7 +295,6 @@ export function useCollectionInteractions<T>(
   resolveNextIdRef.current = resolveNextId;
   revealItemRef.current = revealItem;
 
-  const itemById = useMemo(() => new Map(items.map((item) => [getId(item), item])), [getId, items]);
   const selectableIds = useMemo(
     () => items.filter((item) => !isItemDisabled?.(item)).map((item) => getId(item)),
     [getId, isItemDisabled, items],

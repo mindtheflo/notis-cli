@@ -22,7 +22,6 @@ export const LEGACY_NOTIS_SYNC_STATE_PATH = path.join(
   ".notis-sync.json",
 );
 export const AGENTS_SKILLS_DIR = LEGACY_AGENTS_SKILLS_DIR;
-export const NOTIS_SYNC_STATE_PATH = LEGACY_NOTIS_SYNC_STATE_PATH;
 const SKILL_LOCK_PATH = path.join(AGENTS_DIR, ".skill-lock.json");
 
 const DEFAULT_SYNC_STATE: NotisSyncState = {

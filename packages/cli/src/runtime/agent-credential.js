@@ -54,10 +54,6 @@ function agentCredentialExpiry(jwt) {
   return payload.exp;
 }
 
-export function isManagedAgentCredential(jwt) {
-  return agentCredentialExpiry(jwt) !== null;
-}
-
 function cacheDirectory(configFile) {
   return join(dirname(configFile), CACHE_DIRNAME);
 }

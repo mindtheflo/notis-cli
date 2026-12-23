@@ -4,7 +4,7 @@ import { request } from 'node:http';
 import { createConnection } from 'node:net';
 import test from 'node:test';
 import { createSpaceFixtureEngine, spaceHarnessSnapshot, startSpaceTestServer } from '../src/runtime/space-test-server.js';
-import { spaceVerificationEnvironment, verifySpaceRelease } from '../src/runtime/space-verification.js';
+import { verifySpaceRelease } from '../src/runtime/space-verification.js';
 import { createSpaceFixtureBroker, fixtureContexts } from '../src/runtime/space-fixture-broker.js';
 
 const encode = value => Buffer.from(typeof value === 'string' ? value : JSON.stringify(value)).toString('base64');
@@ -160,15 +160,6 @@ test('denied proxy connections survive real peer TCP resets and keep serving fix
       assert.equal((await fetch(`${server.url}/snapshot`)).status, 200);
     }
   }
-});
-
-test('browser worker environment drops credentials, inherited config, CDP, restore and provider transports', () => {
-  const env = spaceVerificationEnvironment({ PATH: '/bin', HOME: '/fixture', NOTIS_JWT: 'secret', OPENAI_API_KEY: 'secret',
-    NODE_OPTIONS: '--require credential-hook', HTTP_PROXY: 'credential-proxy', AGENT_BROWSER_PROFILE: 'Default',
-    AGENT_BROWSER_AUTO_CONNECT: '1', AGENT_BROWSER_CONFIG: '/user-config', AGENT_BROWSER_NAMESPACE: 'shared',
-    AGENT_BROWSER_INIT_SCRIPTS: '/capture.js', AGENT_BROWSER_RESTORE: 'user', AGENT_BROWSER_CDP: '9222' },
-  { configPath: '/owned/empty-config', sessionName: 'owned' });
-  assert.deepEqual(env, { PATH: '/bin', HOME: '/fixture', AGENT_BROWSER_CONFIG: '/owned/empty-config', AGENT_BROWSER_NO_WEBMCP: '1' });
 });
 
 test('container verification explicitly has no render result or browser requirement', async () => {

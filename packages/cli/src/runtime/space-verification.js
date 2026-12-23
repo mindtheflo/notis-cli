@@ -5,14 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { appFilesDigest, VERIFY_LOCALES, VERIFY_WIDTHS } from './app-platform.js';
 import { createSpaceFixtureBroker, fixtureContexts, fixtureSkeletonParams } from './space-fixture-broker.js';
 
-// Kept for the standalone legacy worker's lifecycle tests while that diagnostic
-// entrypoint is retired. The primary verifier below never starts that worker.
-export function spaceVerificationEnvironment(environment, { configPath }) {
-  const names = ['PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'LANG', 'SystemRoot', 'WINDIR', 'DISPLAY', 'XDG_RUNTIME_DIR'];
-  return { ...Object.fromEntries(names.filter(name => typeof environment[name] === 'string').map(name => [name, environment[name]])),
-    AGENT_BROWSER_CONFIG: configPath, AGENT_BROWSER_NO_WEBMCP: '1' };
-}
-
 export async function loadSpaceVerificationRenderer() {
   const candidates = [new URL('../../dist/view-renderer/', import.meta.url), new URL('../../../view-renderer/', import.meta.url)];
   for (const root of candidates) {

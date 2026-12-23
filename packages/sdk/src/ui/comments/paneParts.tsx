@@ -12,7 +12,7 @@ import { SHELL_WORDS } from '../../words';
 import { Icon } from '../icons';
 import { Menu, Tooltip } from '../overlay';
 import {
-  agentDisplayName, commentAnchorsOf, commentThreadActivity, formatCommentTime, groupCommentThreads, type CommentAnchor, type CommentGroup,
+  agentDisplayName, commentThreadActivity, groupCommentThreads, type CommentAnchor, type CommentGroup,
   type CommentOrder, type CommentThread,
 } from './commentModel';
 import { notifyPageDomOrderChange, usePageOrderedThreads } from './pageOrder';
@@ -20,8 +20,8 @@ import type { SpaceCommentThreadRef } from '../../space';
 import type { CommentWordKey } from './commentWords';
 import { archiveThenNext, commentJustSent, commentPaneVisible, notifyReviewRunAction, notifyReviewRunAdvance, reviewRunHoldsKeys } from './reviewRun';
 import { revealInScroller } from './scrollReveal';
-import { elsewhere, NO_THREAD, outsideClaim } from './useCommentRouting';
-import { COMMENT_HARNESS_NAMES, CommentHarnessLogo, isHarness } from './agentRuntime';
+import { NO_THREAD, outsideClaim } from './useCommentRouting';
+import { COMMENT_HARNESS_NAMES } from './agentRuntime';
 import type { CommentMode } from './commentModel';
 import type { CommentController, CommentStatusView } from './useComments';
 import { commentsShadowHost, hostDrawsCommentViews, hostUndoToast, publishCommentPaneView, useWaitingCommentCount, withdrawCommentPaneView } from './hostPanel';

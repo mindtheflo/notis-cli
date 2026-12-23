@@ -204,12 +204,3 @@ export function validateArguments(schema, args) {
   });
 }
 
-export function toolConflictToError(payload, defaultMessage) {
-  return new CliError({
-    code: 'conflict',
-    message: payload?.error?.message || payload?.message || defaultMessage,
-    exitCode: EXIT_CODES.conflict,
-    details: payload || {},
-    hints: payload?.hints || [],
-  });
-}
