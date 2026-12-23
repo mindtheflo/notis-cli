@@ -36,6 +36,7 @@ async function acquire(signal) {
 }
 function releaseSlot() { const next = waiting.shift(); if (next) next.accept(); else active--; }
 
+const BROWSER_FAILURES = new Set(['render_browser_missing', 'render_browser_unavailable']);
 const LANGUAGES = { en: 'English', fr: 'French' };
 /** Where one render was taken, for messages: "390 px in French" and, with several contexts, the context's name. */
 const placeOf = ({ width, locale, context }) => `${width} px in ${LANGUAGES[locale]}${context ? `, context ${context}` : ''}`;
@@ -134,10 +135,12 @@ export async function verifySpaceRelease(release, { capabilities, timeoutMs = 45
         + 'Add each URL to "images" in the fixtures, mapped to a picture file next to them: {"images": {"https://example.com/photo.jpg": "./photos/photo.jpg"}}.' });
     const notReady = renders.filter(value => value.error === 'render_not_ready' || value.error === 'render_view_failed')
       .map(value => ({ phase: 'renderer', ...tag(value), message: value.message }));
+    // No view was at fault when no browser started: the renderer's own sentence, once, not per width and language.
+    const noBrowser = observations.find(value => BROWSER_FAILURES.has(value.reason?.code))?.reason;
     const result = { ...diagnostic, status: passed ? 'passed' : 'failed', mounted: renders.every(value => value.mounted),
       fixture_digest: brokers[0].broker.fixtureDigest, renderer_digest: rendererDigest,
       render_count: renders.length, browser_count: 1, ...(named ? { contexts: contexts.map(value => value.name) } : {}), renders, runtimeCalls,
-      errors: passed ? [] : [...fixtureErrors, ...notReady, { phase: 'renderer', message: 'At least one width or read-only fixture failed verification.' }] };
+      errors: passed ? [] : [...(noBrowser ? [{ phase: 'browser', message: noBrowser.message }] : []), ...fixtureErrors, ...notReady, { phase: 'renderer', message: 'At least one width or read-only fixture failed verification.' }] };
     Object.defineProperty(result, 'screenshots', { value: screenshots, enumerable: false });
     // The skeleton is measured only from a view that rendered cleanly, with a renderer that can measure it.
     if (passed && typeof library.buildSkeletonDocument === 'function') {

@@ -446,7 +446,7 @@ async function sourceRelease(ctx, publish, stageOnly = false) {
       }
       diagnosticPath = saveSpaceVerification(directory, { ...render, space_id: body.space_id });
       if (!['passed', 'not_applicable_container'].includes(render.status)) {
-        const reason = render.errors?.find(value => value.phase === 'fixture')?.message;
+        const reason = ['browser', 'fixture'].map(phase => render.errors?.find(value => value.phase === phase)?.message).find(Boolean);
         throw usageError(`The built Space did not pass offline render verification. Nothing was published.${reason ? ` ${reason}` : ''}${describeScreenshots(render)}`,
           { render, diagnostic_path: diagnosticPath });
       }

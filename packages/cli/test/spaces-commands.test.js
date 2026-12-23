@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { spacesCommandSpecs } from '../src/command-specs/spaces.js';
 import { appFilesDigest, spacePublicationIntent } from '../src/runtime/app-platform.js';
 import { buildSpaceArtifact } from '../src/runtime/space-platform.js';
+import * as renderer from '../../view-renderer/src/index.js';
 
 function context(path, options = {}, args = {}) {
   const spec = spacesCommandSpecs.find(value => value.command_path.join(' ') === path);
@@ -611,6 +612,32 @@ test('verify compiles each SQL read with the server and verifies the compiled by
   calls.length = 0;
   assert.equal((await ctx.spec.handler(ctx)).data.compiled_sql_reads, undefined);
   assert.deepEqual(calls.find(call => call.url.endsWith('/source-verify')).body.manifest.actions, { read: compiled, other });
+});
+
+test('verify without a browser prints the command that installs one', async t => {
+  const root = await sourceFixture(t);
+  mkdirSync(join(root, 'node_modules/.bin'), { recursive: true });
+  writeFileSync(join(root, 'one.ts'), "export default {name:'One',icon:'phosphor:cube',path:'one',description:'One fixture.',memory:{markdown:false,attachments:false,screenshot:false,snapshots:[]},entry:'./view.tsx'};");
+  writeFileSync(join(root, 'view.tsx'), 'export default function View(){return null;}\n');
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'source-fixture', type: 'module', scripts: { build: 'fixture-build' } }));
+  writeFileSync(join(root, 'node_modules/.bin/fixture-build'), `#!/usr/bin/env node
+const fs = require('node:fs');
+fs.mkdirSync('.notis/output/bundle', { recursive: true });
+fs.writeFileSync('.notis/output/bundle/app.js', 'export default function SpaceView() { return null; }');
+`, { mode: 0o755 });
+  await buildSpaceArtifact(root, 'one', { stdio: 'pipe', refreshSdk: false });
+  t.mock.method(globalThis, 'fetch', async (url, request) => {
+    assert.ok(url.endsWith('/source-verify'), `unexpected ${url}`);
+    const body = JSON.parse(Buffer.isBuffer(request.body) ? gunzipSync(request.body).toString('utf8') : request.body);
+    return new Response(JSON.stringify({ valid: true, actor_id: 'fixture-user', space_id: body.space_id, revision: 0,
+      bindings: {}, reuse_grants: {}, capabilities: { actions: {}, bindings: {} },
+      source_digest: appFilesDigest(body.source_files), artifact_digest: appFilesDigest(body.artifact_files) }));
+  });
+  const chromium = { launch: async () => { throw new Error("browserType.launch: Executable doesn't exist at /cache"); } };
+  const loadSpaceRenderer = async () => ({ ...renderer, rendererDigest: 'fixture-renderer',
+    createBrowserPool: options => renderer.createBrowserPool({ ...options, chromium, findInstalled: () => undefined }) });
+  const ctx = { ...context('spaces verify', { space: 'one', spaceId: 'fixture-space' }, { dir: root }), loadSpaceRenderer };
+  await assert.rejects(ctx.spec.handler(ctx), /Nothing was published\. Install the pinned Chromium browser with npx playwright-core@[\d.]+ install chromium\./);
 });
 
 test('spaces verify -> spaces deploy reuses cached render and invalidates on capabilities, screenshot, or source changes (PRF-212)', async t => {

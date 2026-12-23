@@ -29,6 +29,18 @@ test('offline verifier really renders both widths with shared Chromium host and 
   assert.ok(result.renders.every(value => /^[a-f0-9]{64}$/.test(value.markdown_sha256) && value.screenshot_width === value.width));
 });
 
+test('a verification without a browser says once how to install it', async () => {
+  const release = fixture();
+  const chromium = { launch: async () => { throw new Error("browserType.launch: Executable doesn't exist at /cache"); } };
+  const result = await verifySpaceRelease(release, { capabilities: release.capabilities, loadRenderer: async () => ({ ...await loadRenderer(),
+    createBrowserPool: options => renderer.createBrowserPool({ ...options, chromium, findInstalled: () => undefined }) }) });
+  assert.equal(result.status, 'failed');
+  assert.ok(result.renders.every(value => value.error === 'render_browser_missing'));
+  const browser = result.errors.filter(value => value.phase === 'browser');
+  assert.equal(JSON.stringify(result).match(/install chromium/g).length, 1, 'once in the whole result');
+  assert.equal(browser.length, 1); assert.match(browser[0].message, /npx playwright-core@[\d.]+ install chromium/);
+});
+
 test('shared readonly DocumentEditor and HtmlFrame consume only explicit synthetic records', async () => {
   const release = fixture(`export function SpaceView(){const R=window.React;const runtime=R.useContext(globalThis[Symbol.for('notis.sdk.runtime_context')]);return R.createElement('main',null,R.createElement(runtime.ui.DocumentEditor,{recordKey:'${record}'}),R.createElement(runtime.ui.HtmlFrame,{recordKey:'${record}'}))}`);
   release.manifest.resources = { notes: { kind: 'database', key: 'notes' } };
