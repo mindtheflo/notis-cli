@@ -91,6 +91,9 @@ function threshold<R>(column: DataTableColumn<R>, primary: boolean): number | un
 interface AutoFit { hidden: number[]; first: number; last: number }
 const NO_FIT: AutoFit = { hidden: [], first: -1, last: -1 };
 
+/** The edge columns' inset when other columns are hidden. A host whose column already has a gutter (a visual in a reply) sets it to 0. */
+const EDGE_INSET = 'var(--nui-dtable-edge, 24px)';
+
 /** What a column gains when it becomes an edge one: its 24px inset in place of the 12px padding. */
 const EDGE_GROWTH = 12;
 
@@ -134,8 +137,8 @@ function autoHideCss(tableId: string, fit: AutoFit, primaryIndex: number): strin
   // The table's own cells only: a table inside a cell has cells of its own.
   const scope = `.nui-dtable[data-dtable="${tableId}"]:not([data-measuring]) > * > :where(tr) >`;
   const rules = fit.hidden.map((index) => `${scope} [data-ci="${index}"] { display: none; }`);
-  if (fit.first >= 0) rules.push(`${scope} [data-ci="${fit.first}"] { padding-left: 24px; }`);
-  if (fit.last >= 0) rules.push(`${scope} [data-ci="${fit.last}"] { padding-right: 24px; }`);
+  if (fit.first >= 0) rules.push(`${scope} [data-ci="${fit.first}"] { padding-left: ${EDGE_INSET}; }`);
+  if (fit.last >= 0) rules.push(`${scope} [data-ci="${fit.last}"] { padding-right: ${EDGE_INSET}; }`);
   if (fit.first === primaryIndex || fit.last === primaryIndex) rules.push(`${scope} [data-ci="${primaryIndex}"] { ${PRIMARY_EDGE_MIN} }`);
   return rules.join('\n');
 }
@@ -162,8 +165,8 @@ export function dataTableHideCss(tableId: string, limits: readonly (number | und
     const shown = limits.map((limit, index) => (limit === undefined || limit < width ? index : -1)).filter((i) => i >= 0);
     const rules = [`${scope} [data-hide-below="${width}"] { display: none; }`];
     if (shown.length) {
-      rules.push(`${scope} [data-ci="${shown[0]}"] { padding-left: 24px; }`);
-      rules.push(`${scope} [data-ci="${shown[shown.length - 1]}"] { padding-right: 24px; }`);
+      rules.push(`${scope} [data-ci="${shown[0]}"] { padding-left: ${EDGE_INSET}; }`);
+      rules.push(`${scope} [data-ci="${shown[shown.length - 1]}"] { padding-right: ${EDGE_INSET}; }`);
       if (primaryIndex >= 0 && (shown[0] === primaryIndex || shown[shown.length - 1] === primaryIndex)) {
         rules.push(`${scope} [data-ci="${primaryIndex}"] { ${PRIMARY_EDGE_MIN} }`);
       }

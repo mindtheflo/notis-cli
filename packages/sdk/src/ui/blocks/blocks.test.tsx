@@ -716,8 +716,8 @@ test('DataTable: groups with counts, a press target covering each row, columns t
   assert.equal(css, dataTableHideCss(id!, [560, undefined, 420], 1));
   assert.match(css, /max-width: 559\.98px\) \{[^\n]*\[data-ci="1"\] \{ min-width: calc\(var\(--nui-dtable-primary-min, 120px\) \+ 36px\); \}/,
     'the name, now the first column shown, keeps its minWidth inside the wider inset');
-  assert.match(css, new RegExp(`@container nui-dtable \\(max-width: 559\\.98px\\) \\{ \\.nui-dtable\\[data-dtable="${id}"\\] > \\* > :where\\(tr\\) > \\[data-hide-below="560"\\] \\{ display: none; \\} [^}]*\\[data-ci="1"\\] \\{ padding-left: 24px; \\} [^}]*\\[data-ci="2"\\] \\{ padding-right: 24px; \\} [^\\n]*\\}$`, 'm'));
-  assert.match(css, /max-width: 419\.98px\) \{ [^\n]*\[data-hide-below="420"\] \{ display: none; \}[^\n]*\[data-ci="1"\] \{ padding-left: 24px; \}[^\n]*\[data-ci="1"\] \{ padding-right: 24px; \}/);
+  assert.match(css, new RegExp(`@container nui-dtable \\(max-width: 559\\.98px\\) \\{ \\.nui-dtable\\[data-dtable="${id}"\\] > \\* > :where\\(tr\\) > \\[data-hide-below="560"\\] \\{ display: none; \\} [^}]*\\[data-ci="1"\\] \\{ padding-left: var\\(--nui-dtable-edge, 24px\\); \\} [^}]*\\[data-ci="2"\\] \\{ padding-right: var\\(--nui-dtable-edge, 24px\\); \\} [^\\n]*\\}$`, 'm'));
+  assert.match(css, /max-width: 419\.98px\) \{ [^\n]*\[data-hide-below="420"\] \{ display: none; \}[^\n]*\[data-ci="1"\] \{ padding-left: var\(--nui-dtable-edge, 24px\); \}[^\n]*\[data-ci="1"\] \{ padding-right: var\(--nui-dtable-edge, 24px\); \}/);
   assert.equal(css.indexOf('559.98') < css.indexOf('419.98'), true, 'narrower bands come later, so their rules win');
 });
 
