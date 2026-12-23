@@ -629,6 +629,42 @@ test('PassageCommentBox: pictures and files attach by paste, drop or the papercl
   assert.equal(doc.querySelector('.nui-comment-new-box'), null, 'the box closes once saved');
 });
 
+test('A passage picked while a comment is saved stays; one that failed waits for it, then comes back with its words (SPC-956)', async () => {
+  const calls: Call[] = [];
+  const runtime = fakeRuntime(ROWS, calls);
+  await mount(<Harness />, runtime);
+  const start = async (quote: string) => {
+    await act(async () => { current!.startDraft({ field: 'subjectEn', quote, prefix: '', suffix: '' }); });
+    await settle();
+  };
+  const box = () => doc.querySelector('.nui-comment-new-box textarea') as HTMLTextAreaElement;
+  const enter = () => fire(box(), new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  storeOf(runtime).fail('insert');
+  const insert = storeOf(runtime).hold('insert');
+  await start('Notis Hub');
+  const draftNow = () => current!.draft;
+  await typeIn(box(), 'About the name');
+  await enter();
+  assert.equal(draftNow(), null, 'the box goes at the click');
+  await start('is live');
+  await typeIn(box(), 'About the news');
+  await act(async () => { insert.release(); });
+  await settle();
+  assert.equal(draftNow()?.quote, 'is live', 'the passage picked since is untouched');
+  assert.equal(box().value, 'About the news');
+  await enter();
+  await settle();
+  assert.equal(draftNow()?.quote, 'Notis Hub', 'then the one that failed is back');
+  assert.equal(box().value, 'About the name');
+  await enter();
+  await settle();
+  const inserts = writes(calls, 'insert') as Array<{ body: string; quote: string; request_id: string }>;
+  assert.deepEqual(inserts.map(input => [input.body, input.quote]),
+    [['About the name', 'Notis Hub'], ['About the news', 'is live'], ['About the name', 'Notis Hub']]);
+  assert.equal(inserts[2]!.request_id, inserts[0]!.request_id);
+  assert.equal(current!.draft, null);
+});
+
 test('A link to one comment: the comment view param opens its thread and flashes its passage', async () => {
   await mount(<Harness />, fakeRuntime(ROWS, [], { params: { comment: 'c4' } }));
   assert.equal(current!.controller.threadKey, 'c4');

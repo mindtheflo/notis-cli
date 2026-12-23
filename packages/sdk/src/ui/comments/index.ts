@@ -39,7 +39,7 @@ export {
 } from './usageLimit';
 // The review run, shared between the pane and its host: what the host tells the pane, what the pane shows and reports.
 export {
-  REVIEW_RUN_TRAVEL_MS, cardComesIntoPlace, cardThatTookThePlace, emitReviewRunEvent, markReviewRunAnswered, publishReviewRunPane, reviewRunAnswered, reviewRunCommands,
+  REVIEW_RUN_TRAVEL_MS, cardComesIntoPlace, cardThatTookThePlace, commentJustSent, emitReviewRunEvent, markReviewRunAnswered, publishReviewRunPane, reviewRunAnswered, reviewRunCommands,
   markReviewRunRevisit, registerReviewRunBack, reviewRunHost, reviewRunPane, reviewRunRevisited, resetReviewRunAnswered, resetReviewRunRevisits, setReviewRunHost,
   subscribeReviewRunAnswered, subscribeReviewRunEvents,
   subscribeReviewRunHost, subscribeReviewRunPane, unmarkReviewRunAnswered, useReviewRunAnswered,
@@ -49,4 +49,4 @@ export {
 // the comments show from the old view to the new one (`handover`), and keeps unsent comments between page loads.
 export { CommentPaneOutlet, registerPaneOutlet } from './paneOutlet';
 export { handOverCommentState } from './handover';
-export { flushCommentDrafts, keepCommentDraftsIn, type CommentDraftStorage } from './commentDrafts';
+export { flushCommentDrafts, keepCommentDraftsIn, type CommentDraftStorage, type CommentReturn } from './commentDrafts';

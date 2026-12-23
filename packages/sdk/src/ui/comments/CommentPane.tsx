@@ -54,7 +54,7 @@ import {
   safeCommentUrl,
   commentAnchorsOf, isCommentZone, scrollCommentIntoView, type CommentAnchor, type CommentAttachment, type CommentRecord, type CommentThread,
 } from './commentModel';
-import { commentDraftKey, readHostDraftFiles, useCommentDraftText, writeHostDraftFiles } from './commentDrafts';
+import { commentDraftKey, readHostDraftFiles, useCommentDraftText, useCommentReturns, writeHostDraftFiles } from './commentDrafts';
 import { useRevealOnOpen } from './scrollReveal';
 import { usePassageChanged } from './textHighlights';
 import { useSwipeDownToDismiss } from '../../interactions/swipeDownToDismiss';
@@ -370,13 +370,11 @@ function typingIn(target: Element): boolean {
  * toolkit.css from `data-composer-state`): one line at rest when empty, open while it holds a draft; with the focus the text
  * on top at the full width and the buttons on a line of their own. A computer keeps its one line.
  */
-function OwnTextBox({ hasDraft, hold = false, children, ...rest }: {
+function OwnTextBox({ hasDraft, children, ...rest }: {
   hasDraft: boolean;
-  /** Being sent: the field stays in the state it was in. */
-  hold?: boolean;
   children: ReactNode;
 } & Omit<HTMLAttributes<HTMLDivElement>, 'children'>) {
-  const box = useTextBoxTwoState<HTMLDivElement>({ enabled: true, phoneOnly: true, hasDraft, hold, looksAgain: true, surfaceOf: composeOf });
+  const box = useTextBoxTwoState<HTMLDivElement>({ enabled: true, phoneOnly: true, hasDraft, looksAgain: true, surfaceOf: composeOf });
   // Folded, the one line is the draft's first: the field goes back to its top.
   const { state } = box;
   useEffect(() => {
@@ -766,10 +764,7 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
   // Where an Other the person pressed is kept (`armedOther`): with the draft's key, else the card's.
   const otherKey = replyKey ?? `reply:${root.recordKey}`;
   const [draft, setDraft] = useCommentDraftText(replyKey);
-  // What the reply box holds now, read after a failed save (the person may have typed on while it was sent).
-  const draftNow = useRef(draft);
-  draftNow.current = draft;
-  const [sending, setSending] = useState(false);
+  const returned = useCommentReturns(replyKey);
   const [editing, setEditing] = useState<string | null>(null);
   const files = useCommentFiles(controller, replyKey);
   const replyRef = useRef<HTMLTextAreaElement>(null);
@@ -813,34 +808,32 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
     advanceCommentCard(controller, pane, { fromKey: root.recordKey, fallbackIndex: capturedIndex });
   };
 
-  const canSend = (Boolean(draft.trim()) || files.ready.length > 0) && files.settled && !sending && controller.canWrite;
-  const send = async (options?: { advance?: boolean }) => {
-    if (!canSend) return;
+  const canSend = (Boolean(draft.trim()) || files.ready.length > 0) && files.settled && controller.canWrite;
+  // The reply shows in the thread and the box is free as it is sent, files or not: the next one can be written and sent
+  // while this one is saved. One that fails comes back to the box (`commentDrafts`).
+  const sendReply = (text: string, ready: readonly CommentFile[], uploads: readonly File[], options?: { advance?: boolean }) => {
     const capturedCard = cardRef.current;
     const capturedPane = capturedCard?.closest('.nui-comment-pane') as HTMLElement | null ?? null;
     const capturedIndex = capturedCard && capturedPane
       ? [...capturedPane.querySelectorAll<HTMLElement>('[data-thread]')].indexOf(capturedCard)
       : -1;
-    setSending(true);
-    // The reply shows in the thread at once, so the box empties at once too; a failed save puts the text back, and the
-    // attached files stay until the save succeeds.
-    const text = draft.trim();
     const wasWaiting = controller.waits(thread);
     const previousOpened = openedAsks;
-    setDraft('');
     setOpenedAsks(current => current.size ? new Set() : current);
-    const ok = await actions.reply(thread, text, files.ready, otherAnswers());
-    setSending(false);
-    if (ok) {
-      armedOther.delete(otherKey);
-      files.clear();
-      const taken = notifyReviewRunAction({ kind: 'replied', key: root.recordKey, wasWaiting, advance: options?.advance });
-      if (options?.advance && !taken) advanceAfterReply(capturedCard, capturedPane, capturedIndex);
-    } else {
-      setDraft(draftNow.current.trim() ? `${text}\n${draftNow.current}` : text);
+    const answers = otherAnswers();
+    armedOther.delete(otherKey);
+    const saved = keepSecondEnterFromAnswering(
+      actions.reply(thread, text.trim(), ready, answers, replyKey ? { box: replyKey, uploads } : undefined));
+    const taken = notifyReviewRunAction({ kind: 'replied', key: root.recordKey, wasWaiting, advance: options?.advance, saved });
+    if (options?.advance && !taken) advanceAfterReply(capturedCard, capturedPane, capturedIndex);
+    void saved.then(ok => {
+      if (ok) return;
+      if (answers && !armedOther.has(otherKey)) armedOther.set(otherKey, answers.recordKey);
       if (previousOpened.size) setOpenedAsks(current => (current.size ? current : previousOpened));
-    }
+    });
+    return saved;
   };
+  const send = (options?: { advance?: boolean }) => { if (canSend) void sendReply(draft, files.ready, [], options); };
   // Other on a question, and its number: the reply box takes the caret, whoever draws it.
   const [focusToken, setFocusToken] = useState(0);
   // A picked agent outside Notis's @ for a reply box the host draws (its text is the host's, SPC-1546).
@@ -1025,31 +1018,11 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
     initialText: draft, onText: setDraft,
     // The host's files are kept with the reply's text while the pane is away, until the reply is saved.
     initialFiles: readHostDraftFiles(replyKey), onFiles: picked => writeHostDraftFiles(replyKey, picked),
-    send: (text, picked, options) => withUploads(controller, picked, async uploaded => {
-      const capturedCard = cardRef.current;
-      const capturedPane = capturedCard?.closest('.nui-comment-pane') as HTMLElement | null ?? null;
-      const capturedIndex = capturedCard && capturedPane
-        ? [...capturedPane.querySelectorAll<HTMLElement>('[data-thread]')].indexOf(capturedCard)
-        : -1;
-      setSending(true);
-      const wasWaiting = controller.waits(thread);
-      const previousOpened = openedAsks;
-      setOpenedAsks(current => current.size ? new Set() : current);
-      const ok = await actions.reply(thread, text.trim(), uploaded, otherAnswers());
-      setSending(false);
-      if (ok) {
-        armedOther.delete(otherKey);
-        setDraft('');
-        writeHostDraftFiles(replyKey, []);
-        const taken = notifyReviewRunAction({ kind: 'replied', key: root.recordKey, wasWaiting, advance: options?.advance });
-        if (options?.advance && !taken) advanceAfterReply(capturedCard, capturedPane, capturedIndex);
-      } else if (previousOpened.size) setOpenedAsks(current => (current.size ? current : previousOpened));
-      return ok;
-    }),
+    send: (text, picked, options) => sendReply(text, [], picked, options), instant: Boolean(replyKey), returned,
     dismiss: () => undefined,
     canWrite: controller.canWrite, attach: controller.attach === 'on', transcribe: controller.transcribe ?? null, focusToken,
     autoFocus: false,
-  }, [replyLabel, holder?.to, holder?.outside, holder?.harness, canChange, controller.canWrite, controller.attach, controller.transcribe, focusToken]);
+  }, [replyLabel, holder?.to, holder?.outside, holder?.harness, canChange, controller.canWrite, controller.attach, controller.transcribe, focusToken, returned]);
   // The thread an agent's comment came from, for its quieter line: the one it declared (an agent outside Notis), else
   // the title of the linked thread it ran in.
   const linkTitles = new Map(controller.routing.links ? controller.routing.linksOf(root.recordKey).map(link => [link.threadId, link.title]) : []);
@@ -1320,11 +1293,11 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
       {/* Where a reply goes is said once, here: "Reply to The Paper Lanterns". */}
       <div className="nui-comment-reply-box" data-hosted={replySlot ? '' : undefined}
         data-can-send={replySlot ? undefined : (canSend ? 'true' : 'false')}
-        data-busy={replySlot ? undefined : (sending || !files.settled ? 'true' : 'false')}
+        data-busy={replySlot ? undefined : (!files.settled ? 'true' : 'false')}
         onClick={stop} onKeyDown={stop}>
         <span ref={replyMarker} className="nui-comment-box-marker" aria-hidden="true" />
         {replySlot ? <slot name={replySlot} /> : (
-        <OwnTextBox className="nui-comment-compose-box" hasDraft={Boolean(draft.trim()) || files.drafts.length > 0} hold={sending}
+        <OwnTextBox className="nui-comment-compose-box" hasDraft={Boolean(draft.trim()) || files.drafts.length > 0}
           data-dragging={files.dragging ? '' : undefined} {...files.boxHandlers}>
           <CommentFileChips controller={controller} files={files} />
           <div className="nui-comment-compose">
@@ -1339,13 +1312,13 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
               onKeyDown={event => {
                 if (sendsOnEnter(event)) {
                   event.preventDefault();
-                  void send({ advance: event.metaKey || event.ctrlKey });
+                  send({ advance: event.metaKey || event.ctrlKey });
                 }
               }}
             />
-            <CommentAttachButton controller={controller} files={files} disabled={sending} />
+            <CommentAttachButton controller={controller} files={files} />
             <IconAction label={controller.say('send')} icon="paper-plane-right" disabled={!canSend}
-              onClick={() => void send()} />
+              onClick={() => send()} />
           </div>
           <CommentDropVeil controller={controller} files={files} />
         </OwnTextBox>
@@ -1359,22 +1332,18 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
 // New comment
 // ---------------------------------------------------------------------------
 
-/** Uploads the host composer's files as the pane's own boxes do, then hands them to `save`. False when one fails. */
-async function withUploads(controller: CommentController, files: readonly File[],
-  save: (uploaded: CommentFile[]) => Promise<boolean>): Promise<boolean> {
-  // The host's field is switched off while it sends: the review run's keys stand still until it is back.
+/** How long at most a review run's keys stand still after a comment is sent. */
+const SENT_KEYS_HOLD_MS = 400;
+
+/**
+ * Send takes the focus out of the box, so an Enter pressed twice would reach the page and pick the next card's
+ * recommended option: the run's keys stand still for a moment, never for longer than the comment takes to save.
+ */
+function keepSecondEnterFromAnswering(saved: Promise<boolean>): Promise<boolean> {
   const release = holdReviewRunKeys();
-  try {
-    const uploaded: CommentFile[] = [];
-    for (const file of files) uploaded.push(await controller.uploadFile(file));
-    return await save(uploaded);
-  } catch (error) {
-    console.warn('[comments] upload failed', error);
-    controller.actions.notify(controller.words.saveError);
-    return false;
-  } finally {
-    release();
-  }
+  setTimeout(release, SENT_KEYS_HOLD_MS);
+  void saved.finally(release);
+  return saved;
 }
 
 /**
@@ -1427,13 +1396,14 @@ export interface NewCommentFrameProps {
   body: string;
   setBody(text: string): void;
   files: CommentFilesState;
-  /** Saves the comment with its uploaded files. True once saved. */
-  save(text: string, files: CommentFile[]): Promise<boolean>;
+  /** Sends the comment with its uploaded files and those still to upload; its box is emptied at once. True once saved. */
+  save(text: string, files: CommentFile[], uploads: File[]): Promise<boolean>;
   /** Drops the new comment. */
   cancel(): void;
   /** The last save failed: the box says so. */
   failed?: boolean;
-  sending?: boolean;
+  /** The comment came back by itself: the box takes neither the caret nor the list's scroll from the person. */
+  quiet?: boolean;
   /**
    * Where the box's draft is kept (`commentDrafts`): the files the host's composer holds are kept there too, so they
    * come back after the pane was away or a save failed. Without it they live in the composer only.
@@ -1453,7 +1423,7 @@ export interface NewCommentFrameProps {
  * this plain box with the same parts, where an @ typed first opens the thread picker.
  */
 export function NewCommentFrame({ controller, label, quote, place, where, body, setBody, files, save, cancel, failed = false,
-  sending = false, draftKey = null, removePlace, focusToken = 0 }: NewCommentFrameProps) {
+  quiet = false, draftKey = null, removePlace, focusToken = 0 }: NewCommentFrameProps) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const marker = useRef<HTMLSpanElement>(null);
@@ -1465,31 +1435,22 @@ export function NewCommentFrame({ controller, label, quote, place, where, body, 
     initialText: body, onText: setBody,
     // The host's files are kept with the text: a save that fails after the upload brings the box back with them.
     initialFiles: readHostDraftFiles(draftKey), onFiles: picked => writeHostDraftFiles(draftKey, picked),
-    send: (text, picked) => withUploads(controller, picked, async (uploaded) => {
-      const ok = await save(text, uploaded);
-      if (ok) writeHostDraftFiles(draftKey, []);
-      return ok;
-    }),
+    send: (text, picked) => keepSecondEnterFromAnswering(save(text, [], picked)), instant: Boolean(draftKey),
     dismiss: drop, canWrite: controller.canWrite, attach: controller.attach === 'on', transcribe: controller.transcribe ?? null,
-    focusToken, autoFocus: true, removePlace,
+    focusToken, autoFocus: !quiet, removePlace,
   }, [where, label, to?.label, to?.outside, to?.harness, Boolean(to?.pick), to?.hidden, Boolean(to?.remove), quote, place,
     Boolean(removePlace), controller.canWrite, controller.attach, controller.transcribe, focusToken]);
-  useEffect(() => { if (!slot) ref.current?.focus({ preventScroll: true }); }, [where, slot, focusToken]);
+  useEffect(() => { if (!slot && !quiet) ref.current?.focus({ preventScroll: true }); }, [where, slot, focusToken, quiet]);
   // The box opens at the top of the list: a list scrolled down scrolls up to show it whole, with its pills.
-  useRevealOnOpen(boxRef, `${where}|${focusToken}`);
+  useRevealOnOpen(boxRef, quiet ? null : `${where}|${focusToken}`);
   // Escape drops the new comment: one step in the host's Escape chain. The engine leaves Escape to a focused text
   // field, so the field handles its own Escape.
   useEscapeLayer('comments.new', () => { drop(); return true; }, { priority: ESCAPE_PRIORITY.selection + 1 });
 
-  const canSend = (Boolean(body.trim()) || files.ready.length > 0) && files.settled && !sending && controller.canWrite;
-  const send = async () => {
-    if (!canSend) return;
-    // The new comment shows in the list at once, so the box empties at once too (the text never shows twice while the
-    // store answers); a failed save brings the text back, and the attached files stay.
-    const text = body;
-    setBody('');
-    if (await save(text, files.ready)) files.clear(); else setBody(text);
-  };
+  const canSend = (Boolean(body.trim()) || files.ready.length > 0) && files.settled && controller.canWrite;
+  // The new comment shows in the list at once, so the box empties at once too (the text never shows twice while the
+  // store answers); a failed save brings the text and the files back (`commentDrafts`).
+  const send = () => { if (canSend) void save(body, files.ready, []); };
   return (
     <div ref={boxRef} className="nui-comment-new-box" data-swipe-dismiss="" role="group" aria-label={label} data-hosted={slot ? '' : undefined}
       data-dragging={!slot && files.dragging ? '' : undefined} {...(slot ? {} : files.boxHandlers)}>
@@ -1520,10 +1481,9 @@ export function NewCommentFrame({ controller, label, quote, place, where, body, 
             rows={2}
             placeholder={controller.say('commentPlaceholder')}
             aria-label={controller.say('commentPlaceholder')}
-            disabled={sending}
             onChange={event => setBody(atPicker(event.target.value, event.currentTarget, setBody))}
             onKeyDown={event => {
-              if (sendsOnEnter(event)) { event.preventDefault(); void send(); }
+              if (sendsOnEnter(event)) { event.preventDefault(); send(); }
               if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
                 event.preventDefault();
                 if (body.trim() || files.drafts.length) event.currentTarget.blur(); else drop();
@@ -1533,9 +1493,9 @@ export function NewCommentFrame({ controller, label, quote, place, where, body, 
           <CommentFileChips controller={controller} files={files} />
           {failed ? <p className="nui-passage-error" role="alert">{controller.say('saveError')}</p> : null}
           <div className="nui-comment-new-actions">
-            <CommentAttachButton controller={controller} files={files} disabled={sending} />
+            <CommentAttachButton controller={controller} files={files} />
             <span className="nui-comment-new-gap" />
-            <IconAction label={controller.say('send')} icon="paper-plane-right" disabled={!canSend} onClick={() => void send()} />
+            <IconAction label={controller.say('send')} icon="paper-plane-right" disabled={!canSend} onClick={send} />
           </div>
           <CommentDropVeil controller={controller} files={files} />
         </>
@@ -1556,13 +1516,13 @@ export function NewCommentBox({ controller, focusToken }: NewCommentBoxProps) {
   // Text and files outlive the box while the pane is away (`commentDrafts`); the controller brings the pin back.
   const draftKey = commentDraftKey(controller.draftScope, 'new');
   const [body, setBody] = useCommentDraftText(pin ? draftKey : null);
-  const [sending, setSending] = useState(false);
   const files = useCommentFiles(controller, draftKey);
   // The "Whole page" pill removed with Backspace (Flo, 2026-12-06: "Let me remove the pill with the context"): the box
   // shows no place pill for this comment, which stays on the whole page.
   const [placeGone, setPlaceGone] = useState<string | null>(null);
-  // The new comment shows in the list at once, so the box goes at once too; a failed save brings it back.
-  if (!pin || sending) return null;
+  // The new comment shows in the list as it is sent, and the controller lets its pin go: so does the box. A failed save
+  // brings the pin back, and the box with it.
+  if (!pin) return null;
   const where = `${pin.anchorKey ?? ''}|${pin.items?.length ?? ''}|${pin.time ?? ''}|${pin.text?.quote ?? ''}`;
   const anchor = controller.anchors.find(item => item.recordKey === pin.anchorKey);
   const heading = pin.text?.quote ? controller.say('newCommentText')
@@ -1586,12 +1546,7 @@ export function NewCommentBox({ controller, focusToken }: NewCommentBoxProps) {
       // On the whole page already, Backspace takes its "Whole page" pill away too.
       removePlace={placed ? (controller.unplacePin ? () => controller.unplacePin?.() : undefined)
         : placeGone === where ? undefined : () => setPlaceGone(where)}
-      save={async (text, uploaded) => {
-        setSending(true);
-        const ok = await controller.sendNew(text.trim(), uploaded);
-        setSending(false);
-        return ok;
-      }} />
+      quiet={pin.returned} save={(text, uploaded, uploads) => controller.sendNew(text.trim(), uploaded, uploads)} />
   );
 }
 

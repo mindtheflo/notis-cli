@@ -2,7 +2,8 @@
  * An in-memory comment store behind `SpaceCommentsTransport`, for the design book and the SDK tests: it answers
  * `list` from its rows, applies every write the way the server does (stamps author, dates, change and revision) and
  * tells subscribers after each one. Nothing reaches the network. `fail(op, code)` makes the next call of `op` reject
- * with an Error carrying that `code`, as the server does.
+ * with an Error carrying that `code`, as the server does; `lose(op)` makes it do its work and lose the answer. A new
+ * comment or reply sent again with its `request_id` answers the row it wrote the first time.
  */
 import type {
   SpaceCommentFile, SpaceCommentInsert, SpaceCommentPage, SpaceCommentPageKey, SpaceCommentReply, SpaceCommentRow,
@@ -23,6 +24,8 @@ export interface MemoryCommentStore {
   setFailing(failing: boolean): void;
   /** The next call of `op` rejects with an Error whose `code` is `code`. */
   fail(op: MemoryCommentOp, code?: string): void;
+  /** The next `times` calls of `op` are carried out, but their answer never arrives (a network error). */
+  lose(op: MemoryCommentOp, times?: number): void;
   /** Holds every call of `op` until `release()` (to see a write in flight). */
   hold(op: MemoryCommentOp): { release(): void };
   /** Tells subscribers the comments changed (a write elsewhere). */
@@ -76,9 +79,12 @@ export function memoryCommentStore(options: MemoryCommentOptions = {}): MemoryCo
   let reads = 0;
   let failing = options.failing === true;
   const failures = new Map<MemoryCommentOp, string>();
+  const lost = new Map<MemoryCommentOp, number>();
   const holds = new Map<MemoryCommentOp, Array<() => void>>();
   const held = new Set<MemoryCommentOp>();
   const listeners = new Set<() => void>();
+  /** The row each request id wrote. */
+  const written = new Map<string, string>();
   const deletedBodies = new Map<string, { body: string; status: SpaceCommentRow['status']; attachments: SpaceCommentRow['attachments'] }>();
   let clock = Date.parse(options.startAt ?? '2026-06-15T10:00:00Z');
   let ids = rows.length;
@@ -93,7 +99,12 @@ export function memoryCommentStore(options: MemoryCommentOptions = {}): MemoryCo
     await Promise.resolve();
     const code = failures.get(op) ?? (failing && op !== 'list' ? 'failed' : undefined);
     if (code) { failures.delete(op); throw storeError(code); }
-    const result = apply();
+    const request = (input as { request_id?: string } | null)?.request_id;
+    const known = request ? written.get(request) : undefined;
+    const result = known ? copy(find(known)) as T : apply();
+    if (request && (op === 'insert' || op === 'reply')) written.set(request, (result as SpaceCommentRow).id);
+    const losing = lost.get(op) ?? 0;
+    if (losing) { lost.set(op, losing - 1); throw new TypeError('Failed to fetch'); }
     if (op !== 'list' && op !== 'upload') queueMicrotask(emit);
     return result;
   }
@@ -201,6 +212,7 @@ export function memoryCommentStore(options: MemoryCommentOptions = {}): MemoryCo
     reads: () => reads,
     setFailing: value => { failing = value; },
     fail: (op, code = 'failed') => { failures.set(op, code); },
+    lose: (op, times = 1) => { lost.set(op, times); },
     hold: op => {
       held.add(op);
       return { release: () => { held.delete(op); for (const resolve of holds.get(op) ?? []) resolve(); holds.delete(op); } };

@@ -18,7 +18,7 @@ import {
 import { notifyPageDomOrderChange, usePageOrderedThreads } from './pageOrder';
 import type { SpaceCommentThreadRef } from '../../space';
 import type { CommentWordKey } from './commentWords';
-import { archiveThenNext, commentPaneVisible, notifyReviewRunAction, notifyReviewRunAdvance, reviewRunHoldsKeys } from './reviewRun';
+import { archiveThenNext, commentJustSent, commentPaneVisible, notifyReviewRunAction, notifyReviewRunAdvance, reviewRunHoldsKeys } from './reviewRun';
 import { revealInScroller } from './scrollReveal';
 import { elsewhere, NO_THREAD, outsideClaim } from './useCommentRouting';
 import { COMMENT_HARNESS_NAMES, CommentHarnessLogo, isHarness } from './agentRuntime';
@@ -796,7 +796,7 @@ function PaneKeys({ controller, rootRef }: { controller: CommentController; root
         ) ?? null;
         const cardInRoot = (card: HTMLElement | null) => (card && root.contains(card) ? card.dataset.thread ?? null : null);
         const fromKey = cardInRoot(directCard) ?? cardInRoot(slottedCard) ?? pathCard?.dataset.thread ?? null;
-        const advanceNow = () => notifyReviewRunAdvance(root, fromKey)
+        const advanceNow = () => commentJustSent() || notifyReviewRunAdvance(root, fromKey)
           || advanceCommentCard(controller, root, fromKey ? { fromKey } : undefined);
         const hostReplyBox = el?.closest('[data-comment-box-root="reply"], [data-comment-box="reply"]');
         if (hostReplyBox) {

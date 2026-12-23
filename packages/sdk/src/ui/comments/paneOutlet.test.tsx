@@ -12,7 +12,7 @@ import { NotisProvider } from '../../provider';
 import type { NotisRuntime } from '../../runtime';
 import type { SpaceCommentSource, SpaceCommentsTransport } from '../../space';
 import { CommentPane, useComments, type CommentController } from '.';
-import { clearCommentDrafts, flushCommentDrafts, forgetCommentDraft, keepCommentDraftsIn, readCommentDraft, writeCommentDraft } from './commentDrafts';
+import { clearCommentDrafts, flushCommentDrafts, forgetCommentDraft, holdCommentSend, keepCommentDraftsIn, readCommentDraft, returnedParts, savedCommentSend, takeReturnedSend, writeCommentDraft } from './commentDrafts';
 import { handOverCommentState, inheritedCommentState, useCommentHandover } from './handover';
 import { CommentPaneOutlet, PANE_OUTLET_WAIT_MS, registerPaneOutlet } from './paneOutlet';
 import { clearCommentRoutingCache } from './useCommentRouting';
@@ -262,6 +262,73 @@ test('drafts kept by the host survive a page load: text and place, never files; 
   const other = new Map<string, string>();
   keepCommentDraftsIn({ getItem: key => other.get(key) ?? null, setItem: (key, value) => { other.set(key, value); }, removeItem: key => { other.delete(key); } });
   assert.equal(readCommentDraft('s1|comments|\u0000new'), undefined);
+  keepCommentDraftsIn(null);
+  clearCommentDrafts();
+});
+
+test('a page load while comments are saved brings their words back, with the request id they went out under', () => {
+  const kept = new Map<string, string>();
+  const storage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); },
+    removeItem: (key: string) => { kept.delete(key); } };
+  const reply = 's1|comments|\u0000reply:c1';
+  const fresh = 's1|comments|\u0000new';
+  keepCommentDraftsIn(null);
+  clearCommentDrafts();
+  keepCommentDraftsIn(storage);
+  writeCommentDraft(reply, { text: 'On its way' });
+  assert.equal(holdCommentSend(reply, { id: 'r1', signature: 'reply', text: 'On its way' }), 'r1');
+  assert.equal(readCommentDraft(reply)?.text, undefined, 'the box is empty at once');
+  writeCommentDraft(reply, { text: 'Half the next one' });
+  writeCommentDraft(fresh, { text: 'On a place', place: { anchorKey: 'sk1' } });
+  holdCommentSend(fresh, { id: 'n1', signature: 'new', text: 'On a place', place: { anchorKey: 'sk1' } });
+  flushCommentDrafts();
+  // The browser reloads before the server answered.
+  keepCommentDraftsIn(null);
+  keepCommentDraftsIn(storage);
+  assert.equal(readCommentDraft(reply)?.text, 'On its way\nHalf the next one');
+  const back = takeReturnedSend(fresh, {});
+  assert.deepEqual(back?.place, { anchorKey: 'sk1' });
+  assert.equal(readCommentDraft(fresh)?.text, 'On a place');
+  assert.equal(holdCommentSend(fresh, { id: 'n2', signature: 'new', text: 'On a place', place: { anchorKey: 'sk1' } }), 'n1', 'the same comment: the same id');
+  savedCommentSend(fresh, 'n1');
+  forgetCommentDraft(reply);
+  flushCommentDrafts();
+  assert.equal(kept.size, 0, 'once saved nothing is kept');
+  keepCommentDraftsIn(null);
+  clearCommentDrafts();
+});
+
+test('a page load while a reply was on its way: it goes again by itself under its own id, what followed after it', () => {
+  const kept = new Map<string, string>();
+  const storage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); },
+    removeItem: (key: string) => { kept.delete(key); } };
+  const reply = 's1|comments|\u0000reply:c1';
+  const reload = () => { flushCommentDrafts(); keepCommentDraftsIn(null); keepCommentDraftsIn(storage); };
+  const parts = (text: string) => returnedParts(reply, text, [], [])
+    ?.map(part => [part.again?.id ?? null, part.again?.answerTo ?? null, part.text]);
+  keepCommentDraftsIn(null);
+  clearCommentDrafts();
+  keepCommentDraftsIn(storage);
+  holdCommentSend(reply, { id: 'r1', signature: 'a', text: 'A', answerTo: 'q1' });
+  holdCommentSend(reply, { id: 'r2', signature: 'b', text: 'B' });
+  writeCommentDraft(reply, { text: 'Half the next one' });
+  reload();
+  // The request may have outlived the page (keepalive): A and B keep their ids, and A the question it answers.
+  const expected = [['r1', 'q1', 'A'], ['r2', null, 'B'], [null, null, 'Half the next one']];
+  assert.deepEqual(parts('A\nB\nHalf the next one'), expected);
+  reload();
+  assert.deepEqual(parts('A\nB\nHalf the next one'), expected, 'and after a second page load');
+  assert.deepEqual(parts('A'), [['r1', 'q1', 'A']]);
+  assert.equal(parts('A changed\nB'), undefined, 'a changed one is another comment');
+  // Cleared, then the same words typed again: a new comment, never the earlier one answered in its place.
+  holdCommentSend(reply, { id: 'r3', signature: 'c', text: 'C' }, true);
+  writeCommentDraft(reply, { text: '' });
+  writeCommentDraft(reply, { text: 'A' });
+  assert.equal(parts('A'), undefined);
+  forgetCommentDraft(reply);
+  savedCommentSend(reply, 'r3');
+  flushCommentDrafts();
+  assert.equal(kept.size, 0);
   keepCommentDraftsIn(null);
   clearCommentDrafts();
 });

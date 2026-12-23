@@ -97,7 +97,7 @@ test('a field inside a comment pane (a shadow root) opens with the focus, stays 
 
 test('the comment pane\'s own one-line fields take the two states on a phone, drawn from the attribute', () => {
   const pane = readFileSync(new URL('../ui/comments/CommentPane.tsx', import.meta.url), 'utf8');
-  assert.match(pane, /useTextBoxTwoState<HTMLDivElement>\(\{ enabled: true, phoneOnly: true, hasDraft, hold, looksAgain: true, surfaceOf: composeOf \}\)/);
+  assert.match(pane, /useTextBoxTwoState<HTMLDivElement>\(\{ enabled: true, phoneOnly: true, hasDraft, looksAgain: true, surfaceOf: composeOf \}\)/);
   assert.match(pane, /<OwnTextBox className="nui-comment-compose-box"/, 'a reply where the host draws no box');
   assert.doesNotMatch(pane, /nui-comment-ask-answer/, 'a question has no field of its own: the reply box answers it');
   assert.match(pane, /data-swipe-dismiss="" \{\.\.\.box\.bind\}/, 'a swipe down puts the keyboard away there too');

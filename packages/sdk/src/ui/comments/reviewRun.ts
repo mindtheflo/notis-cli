@@ -361,14 +361,19 @@ export function notifyReviewRunAdvance(root: HTMLElement | null, fromKey: string
 
 let sending = 0;
 /**
- * A reply is being sent from a comment box, until the returned call-back runs: the run's keys stand still meanwhile.
- * The box's field is switched off while it sends and may lose the focus to the page, where a second Enter would
- * otherwise pick the card's recommended option.
+ * A comment was just sent from a comment box, until the returned call-back runs: the run's keys stand still meanwhile.
+ * The box lets the focus go to the page as it sends, where a second Enter would otherwise pick a card's recommended
+ * option.
  */
 export function holdReviewRunKeys(): () => void {
   sending += 1;
   let done = false;
   return () => { if (!done) { done = true; sending -= 1; } };
+}
+
+/** Whether a comment was sent a moment ago: a second Cmd/Ctrl+Enter then never skips a card. */
+export function commentJustSent(): boolean {
+  return sending > 0;
 }
 
 // ---------- The pane's side ----------

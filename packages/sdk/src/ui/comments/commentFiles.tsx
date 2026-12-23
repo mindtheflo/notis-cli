@@ -10,7 +10,7 @@ import { SpaceFileError } from '../../space';
 import { Button } from '../blocks';
 import { Icon } from '../icons';
 import { Tooltip } from '../overlay';
-import { readCommentDraft, writeCommentDraft, type StoredCommentFile } from './commentDrafts';
+import { listenCommentDraft, readCommentDraft, writeCommentDraft, type StoredCommentFile } from './commentDrafts';
 import type { CommentWordKey } from './commentWords';
 import type { CommentController, CommentFile } from './useComments';
 
@@ -163,8 +163,7 @@ export function useCommentFiles(controller: CommentController, draftKey: string 
 
   // Another draft for the same box: the previous draft's chips stay saved under its own key (an upload cut short starts
   // again when it comes back), and this draft's chips load before anything is saved under its key.
-  useEffect(() => {
-    if (held.key === draftKey) return;
+  const reload = useCallback(() => {
     for (const abort of aborts.current.values()) abort.abort();
     aborts.current.clear();
     for (const url of thumbs.current) URL.revokeObjectURL(url);
@@ -174,8 +173,13 @@ export function useCommentFiles(controller: CommentController, draftKey: string 
     draftsRef.current = restored;
     setHeld({ key: draftKey, drafts: restored });
     for (const draft of restored) if (draft.state === 'uploading') start(draft);
+  }, [draftKey, start]);
+  useEffect(() => {
+    if (held.key !== draftKey) reload();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey]);
+  // Send emptied the box, or what could not be saved came back to it with its files.
+  useEffect(() => listenCommentDraft(draftKey, reload), [draftKey, reload]);
 
   // The chips follow the box into the session store, so they outlive it; only under the draft they belong to.
   useEffect(() => {

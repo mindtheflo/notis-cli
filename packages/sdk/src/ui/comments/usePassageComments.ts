@@ -8,13 +8,17 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SpaceCommentAnchor } from '../../space';
-import { commentDraftKey, forgetCommentDraft, hasDraftContent, readCommentDraft, writeCommentDraft } from './commentDrafts';
+import {
+  commentDraftKey, forgetCommentDraft, hasDraftContent, listenCommentDraft, readCommentDraft, registerCommentOwner, takeReturnedSend,
+  writeCommentDraft,
+} from './commentDrafts';
 import { inheritedCommentState, useCommentHandover, useCommentViewToken } from './handover';
 import { compareThreadPagePlace, isWholePageComment, type CommentThread } from './commentModel';
 import { useCommentFocusParam } from './hostComments';
 import { activeCommentPageRoots, orderThreadsByPageDom, type PageDomOrderOptions } from './pageOrder';
 import { useComments, type CommentController, type CommentFile, type UseCommentsOptions } from './useComments';
 import { passageOffset, type PassageAnchor, type PassageField } from './passageModel';
+import type { CommentNewTo } from './useCommentRouting';
 
 const passageDomOptionsMap = new WeakMap<PassageCommentController, PageDomOrderOptions>();
 
@@ -76,11 +80,13 @@ export interface PassageCommentController {
   cancelDraft(): void;
   /**
    * Saves the draft with its text and the pictures and files attached to it (SPC-131: paste, drop or the paperclip),
-   * either one enough. True once saved; its thread is then selected.
+   * either one enough. The box is free at once, for a comment on other words; true once saved, and its thread is then
+   * selected. One that could not be saved comes back with its passage once no other new comment is being written.
    */
-  send(body: string, files?: readonly CommentFile[]): Promise<boolean>;
+  send(body: string, files?: readonly CommentFile[], uploads?: readonly File[]): Promise<boolean>;
+  /** A comment is being saved. */
   sending: boolean;
-  /** The last send failed. */
+  /** The comment in the box could not be saved and came back. */
   failed: boolean;
   /** The thread whose passage flashes, whether to scroll to it, and a count that changes on each flash. */
   flash: { key: string; scroll: boolean; n: number } | null;
@@ -115,8 +121,11 @@ export function usePassageComments(options: UsePassageCommentsOptions): PassageC
   const openedFrom = useRef<PassageOpenedFrom>('pane');
 
   const passagesRef = useRef<Map<string, PassageAnchor>>(new Map());
+  // Whether a comment on a passage is being written, for a comment on the page that failed and waits for its turn.
+  const [writing, setWriting] = useState(false);
   const controller = useComments({
     ...options,
+    writing,
     anchors: options.anchors,
     anchorKey: options.anchorKey ?? null,
     // This controller opens a linked comment itself, with its passage flash; its thread is still read for it.
@@ -237,7 +246,7 @@ export function usePassageComments(options: UsePassageCommentsOptions): PassageC
   // A new comment on a selection, saved with its passage.
   // A comment being written on a passage outlives the pane, like a new comment's pin: the passage comes back while its
   // box kept text (`commentDrafts`).
-  const draftKey = commentDraftKey(controller.draftScope, 'passage');
+  const draftKey = commentDraftKey(controller.draftScope, 'passage')!;
   const restoredPassage = (key: string | null): PassageAnchor | null => {
     const stored = readCommentDraft(key);
     return hasDraftContent(stored) && stored?.place ? stored.place as PassageAnchor : null;
@@ -265,10 +274,11 @@ export function usePassageComments(options: UsePassageCommentsOptions): PassageC
     writeCommentDraft(draftKey, { place: draft ?? undefined });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey, draft]);
-  const [sending, setSending] = useState(false);
+  const [sending, setSending] = useState(0);
   const [failed, setFailed] = useState(false);
+  useEffect(() => setWriting(Boolean(draft)), [draft]);
   const { setThreadKey, canWrite, cancelMode, cancelPin, draftPin, sendAt, startAnchor: startPageAnchor } = controller;
-  const { clearPick } = controller.routing;
+  const { clearPick, giveNew } = controller.routing;
 
   const startDraft = useCallback((passage: PassageAnchor) => {
     setFailed(false);
@@ -292,25 +302,42 @@ export function usePassageComments(options: UsePassageCommentsOptions): PassageC
     return startPageAnchor(anchor);
   }, [fieldIndex, startDraft, startPageAnchor]);
 
-  const send = useCallback(async (body: string, files: readonly CommentFile[] = []) => {
+  const owner = useRef({}).current;
+  const send = useCallback(async (body: string, files: readonly CommentFile[] = [], uploads: readonly File[] = []) => {
     const text = body.trim();
-    const target = draft ? field(draft.field) : undefined;
     const attached = controller.attach === 'on' ? files : [];
-    if (!draft || !target || (!text && !attached.length) || sending) return false;
+    const pending = controller.attach === 'on' ? uploads : [];
+    if (!draft || (!text && !attached.length && !pending.length)) return false;
     // Nothing is sent until the signed-in viewer is known.
     if (!canWrite) { console.warn('[comments] the viewer is not known yet: nothing was sent'); return false; }
-    setSending(true);
+    setSending(count => count + 1);
     setFailed(false);
     try {
-      const id = await sendAt({ anchorKey: null, x: null, y: null, w: null, h: null,
-        text: { quote: draft.quote, prefix: draft.prefix, suffix: draft.suffix, field: draft.field } }, text, attached);
-      if (!id) { setFailed(true); return false; }
-      setDraft(null);
-      return true;
+      const sent = sendAt({ anchorKey: null, x: null, y: null, w: null, h: null,
+        text: { quote: draft.quote, prefix: draft.prefix, suffix: draft.suffix, field: draft.field } }, text, attached,
+      { box: draftKey, uploads: pending, place: draft, owner });
+      setDraft(current => current === draft ? null : current);
+      return Boolean(await sent);
     } finally {
-      setSending(false);
+      setSending(count => count - 1);
     }
-  }, [draft, field, sending, canWrite, sendAt, controller.attach]);
+  }, [draft, draftKey, canWrite, sendAt, controller.attach, owner]);
+
+  // One that could not be saved comes back once no other new comment is being placed or written.
+  useEffect(() => registerCommentOwner(owner, draftKey), [owner, draftKey]);
+  const [returned, setReturned] = useState(0);
+  useEffect(() => listenCommentDraft(draftKey, () => setReturned(count => count + 1)), [draftKey]);
+  const busy = Boolean(draft || draftPin || controller.commentMode);
+  useEffect(() => {
+    // One on the page came back in this same moment: this one waits for it.
+    if (busy || readCommentDraft(commentDraftKey(controller.draftScope, 'new'))?.place) return;
+    const back = takeReturnedSend(draftKey, owner);
+    if (!back) return;
+    if (back.to) giveNew?.(back.to as CommentNewTo);
+    setFailed(true);
+    setDraft(back.place as PassageAnchor);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy, draftKey, returned]);
 
   const { selectThread, revealThread } = controller;
   const open = useCallback((thread: CommentThread, from: PassageOpenedFrom) => {
@@ -338,7 +365,7 @@ export function usePassageComments(options: UsePassageCommentsOptions): PassageC
   const result: PassageCommentController = {
     controller, fields, field, passageOf: (rootKey: string) => passages.get(rootKey), group, threads, threadsOn, openCount,
     isChanged: (rootKey: string) => placement.changed.has(rootKey),
-    draft, draftPin, startDraft, startAnchor, cancelDraft, send, sending, failed, flash, open, openKey, reportFound,
+    draft, draftPin, startDraft, startAnchor, cancelDraft, send, sending: sending > 0, failed, flash, open, openKey, reportFound,
     revealRequest: controller.revealRequest,
   };
   passageDomOptionsMap.set(result, domOrderOptions);

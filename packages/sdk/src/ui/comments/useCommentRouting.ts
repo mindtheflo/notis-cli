@@ -27,6 +27,9 @@ import type { SpaceCommentThreadPick, SpaceCommentThreadRef } from '../../space'
 import { commentDraftKey, hasDraftContent, readCommentDraft, writeCommentDraft } from './commentDrafts';
 import { inheritedCommentState, useCommentHandover } from './handover';
 
+/** Who a new comment goes to: the thread picked, or the @ of an agent outside Notis or a person. */
+export interface CommentNewTo { pick: SpaceCommentThreadDestination | null; mention: string | null }
+
 export interface CommentRouting {
   /** True when the host links comment threads to threads: each card shows its Goes to line. */
   links: boolean;
@@ -75,8 +78,16 @@ export interface CommentRouting {
    * person picked links nothing: it becomes the replies' pending @ (`pendingMention`). Resolves with null.
    */
   change(rootKey: string, anchor: HTMLElement): Promise<string | null>;
-  /** Links a new comment thread, once its first comment is saved, to the pick or the best match. */
-  linkNew(rootKey: string): Promise<void>;
+  /**
+   * Who the next new comment goes to, taken as it is sent: the one written after it starts with nobody picked.
+   * `giveNew` puts it back when the comment could not be saved, unless someone was picked since.
+   */
+  takeNew?(): CommentNewTo;
+  giveNew?(to: CommentNewTo): void;
+  /** Puts back the pending @ of a reply that could not be saved, unless another was picked since. */
+  giveMention?(rootKey: string, mention: string): void;
+  /** Links a new comment thread, once its first comment is saved, to `to` (default: the pick), else the best match. */
+  linkNew(rootKey: string, to?: CommentNewTo): Promise<void>;
   /** True while a pick for this thread is being linked: its Goes to line already names it. */
   saving(rootKey: string): boolean;
   /** Reads where this thread goes again, 5 s, 15 s and 45 s from now, until it names a real thread (after a reply). */
@@ -556,16 +567,29 @@ export function useCommentRouting(input: {
     return null;
   }, [database, linkShown, knownLinks, setMention, mentionKey]);
 
-  const linkNew = useCallback(async (rootKey: string) => {
-    // A comment sent to an agent outside Notis or a person carries its @ and links no thread of the viewer's.
-    const mentioned = Boolean(mentions[mentionKey(null)]);
+  const takeNew = useCallback((): CommentNewTo => {
+    const to = { pick: newPick, mention: mentions[mentionKey(null)] ?? null };
     setMention(mentionKey(null), null);
-    const pick = mentioned ? null : newPick ?? bestMatch;
     setNewPick(null, pickKey);
+    return to;
+  }, [newPick, mentions, mentionKey, setMention, setNewPick, pickKey]);
+  const giveNew = useCallback((to: CommentNewTo) => {
+    if (newPick || mentions[mentionKey(null)]) return;
+    if (to.pick) setNewPick(to.pick, pickKey);
+    if (to.mention) setMention(mentionKey(null), to.mention);
+  }, [newPick, mentions, mentionKey, setMention, setNewPick, pickKey]);
+  const giveMention = useCallback((rootKey: string, mention: string) => {
+    const key = mentionKey(rootKey);
+    setMentions(current => current[key] ? current : { ...current, [key]: mention });
+  }, [mentionKey]);
+
+  const linkNew = useCallback(async (rootKey: string, to: CommentNewTo = takeNew()) => {
+    // A comment sent to an agent outside Notis or a person carries its @ and links no thread of the viewer's.
+    const pick = to.mention ? null : to.pick ?? bestMatch;
     if (!pick || !transportRef.current?.link) return;
     // Only a pick someone made says it failed; the best match failing quietly leaves "a new thread".
-    await linkShown(rootKey, pick, false, Boolean(newPick));
-  }, [newPick, bestMatch, linkShown, pickKey, setNewPick, mentions, mentionKey, setMention]);
+    await linkShown(rootKey, pick, false, Boolean(to.pick));
+  }, [bestMatch, linkShown, takeNew]);
 
   const saving = useCallback((rootKey: string) => savingIds.has(linkId(database, rootKey)), [savingIds, database]);
 
@@ -581,7 +605,7 @@ export function useCommentRouting(input: {
 
   return useMemo(() => ({
     links: canRead, linksOf, goesTo, bestMatch, bestMatchLost, hasBestMatch, newPick,
-    canPick, canLink, pendingMention, clearMention, noThread, pickForNew, clearPick, change, linkNew, saving, reread, known, lost, open,
+    canPick, canLink, pendingMention, clearMention, takeNew, giveNew, giveMention, noThread, pickForNew, clearPick, change, linkNew, saving, reread, known, lost, open,
   }), [canRead, linksOf, goesTo, bestMatch, bestMatchLost, hasBestMatch, newPick, canPick, canLink, pendingMention, clearMention,
-    noThread, pickForNew, clearPick, change, linkNew, saving, reread, known, lost, open]);
+    takeNew, giveNew, giveMention, noThread, pickForNew, clearPick, change, linkNew, saving, reread, known, lost, open]);
 }

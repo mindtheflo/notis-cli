@@ -3005,6 +3005,298 @@ test('A reply that fails to save comes back in its box', async () => {
   assert.equal((doc.querySelector('[data-thread="c4"] textarea') as HTMLTextAreaElement).value, 'Not quite');
 });
 
+/** A runtime whose files wait for `go` before they are uploaded, in the host panel with the host's own composers. */
+function slowFiles(calls: Call[], comments: Partial<SpaceCommentsTransport> = {}) {
+  const files = fakeFiles();
+  let go: () => void = () => undefined;
+  const gate = new Promise<void>(resolve => { go = resolve; });
+  const runtime = withFiles(fakeRuntime(ROWS, calls, { comments: { ...runPanel, ...comments } }),
+    { uploads: files.uploads, upload: async input => { await gate; return files.upload(input); } });
+  return { runtime, files, upload: async () => { await act(async () => { go(); }); await settle(); } };
+}
+const hostBoxOf = (kind: 'new' | 'reply', thread?: string) => listHostComposers().find(item => item.props().kind === kind
+  && (!thread || runRoot().querySelector(`[data-thread="${thread}"] slot[name="${item.id}"]`)))!;
+/** Send as the Portal's composer does it in an `instant` box: the comment is handed over, and the box emptied at once. */
+async function hostSend(props: ReturnType<ReturnType<typeof listHostComposers>[number]['props']>, text: string, files: File[] = []) {
+  let saved: Promise<boolean> = Promise.resolve(false);
+  await act(async () => {
+    props.onText(text); props.onFiles(files);
+    saved = props.send(text, files);
+    props.onText(''); props.onFiles([]);
+  });
+  return { saved };
+}
+const bodies = (calls: Call[], op: MemoryCommentOp) => writes(calls, op).map(call => call.input.body);
+const cardText = (thread: string) => runRoot().querySelector(`[data-thread="${thread}"]`)!.textContent!;
+
+test('Replies show at the click and free the box, files or not; they are saved in the order they were sent (SPC-1551)', async () => {
+  const calls: Call[] = [];
+  const { runtime, files, upload } = slowFiles(calls);
+  const stopHost = registerHostComposerHost();
+  try {
+    await mount(<Harness {...base} />, runtime);
+    const box = () => hostBoxOf('reply', 'c1').props();
+    assert.equal(box().instant, true, 'the host empties its box at the click');
+    const first = await hostSend(box(), 'With the brief', [pdf()]);
+    const second = await hostSend(box(), 'And one more');
+    // Nothing is uploaded or saved yet: both are in the thread, the file with them, and the box is empty.
+    await click(runRoot().querySelector('[data-thread="c1"] [data-part="earlier-replies"]')!);
+    assert.equal(files.uploads.length, 0);
+    assert.equal(writes(calls, 'reply').length, 0, 'the second one waits for the first');
+    assert.ok(cardText('c1').indexOf('With the brief') >= 0 && cardText('c1').indexOf('With the brief') < cardText('c1').indexOf('And one more'));
+    assert.match(cardText('c1'), /brief/);
+    assert.equal(box().initialText, '');
+    assert.deepEqual(box().initialFiles, []);
+    // Another thread never waits for this one.
+    const other = await hostSend(hostBoxOf('reply', 'c2').props(), 'Elsewhere');
+    await settle();
+    assert.equal(await other.saved, true);
+    assert.deepEqual(bodies(calls, 'reply'), ['Elsewhere']);
+
+    await upload();
+    assert.equal(await first.saved, true);
+    assert.equal(await second.saved, true);
+    assert.deepEqual(bodies(calls, 'reply'), ['Elsewhere', 'With the brief', 'And one more']);
+    assert.equal((writes(calls, 'reply')[1]!.input.attachments as unknown[]).length, 1);
+  } finally { stopHost(); }
+});
+
+test('Replies that fail come back together, in order, in front of what is typed since, and go again under the same request id', async () => {
+  const calls: Call[] = [];
+  const { runtime, upload } = slowFiles(calls);
+  const stopHost = registerHostComposerHost();
+  try {
+    await mount(<Harness {...base} />, runtime);
+    const box = () => hostBoxOf('reply', 'c1').props();
+    const shot = picture();
+    storeOf(runtime).fail('reply');
+    await hostSend(box(), 'First', [shot]);
+    await hostSend(box(), 'Second');
+    await upload();
+    assert.deepEqual(bodies(calls, 'reply'), ['First'], 'the second never overtakes the first');
+    assert.deepEqual(box().returned?.map(back => [back.text, [...back.files]]), [['First\nSecond', [shot]]], 'the host gets both back');
+    assert.equal(box().initialText, 'First\nSecond', 'and a box drawn later starts with them');
+    assert.deepEqual([...box().initialFiles], [shot]);
+    await rerender(<div />, runtime);
+    await rerender(<Harness {...base} />, runtime);
+    assert.equal(box().initialText, 'First\nSecond', 'the page may have left meanwhile');
+
+    // The same words sent again keep the id of the failed try, so one the server did save is not written twice.
+    storeOf(runtime).fail('reply');
+    await hostSend(box(), 'Only this');
+    await settle();
+    await hostSend(box(), 'Only this');
+    await settle();
+    const [, failed, again] = writes(calls, 'reply').map(call => call.input);
+    assert.equal(again!.body, 'Only this');
+    assert.equal(again!.request_id, failed!.request_id);
+    // Other words are another comment: the server would answer the first one's row for its id.
+    storeOf(runtime).fail('reply');
+    await hostSend(box(), 'Before');
+    await settle();
+    await hostSend(box(), 'After');
+    await settle();
+    const last = writes(calls, 'reply').slice(-2).map(call => call.input);
+    assert.deepEqual(last.map(input => input.body), ['Before', 'After']);
+    assert.notEqual(last[0]!.request_id, last[1]!.request_id);
+  } finally { stopHost(); }
+});
+
+/** The bodies the store holds in a thread, its first comment left out. */
+const stored = (runtime: ReturnType<typeof fakeRuntime>, root: string, before = 0) =>
+  storeOf(runtime).rows.filter(row => row.thread_root_id === root).slice(before).map(row => row.body);
+
+test('A reply the server saved without its answer arriving is there once, and the one waiting behind it follows (SPC-4500)', async () => {
+  const calls: Call[] = [];
+  const { runtime, upload } = slowFiles(calls);
+  const stopHost = registerHostComposerHost();
+  try {
+    await mount(<Harness {...base} />, runtime);
+    const box = () => hostBoxOf('reply', 'c1').props();
+    const before = stored(runtime, 'c1').length;
+    // One lost answer: A goes once more by itself, then B, and nobody sees a thing.
+    storeOf(runtime).lose('reply');
+    const a = await hostSend(box(), 'A', [picture()]);
+    const b = await hostSend(box(), 'B');
+    await upload();
+    assert.deepEqual([await a.saved, await b.saved], [true, true]);
+    assert.deepEqual(stored(runtime, 'c1', before), ['A', 'B']);
+    assert.equal(box().initialText, '');
+
+    // Both answers lost: C and D are back in the box, and more is typed. Send writes C once, then the rest.
+    storeOf(runtime).lose('reply', 2);
+    const shot = picture();
+    const slow = storeOf(runtime).hold('reply');
+    await hostSend(box(), 'C', [shot]);
+    await hostSend(box(), 'D');
+    await act(async () => { slow.release(); });
+    await settle();
+    assert.equal(box().initialText, 'C\nD');
+    assert.deepEqual([...box().initialFiles], [shot]);
+    const sent = await hostSend(box(), 'C\nD\nand more', [shot]);
+    await settle();
+    assert.equal(await sent.saved, true);
+    assert.deepEqual(stored(runtime, 'c1', before), ['A', 'B', 'C', 'D\nand more']);
+    const last = writes(calls, 'reply').map(call => call.input).at(-1)!;
+    assert.equal(last.attachments, undefined, 'its file went with C');
+
+    // A clear refusal is not tried again: the box holds one comment to send.
+    const tries = writes(calls, 'reply').length;
+    storeOf(runtime).fail('reply');
+    await hostSend(box(), 'E');
+    await settle();
+    assert.equal(writes(calls, 'reply').length, tries + 1);
+    await hostSend(box(), 'E\nF');
+    await settle();
+    assert.deepEqual(stored(runtime, 'c1', before).slice(4), ['E\nF']);
+  } finally { stopHost(); }
+});
+
+test('An answer the server may hold is sent again as the answer to the same question, and what follows it answers none', async () => {
+  const calls: Call[] = [];
+  const runtime = fakeRuntime([...ROWS, { id: 'q1', page_key: ROWS[0]!.page_key, anchor_keys: ROWS[0]!.anchor_keys, body: 'Which one?', needs: 'input' }] as never, calls);
+  await mount(<Harness {...base} />, runtime);
+  const field = () => doc.querySelector('[data-thread="q1"] textarea') as HTMLTextAreaElement;
+  storeOf(runtime).lose('reply', 2);
+  await type(field(), 'The blue one');
+  await key(field(), 'Enter');
+  await settle();
+  assert.equal(field().value, 'The blue one');
+  await type(field(), 'The blue one\nThanks');
+  await key(field(), 'Enter');
+  await settle();
+  assert.deepEqual(stored(runtime, 'q1'), ['The blue one', 'Thanks']);
+  assert.deepEqual(writes(calls, 'reply').map(call => call.input.answer_to), ['q1', 'q1', 'q1', undefined]);
+});
+
+test('A new comment the server may hold is written once; what was typed after it follows as a reply, and a refused reply is kept', async () => {
+  const calls: Call[] = [];
+  const runtime = fakeRuntime(ROWS, calls);
+  await mount(<Harness {...base} />, runtime);
+  const newBox = () => doc.querySelector('.nui-comment-new-box textarea') as HTMLTextAreaElement;
+  const count = storeOf(runtime).rows.length;
+  storeOf(runtime).lose('insert');
+  await type(await openNewBox(), 'Lost once');
+  await key(newBox(), 'Enter');
+  await settle();
+  assert.equal(newBox(), null);
+  assert.deepEqual(storeOf(runtime).rows.slice(count).map(row => row.body), ['Lost once']);
+
+  storeOf(runtime).lose('insert', 2);
+  await type(await openNewBox(), 'Lost twice');
+  await key(newBox(), 'Enter');
+  await settle();
+  assert.equal(newBox().value, 'Lost twice');
+  storeOf(runtime).fail('reply');
+  await type(newBox(), 'Lost twice\nand the rest');
+  await key(newBox(), 'Enter');
+  await settle();
+  const rows = storeOf(runtime).rows.slice(count);
+  assert.deepEqual(rows.map(row => row.body), ['Lost once', 'Lost twice']);
+  const field = () => doc.querySelector(`[data-thread="${rows[1]!.id}"] textarea`) as HTMLTextAreaElement;
+  assert.equal(field().value, 'and the rest', 'the reply that was refused waits in the box of the new thread');
+  await key(field(), 'Enter');
+  await settle();
+  assert.deepEqual(stored(runtime, rows[1]!.id), ['and the rest']);
+});
+
+test('The plain box: a reply that failed is sent again under the same request id, and a new comment too', async () => {
+  const calls: Call[] = [];
+  const runtime = fakeRuntime(ROWS, calls);
+  await mount(<Harness {...base} />, runtime);
+  storeOf(runtime).fail('reply');
+  const field = () => doc.querySelector('[data-thread="c1"] textarea') as HTMLTextAreaElement;
+  await type(field(), 'Not quite');
+  await key(field(), 'Enter');
+  assert.equal(field().value, 'Not quite');
+  await key(field(), 'Enter');
+  const replies = writes(calls, 'reply').map(call => call.input);
+  assert.deepEqual(replies.map(input => input.body), ['Not quite', 'Not quite']);
+  assert.equal(replies[0]!.request_id, replies[1]!.request_id);
+
+  storeOf(runtime).fail('insert');
+  await type(await openNewBox(), 'A new one');
+  await key(doc.querySelector('.nui-comment-new-box textarea')!, 'Enter');
+  await key(doc.querySelector('.nui-comment-new-box textarea')!, 'Enter');
+  const inserts = writes(calls, 'insert').map(call => call.input);
+  assert.deepEqual(inserts.map(input => input.body), ['A new one', 'A new one']);
+  assert.equal(inserts[0]!.request_id, inserts[1]!.request_id);
+  assert.equal(doc.querySelector('.nui-comment-new-box'), null);
+});
+
+test('A comment started while another is saved stays; one that failed waits for it, then comes back with its place, words, file and To', async () => {
+  const calls: Call[] = [];
+  const linked: Array<Record<string, unknown>> = [];
+  let pick: Record<string, unknown> = { threadId: 't-a', title: 'Thread A' };
+  const { runtime, upload } = slowFiles(calls, {
+    bestMatch: async () => ({ threadId: 't-best', title: 'Best' }),
+    pickThread: async () => pick as never,
+    link: async input => { linked.push(input as never); return null; },
+  });
+  const stopHost = registerHostComposerHost();
+  const choose = async () => { await act(async () => { await hostBoxOf('new').props().to!.pick!(doc.body); }); await settle(); };
+  try {
+    await mount(<Harness {...base} />, runtime);
+    await act(async () => { controller!.placePin('sk1', 0.4, 0.3); });
+    await settle();
+    await choose();
+    assert.equal(hostBoxOf('new').props().to!.label, 'To Thread A');
+    const shot = picture();
+    storeOf(runtime).fail('insert');
+    await hostSend(hostBoxOf('new').props(), 'Comment A', [shot]);
+    assert.equal(controller!.draftPin, null, 'the box goes at the click');
+    assert.match(runRoot().textContent!, /Comment A/, 'and the comment is in the list');
+
+    const pinNow = () => controller!.draftPin;
+    // B is started while A is on its way, and picks its own thread.
+    await act(async () => { controller!.placePin('sk1', 0.8, 0.7); });
+    await settle();
+    pick = { threadId: 't-b', title: 'Thread B' };
+    await choose();
+    await act(async () => { hostBoxOf('new').props().onText('Comment B'); });
+    await upload();
+    assert.equal(writes(calls, 'insert').length, 1, 'A failed');
+    assert.equal(pinNow()?.x, 0.8, 'B is still there');
+    assert.equal(hostBoxOf('new').props().initialText, 'Comment B');
+    assert.equal(hostBoxOf('new').props().to!.label, 'To Thread B');
+    assert.match(runRoot().textContent!, /It comes back once you finish this one/);
+
+    // B is sent: A comes back as it was.
+    await hostSend(hostBoxOf('new').props(), 'Comment B');
+    await settle();
+    assert.deepEqual([pinNow()?.x, pinNow()?.y], [0.4, 0.3]);
+    assert.equal(hostBoxOf('new').props().initialText, 'Comment A');
+    assert.deepEqual([...hostBoxOf('new').props().initialFiles], [shot]);
+    assert.equal(hostBoxOf('new').props().to!.label, 'To Thread A');
+    assert.equal(hostBoxOf('new').props().autoFocus, false, 'it never takes the caret by itself');
+    await hostSend(hostBoxOf('new').props(), 'Comment A', [shot]);
+    await settle();
+    const inserts = writes(calls, 'insert').map(call => call.input);
+    assert.deepEqual(inserts.map(input => [input.body, input.x]), [['Comment A', 0.4], ['Comment B', 0.8], ['Comment A', 0.4]]);
+    assert.equal(inserts[2]!.request_id, inserts[0]!.request_id);
+    assert.deepEqual(linked.map(item => (item.pick as { threadId: string }).threadId), ['t-b', 't-a'], 'each goes to the thread picked for it');
+    assert.equal(controller!.draftPin, null);
+  } finally { stopHost(); }
+});
+
+test('A pin placed while a comment is saved survives the save, and stays selected', async () => {
+  const calls: Call[] = [];
+  const runtime = fakeRuntime(ROWS, calls);
+  await mount(<Harness {...base} />, runtime);
+  const insert = storeOf(runtime).hold('insert');
+  await type(await openNewBox(), 'First');
+  await key(doc.querySelector('.nui-comment-new-box textarea')!, 'Enter');
+  await act(async () => { controller!.placePin('sk1', 0.9, 0.9); });
+  await settle();
+  const field = () => doc.querySelector('.nui-comment-new-box textarea') as HTMLTextAreaElement;
+  await type(field(), 'Second, half written');
+  await act(async () => { insert.release(); });
+  await settle();
+  assert.equal(storeOf(runtime).rows.filter(item => item.body === 'First').length, 1);
+  assert.equal(controller!.draftPin?.x, 0.9);
+  assert.equal(field().value, 'Second, half written');
+});
+
 test('Attach: Send waits while a file uploads', async () => {
   await mount(<Harness {...base} />, withFiles(fakeRuntime(ROWS, []), fakeFiles({ hold: true })));
   const field = await openNewBox();
@@ -4564,7 +4856,7 @@ test('Dropping a reply on a question with buttons collapses them into Show more 
     setWaitingCommentThreads(['q1', 'q2']);
     events.length = 0;
     let failNextAnswer = false;
-    let failNextReply = false;
+    let failReplies = 0;
     const basePanel = withHostPanel(fakeRuntime(two, calls));
     const baseTransport = basePanel.spaceComments!;
     const faultyRuntime: NotisRuntime = {
@@ -4576,7 +4868,7 @@ test('Dropping a reply on a question with buttons collapses them into Show more 
           return baseTransport.answer(input);
         },
         async reply(input) {
-          if (failNextReply) { failNextReply = false; throw new Error('network error'); }
+          if (failReplies) { failReplies -= 1; throw new Error('network error'); }
           return baseTransport.reply(input);
         },
       },
@@ -4599,7 +4891,8 @@ test('Dropping a reply on a question with buttons collapses them into Show more 
     assert.equal(reviewRunAnswered('q1'), true, 'earlier reply waiting clearance stays intact');
 
     // Failed reply when Show more is open restores Show more so buttons do not collapse on failure.
-    failNextReply = true;
+    // (Both its tries: one without an answer goes once more by itself.)
+    failReplies = 2;
     await replyInCard('q1', 'This fails to save');
     assert.ok(doc.querySelector('[data-comment="q1"] .nui-comment-options'), 'failed reply restores manually opened Show more buttons');
 
@@ -6448,10 +6741,10 @@ test('Cmd/Ctrl+Enter moves to the next comment, sends and advances on a reply wi
   draftBox.focus();
   await type(draftBox, 'Looks good');
   await key(draftBox, 'Enter', { meta: true });
-  assert.equal(cardEl('c3').querySelector('.nui-comment-reply-box')?.getAttribute('data-busy'), 'true', 'reply box marks data-busy while sending');
-  // Second Cmd+Enter while sending must not advance prematurely.
+  assert.equal(controller!.threadKey, 'c1', 'it moves on as the reply is sent, before the save answers');
+  // A second Cmd+Enter right after the first must not skip a card.
   await key(draftBox, 'Enter', { meta: true });
-  assert.equal(controller!.threadKey, 'c3', 'second Cmd+Enter while sending does not advance prematurely');
+  assert.equal(controller!.threadKey, 'c1', 'second Cmd+Enter while sending does not advance again');
   await act(async () => { holdReply.release(); });
   await settle();
   assert.equal(writes(calls, 'reply').length, 1, 'Cmd+Enter with draft sends the reply once');

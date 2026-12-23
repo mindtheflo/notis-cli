@@ -28,6 +28,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useIsoLayoutEffect } from '../util';
 import type { UsageLimitAction, UsageLimitSnooze } from './usageLimitTypes';
+import type { CommentReturn } from './commentDrafts';
 
 /** The slot names a pane leaves for its host. */
 export const COMMENT_PANE_SLOTS = Object.freeze({
@@ -290,6 +291,14 @@ export interface HostComposerProps {
   onFiles(files: readonly File[]): void;
   /** Sends the comment; the host's files upload first. True once saved. */
   send(text: string, files: File[], options?: { advance?: boolean }): Promise<boolean>;
+  /**
+   * The pane takes the comment as it is sent (SPC-1551): the host empties its box right away, never waits for `send`,
+   * and puts what comes back with `returned` in front of what the box holds then. Absent: the box keeps the comment
+   * and waits for `send`.
+   */
+  instant?: boolean;
+  /** What could not be saved and came back to this box, oldest first; the host adds each `token` once. */
+  returned?: readonly CommentReturn[];
   /** Drops a new comment (Escape in an empty box, the cross on a phone); a reply box folds back to its one line. */
   dismiss(): void;
   canWrite: boolean;

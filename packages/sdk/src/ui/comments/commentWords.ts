@@ -152,6 +152,8 @@ export const COMMENT_WORDS = Object.freeze({
   emptyResolved: w('No done comments.', 'Aucun commentaire terminé.'),
   // Read out while the first read of the comments has not settled (placeholders show, never an empty list).
   loadingComments: w('Loading comments', 'Chargement des commentaires'),
+  sendKept: w('That comment could not be sent. It comes back once you finish this one.',
+    'Ce commentaire n’a pas pu être envoyé. Il reviendra quand tu auras terminé celui-ci.'),
   saveError: w('Could not save that change. Try again.', 'Impossible d’enregistrer ce changement. Réessaie.'),
   deletePartial: w('Some comments could not be deleted. Try again.', 'Certains commentaires n’ont pas pu être supprimés. Réessaie.'),
   // An agent's input ask (Needs input): the answer goes back as a reply.

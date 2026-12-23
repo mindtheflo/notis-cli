@@ -584,9 +584,9 @@ function PassageCommentBox({ comments }: { comments: PassageCommentController })
     <NewCommentFrame controller={controller}
       label={label ? `${controller.say('newCommentText')} · ${pick(label, controller.locale)}` : controller.say('newCommentText')}
       quote={draft.quote} place={null} where={`${draft.field}:${draft.quote}`} body={body} setBody={setBody} files={files}
-      failed={comments.failed} sending={comments.sending} draftKey={draftKey}
+      failed={comments.failed} quiet={comments.failed} draftKey={draftKey}
       cancel={() => { comments.cancelDraft(); setBody(''); }}
-      save={(text, uploaded) => comments.send(text, uploaded)} />
+      save={(text, uploaded, uploads) => comments.send(text, uploaded, uploads)} />
   );
 }
 

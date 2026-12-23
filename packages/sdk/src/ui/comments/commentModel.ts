@@ -379,9 +379,11 @@ export function commentThreads(comments: readonly CommentRecord[], anchors: read
     byRoot.set(comment.thread, [...(byRoot.get(comment.thread) ?? []), comment]);
   }
   const created = (comment: CommentRecord) => commentTimeOf(comment.createdAt) || 0;
+  // A reply still being saved reads this device's clock: it comes after the saved ones whatever that clock says.
+  const unsaved = (comment: CommentRecord) => Number(comment.recordKey.startsWith('draft-'));
   return roots.map(root => ({
     root,
-    replies: [...(byRoot.get(root.recordKey) ?? [])].sort((a, b) => created(a) - created(b)),
+    replies: [...(byRoot.get(root.recordKey) ?? [])].sort((a, b) => unsaved(a) - unsaved(b) || created(a) - created(b)),
     anchor: commentAnchorOf(root, anchors),
   })).sort((a, b) => (a.anchor?.order ?? 999) - (b.anchor?.order ?? 999) || created(a.root) - created(b.root));
 }

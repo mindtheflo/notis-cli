@@ -26,10 +26,14 @@ import { useEscapeLayer, useToolkitLocale } from '../engine/hooks';
 import {
   applyCommentPatches, clipCommentAnswer, commentAttachmentList, commentChangesSince, commentDigest, commentFromRow,
   commentThreads, commentTimeOf, inCommentScope, isCommentOnAnchor, newCommentId, writeCommentClipboard,
-  type CommentAnchor, type CommentDigestOptions, type CommentGroup, type CommentMode,
+  type CommentAnchor, type CommentAttachment, type CommentDigestOptions, type CommentGroup, type CommentMode,
   type CommentPassage, type CommentPatch, type CommentRecord, type CommentScope, type CommentThread,
 } from './commentModel';
-import { commentDraftKey, forgetCommentDraft, hasDraftContent, readCommentDraft, writeCommentDraft } from './commentDrafts';
+import {
+  commentDraftKey, forgetCommentDraft, hasDraftContent, holdCommentSend, listenCommentDraft, readCommentDraft, registerCommentOwner,
+  returnCommentSend, returnedParts, savedCommentSend, takeReturnedSend, writeCommentDraft,
+  type CommentPart, type StoredCommentSend,
+} from './commentDrafts';
 import { commentCopiedWords, commentWords, type CommentWordKey, type CommentWords } from './commentWords';
 import { inheritedCommentState, useCommentHandover } from './handover';
 import { useSyncHeldAnswers } from './heldAnswers';
@@ -43,7 +47,7 @@ import {
   clearReviewRunPinnedTarget, pinReviewRunTarget, releaseReviewRunKept, releaseReviewRunKeptExcept,
   reviewRunAnswered, reviewRunKept, reviewRunPinnedTarget, reviewRunRevisited, useReviewRunAnswered,
 } from './reviewRun';
-import { useCommentRouting, withPickMention, type CommentRouting } from './useCommentRouting';
+import { useCommentRouting, withPickMention, type CommentNewTo, type CommentRouting } from './useCommentRouting';
 
 /** Which threads the pane lists: the current anchor's, or every thread in the scope. */
 export type CommentAnchorFilter = 'anchor' | 'all';
@@ -64,6 +68,8 @@ export interface CommentDraftPin {
   anchorKey: string | null; x: number | null; y: number | null; w: number | null; h: number | null;
   items?: readonly CommentAnchor[] | null; time?: number | null;
   text?: CommentPassage | null;
+  /** It could not be saved and came back by itself: its box never takes the caret from where the person is now. */
+  returned?: boolean;
 }
 
 /** The zone being dragged on an anchor, 0 to 1 of its size. */
@@ -92,13 +98,26 @@ export interface CommentFile {
 /** Whether new comments and replies can carry pictures and files. */
 export type CommentAttachMode = 'on' | 'off' | 'checking';
 
+/**
+ * The box a comment is sent from. It is emptied as the comment is sent, and what could not be saved comes back to it
+ * (`commentDrafts`).
+ */
+export interface CommentSendFrom {
+  /** The key of its draft. */
+  box: string;
+  /** Files it holds that are not uploaded yet: they show with the comment and go up behind it. */
+  uploads?: readonly File[];
+  /** Who brings a new comment that failed back to its box (`registerCommentOwner`); the controller itself by default. */
+  owner?: object;
+}
+
 export interface CommentActions {
   /**
    * Adds a reply, with the files already uploaded for it. It answers `answers` (an input ask on the first comment or a
    * reply, or a check or choice the person pressed Other on), else the latest open input ask in the thread; an archived thread stays archived (the server brings it back
    * when a reply waits for someone). True once saved.
    */
-  reply(thread: CommentThread, body: string, files?: readonly CommentFile[], answers?: CommentRecord): Promise<boolean>;
+  reply(thread: CommentThread, body: string, files?: readonly CommentFile[], answers?: CommentRecord, from?: CommentSendFrom): Promise<boolean>;
   /** Answers a check or choice ask with one of its options. The answer shows at once; true once saved, false when refused. */
   answer(root: CommentRecord, answer: string): Promise<boolean>;
   /** Whether an answer to this question is on its way: set at once, so a second key in the same instant sends none. */
@@ -129,6 +148,8 @@ export interface CommentActions {
 }
 
 export interface UseCommentsOptions {
+  /** A new comment is being written outside this controller (on a passage): one that failed waits for it. */
+  writing?: boolean;
   /**
    * The page (record) the comments belong to: they are read from and written on it. Default: the page the host shows
    * (`spaceComments.page`), else the Space home. Null: the Space home, which lists every comment of the Space grouped
@@ -347,12 +368,13 @@ export interface CommentController extends CommentActions {
    */
   unplacePin?(): void;
   /** Saves the new comment with the files already uploaded for it. True once saved. */
-  sendNew(body: string, files?: readonly CommentFile[]): Promise<boolean>;
+  sendNew(body: string, files?: readonly CommentFile[], uploads?: readonly File[]): Promise<boolean>;
   /**
    * Saves a new thread on `place` (a passage's own box), selects it and links it to where it goes. The new comment's
    * id once saved, else null (the failure toast showed).
    */
-  sendAt(place: CommentDraftPin, body: string, files?: readonly CommentFile[]): Promise<string | null>;
+  sendAt(place: CommentDraftPin, body: string, files?: readonly CommentFile[],
+    from?: CommentSendFrom & { place: unknown }): Promise<string | null>;
 
   /** @deprecated Delete happens at once with Undo (SPC-133): always null. */
   deleting: CommentRecord | null;
@@ -535,6 +557,40 @@ export function commentDraftOfAnchor(anchor: SpaceCommentAnchor, anchors: readon
 /** The files of a comment as the store takes them back. */
 function sentFiles(files: readonly CommentFile[]): SpaceCommentFile[] {
   return files.map(file => ({ path: file.path ?? '', name: file.name, type: file.type ?? '', size: file.size ?? 0, url: file.url || null }));
+}
+
+/** A file on its way, as its comment shows it before the server has it: its own bytes, under a local address. */
+function localAttachments(files: readonly File[]): CommentAttachment[] {
+  if (typeof URL.createObjectURL !== 'function') return [];
+  return files.map(file => ({ name: file.name, label: file.name.replace(/\.[a-z0-9]{1,8}$/i, '').trim() || file.name,
+    url: URL.createObjectURL(file), image: file.type.startsWith('image/') }));
+}
+
+interface CommentUploadOptions { onProgress?(sent: number, total: number): void; signal?: AbortSignal }
+
+async function uploadOne(transport: SpaceCommentsTransport | undefined, file: File, upload: CommentUploadOptions = {}): Promise<CommentFile> {
+  if (!transport?.upload) throw new SpaceFileError('Files cannot be attached here.', 'space_file_write_required');
+  const result = await transport.upload({ file, name: file.name, requestId: newCommentId(),
+    onProgress: upload.onProgress, signal: upload.signal });
+  return { name: result.name, url: result.url ?? '', previewUrl: result.previewUrl ?? null, path: result.path,
+    type: result.type, size: result.size };
+}
+
+async function uploadAll(transport: SpaceCommentsTransport, files: readonly File[]): Promise<CommentFile[]> {
+  const uploaded: CommentFile[] = [];
+  for (const file of files) uploaded.push(await uploadOne(transport, file));
+  return uploaded;
+}
+
+/** The last reply on its way in each thread: the next one waits for it, so they are saved in the order they were sent. */
+const repliesOnTheirWay = new Map<string, Promise<boolean>>();
+/** A reply not sent because the one before it was not saved: they come back to the box together. */
+const HELD_BACK = Symbol('held back');
+
+/** Whether a send ended without the server saying what became of it (no answer in time, the network, a server error). */
+function outcomeUnknown(error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status;
+  return typeof status === 'number' ? status >= 500 || status === 408 : !errorCode(error);
 }
 
 /** The error a failed write rejects with, for the console. */
@@ -826,7 +882,7 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   });
   const linkNew = routing.linkNew;
   const rereadLinks = routing.reread;
-  const { pendingMention, clearMention } = routing;
+  const { pendingMention, clearMention, giveMention, takeNew, giveNew } = routing;
 
   const checkpoint = useMemo(() => {
     const saved = scope?.checkpoint ?? null;
@@ -915,6 +971,8 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   const [threadKey, setThreadKey] = useState<string | null>(handed?.threadKey ?? null);
   // An answered card kept listed under "Waiting for you" leaves once another card is selected (or none is): never when
   // the pane first draws, so a second pane opening leaves the first one's card in place.
+  const threadKeyRef = useRef(threadKey);
+  threadKeyRef.current = threadKey;
   const shownKey = useRef(threadKey);
   useEffect(() => {
     if (shownKey.current === threadKey) return;
@@ -924,7 +982,7 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   }, [threadKey]);
   // A new comment being written outlives the pane (another Space, a page over the view): its pin comes back with the
   // text and files its box kept (`commentDrafts`), and a draft with nothing in it does not.
-  const newDraftKey = commentDraftKey(draftScope, 'new');
+  const newDraftKey = commentDraftKey(draftScope, 'new')!;
   const restoredPin = (key: string | null): CommentDraftPin | null => {
     const stored = readCommentDraft(key);
     return hasDraftContent(stored) && stored?.place ? stored.place as CommentDraftPin : null;
@@ -962,6 +1020,24 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   const [toolBar, setToolBar] = useState(false);
   const [copying, setCopying] = useState(false);
   const commenting = commentMode === 'point' || commentMode === 'box';
+
+  // A new comment that could not be saved comes back with its place, its text, its files and who it goes to, once no
+  // other new comment is being placed or written: that one is never replaced under the person's hands.
+  const owner = useRef({}).current;
+  useEffect(() => registerCommentOwner(owner, newDraftKey), [owner, newDraftKey]);
+  const writing = Boolean(draftPin || commentMode || options.writing);
+  const writingRef = useRef(writing);
+  writingRef.current = writing;
+  const [returned, setReturned] = useState(0);
+  useEffect(() => listenCommentDraft(newDraftKey, () => setReturned(count => count + 1)), [newDraftKey]);
+  useEffect(() => {
+    if (writing) return;
+    const back = takeReturnedSend(newDraftKey, owner);
+    if (!back) return;
+    if (back.to) giveNew?.(back.to as CommentNewTo);
+    setDraftPin({ ...back.place as CommentDraftPin, returned: true });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [writing, newDraftKey, returned]);
 
   // No anchors or no selected anchor: the anchor filter would hide anchored/items threads, so show every thread on the page.
   const effectiveFilter: CommentAnchorFilter = anchors.length && anchorKey != null ? filter : 'all';
@@ -1230,32 +1306,52 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   /** Shows a new comment at once and saves it: a thread's first comment, or a reply. The stored row, or false. */
   const create = useCallback(async (input: {
     body: string; reply?: { root: CommentRecord; answerTo: string | null }; place?: CommentDraftPin | null;
-    files?: readonly CommentFile[];
+    files?: readonly CommentFile[]; mention?: string | null; from?: CommentSendFrom & { place?: unknown; to?: unknown };
+    /** One of the comments its box holds, sent by itself (`returnedParts`). */
+    part?: CommentPart<CommentFile>;
+    /** All of what a new comment's box holds, when `body` is only its first part: shown, and kept, until that is saved. */
+    whole?: Pick<StoredCommentSend, 'text' | 'files' | 'hostFiles'>;
+    /** It was not written in the box at `from.box`, which keeps what it holds. */
+    beside?: boolean;
   }): Promise<SpaceCommentRow | false> => {
     const transport = hostRef.current;
     if (!transport) return false;
     // Send stays off until the viewer is known; nothing is written under another name meanwhile.
     if (!canWrite) { console.warn('[comments] the viewer is not known yet: nothing was sent'); return false; }
     const files = transport.upload ? input.files ?? [] : [];
+    const uploads = transport.upload ? input.from?.uploads ?? [] : [];
     const at = new Date().toISOString();
-    const requestId = newCommentId();
-    const tempKey = `draft-${requestId}`;
     const where = input.reply ? null : commentAnchorOfDraft(input.place);
     // The agent outside Notis or the person the pill names (a pick, Flo 2026-12-06): its @ goes in front of the words.
     const mentionRoot = input.reply ? input.reply.root.recordKey : null;
-    const mention = pendingMention?.(mentionRoot) ?? null;
+    const mention = input.mention !== undefined ? input.mention : pendingMention?.(mentionRoot) ?? null;
     const body = mention ? withPickMention(input.body, mention) : input.body;
     const root = input.reply?.root ?? null;
+    // It goes with this reply: one sent before this one is saved carries it no more.
+    if (mention && mentionRoot) clearMention?.(mentionRoot);
+    // The box is free from here on. The same comment sent again after a failure keeps its request id, so one the server
+    // saved without its answer reaching us is never written twice.
+    const box = input.from?.box ?? null;
+    const { part, whole } = input;
+    const answerTo = input.reply?.answerTo ?? null;
+    const own = { text: input.body, hostFiles: input.from?.uploads, ...(part ? { files: part.chips } : {}) };
+    const requestId = box ? holdCommentSend(box, { id: part?.again?.id ?? newCommentId(), owner: input.from?.owner ?? owner,
+      ...(whole ? { ...whole, own } : own), answerTo, unsure: part?.again?.unsure, place: input.from?.place, to: input.from?.to,
+      signature: part?.again?.signature ?? JSON.stringify([root ? root.recordKey : [pageKey, where], body, answerTo,
+        files.map(file => file.path ?? file.url), uploads.map(file => [file.name, file.size, file.lastModified])]),
+    }, input.beside) : newCommentId();
+    const tempKey = `draft-${requestId}`;
+    const local = localAttachments(uploads);
     const comment: CommentRecord = {
-      id: tempKey, recordKey: tempKey, revision: 0, body,
+      id: tempKey, recordKey: tempKey, revision: 0, body: whole ? `${body}\n${whole.text.slice(input.body.length).trim()}`.trim() : body,
       scopeIds: root ? [...root.scopeIds] : pageKey ? [pageKey] : [],
       anchorIds: root ? [...root.anchorIds] : [...(where?.anchor_keys ?? [])],
       thread: root ? root.recordKey : '', author: me,
       x: where?.x ?? null, y: where?.y ?? null, w: where?.w ?? null, h: where?.h ?? null,
       status: 'Open', needs: 'none', options: [], answer: '', answeredAt: null,
       change: root ? 'replied' : 'created', changedAt: at, example: false, createdAt: at,
-      attachments: commentAttachmentList(files.map(file => ({ name: file.name, url: file.previewUrl || file.url }))),
-      time: where?.time_start ?? null, answerTo: input.reply?.answerTo ?? null,
+      attachments: [...commentAttachmentList(files.map(file => ({ name: file.name, url: file.previewUrl || file.url }))), ...local],
+      time: where?.time_start ?? null, answerTo,
       createdByYou: true, createdBy: viewer?.id ?? null,
       mode: where?.mode ?? root?.mode ?? 'page',
       passage: where?.mode === 'text' && where.quote
@@ -1263,28 +1359,59 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
       view,
     };
     setDrafts(current => [...current, { comment }]);
+    const thread = root?.recordKey ?? null;
+    const before = thread ? repliesOnTheirWay.get(thread) : undefined;
+    let settle: (saved: boolean) => void = () => {};
+    const mine = new Promise<boolean>(resolve => { settle = resolve; });
+    if (thread) repliesOnTheirWay.set(thread, mine);
+    let saved = false;
+    let unsure = false;
     try {
-      let row: SpaceCommentRow;
-      if (input.reply) {
-        row = await transport.reply({ root_id: input.reply.root.recordKey, body,
-          ...(input.reply.answerTo ? { answer_to: input.reply.answerTo } : {}),
-          ...(files.length ? { attachments: sentFiles(files) } : {}), request_id: requestId });
-      } else {
+      const uploaded = uploads.length ? uploadAll(transport, uploads) : null;
+      uploaded?.catch(() => undefined);
+      if (before && !await before) throw HELD_BACK;
+      const attached = sentFiles(uploaded ? [...files, ...await uploaded] : files);
+      const send = () => {
+        if (root) {
+          return transport.reply({ root_id: root.recordKey, body, ...(answerTo ? { answer_to: answerTo } : {}),
+            ...(attached.length ? { attachments: attached } : {}), request_id: requestId });
+        }
         const insert: SpaceCommentInsert = { ...where!, page_key: pageKey, view, body,
-          ...(files.length ? { attachments: sentFiles(files) } : {}), request_id: requestId };
-        row = await transport.insert(insert);
+          ...(attached.length ? { attachments: attached } : {}), request_id: requestId };
+        return transport.insert(insert);
+      };
+      let row: SpaceCommentRow;
+      try {
+        row = await send();
+      } catch (error) {
+        // The server may have saved it and only its answer was lost: it goes once more under the same id, which writes it
+        // once, before it goes back to the box or the next one of its thread goes.
+        if (!outcomeUnknown(error)) throw error;
+        unsure = true;
+        row = await send();
       }
       keep(row);
-      // A new comment's @ is forgotten when it is linked (linkNew); a reply's here.
-      if (mention && mentionRoot) clearMention?.(mentionRoot);
+      saved = true;
+      if (box) savedCommentSend(box, requestId);
       return row;
     } catch (error) {
-      fail(error);
+      if (mention && mentionRoot) giveMention?.(mentionRoot, mention);
+      if (error !== HELD_BACK) {
+        // A new comment that failed while another is being written waits for that one: the toast says so.
+        if (box && !root && writingRef.current) {
+          console.warn('[comments] write failed', errorCode(error) || error);
+          notify(words.sendKept, { tone: 'danger' });
+        } else fail(error);
+      }
+      if (box) returnCommentSend(box, requestId, unsure);
       return false;
     } finally {
+      settle(saved);
+      if (thread && repliesOnTheirWay.get(thread) === mine) repliesOnTheirWay.delete(thread);
       setDrafts(current => current.filter(draft => draft.comment.recordKey !== tempKey));
+      for (const file of local) URL.revokeObjectURL(file.url);
     }
-  }, [canWrite, pageKey, view, me, viewer?.id, keep, fail, pendingMention, clearMention]);
+  }, [canWrite, pageKey, view, me, viewer?.id, keep, fail, pendingMention, clearMention, giveMention, owner, notify, words]);
 
   // Rights (SPC-128): your own comments; a whole thread or someone else's comment needs Space edit rights.
   const own = useCallback((comment: CommentRecord) => Boolean(viewer) && !comment.recordKey.startsWith('draft-')
@@ -1336,39 +1463,59 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
     });
   }, [canDelete, write, notify, words, undoing]);
 
+  /** Sends one reply. `answered`: the questions the replies sent just before it answer. */
+  const sendReply = useCallback(async (thread: CommentThread, body: string, files: readonly CommentFile[], answers: CommentRecord | undefined,
+    from: CommentSendFrom | undefined, part?: CommentPart<CommentFile>, last = true, answered: ReadonlySet<string> = new Set()) => {
+    const { root } = thread;
+    const names = [...files, ...from?.uploads ?? []].map(file => file.name);
+    const at = new Date().toISOString();
+    // The reply answers the question it was written for (`answers`: an input ask, or a check or choice after Other),
+    // else the latest open input ask in the thread: the first comment's, or an agent reply's.
+    const unanswered = (item: CommentRecord) => !item.answer && item.status !== 'Deleted' && !item.recordKey.startsWith('draft-')
+      && !answered.has(item.recordKey);
+    const open = (item: CommentRecord) => item.needs === 'input' && unanswered(item);
+    const asks = answers && answers.needs !== 'none' && unanswered(answers) ? answers
+      : [...thread.replies].reverse().concat(root).find(open);
+    // One sent again answers what it answered the first time, whatever the thread asks now.
+    const again = part?.again;
+    const asking = again ? [root, ...thread.replies].find(item => item.recordKey === again.answerTo && unanswered(item)) : asks;
+    const answer = asking ? clipCommentAnswer(body.trim() || names.join(', ')) : null;
+    // The one reply names the ask in `answer_to`: the server records it as the ask's answer, sends it to the asking
+    // agent's thread only (never the comment thread's first link, W1) and re-arms nobody's waiting inbox with it (W3).
+    // The ask shows its answer at once.
+    if (asking && answer != null) {
+      setPatches(current => ({ ...current, [asking.recordKey]: {
+        fields: { ...(current[asking.recordKey]?.fields ?? {}), answer, answeredAt: at }, revision: null } }));
+    }
+    const row = await create({ body: body.trim(), files, from, part,
+      reply: { root, answerTo: again ? again.answerTo ?? null : asking && answer != null ? asking.recordKey : null },
+      // The agent or person picked for this message goes with the newest words.
+      ...(last ? {} : { mention: null }) });
+    if (asking && answer != null) {
+      setPatches(current => {
+        const patch = current[asking.recordKey];
+        if (!patch) return current;
+        const next = { ...current };
+        if (row) next[asking.recordKey] = { ...patch, revision: (asking.revision ?? 0) + 1 }; else delete next[asking.recordKey];
+        return next;
+      });
+      if (row) void refetchRef.current();
+    }
+    // The wake may now start the thread this reply goes to: read where it goes again until it names it (K30).
+    if (row) rereadLinks(root.recordKey);
+    return Boolean(row);
+  }, [create, rereadLinks]);
+
   const actions: CommentActions = useMemo(() => ({
-    reply: async (thread, body, files = [], answers) => {
-      const { root } = thread;
-      if (root.recordKey.startsWith('draft-') || (!body.trim() && !files.length)) return false;
-      const at = new Date().toISOString();
-      // The reply answers the question it was written for (`answers`: an input ask, or a check or choice after Other),
-      // else the latest open input ask in the thread: the first comment's, or an agent reply's.
-      const unanswered = (item: CommentRecord) => !item.answer && item.status !== 'Deleted' && !item.recordKey.startsWith('draft-');
-      const open = (item: CommentRecord) => item.needs === 'input' && unanswered(item);
-      const asking = answers && answers.needs !== 'none' && unanswered(answers) ? answers
-        : [...thread.replies].reverse().concat(root).find(open);
-      const answer = asking ? clipCommentAnswer(body.trim() || files.map(file => file.name).join(', ')) : null;
-      // The one reply names the ask in `answer_to`: the server records it as the ask's answer, sends it to the asking
-      // agent's thread only (never the comment thread's first link, W1) and re-arms nobody's waiting inbox with it (W3).
-      // The ask shows its answer at once.
-      if (asking && answer != null) {
-        setPatches(current => ({ ...current, [asking.recordKey]: {
-          fields: { ...(current[asking.recordKey]?.fields ?? {}), answer, answeredAt: at }, revision: null } }));
-      }
-      const row = await create({ body: body.trim(), reply: { root, answerTo: asking && answer != null ? asking.recordKey : null }, files });
-      if (asking && answer != null) {
-        setPatches(current => {
-          const patch = current[asking.recordKey];
-          if (!patch) return current;
-          const next = { ...current };
-          if (row) next[asking.recordKey] = { ...patch, revision: (asking.revision ?? 0) + 1 }; else delete next[asking.recordKey];
-          return next;
-        });
-        if (row) void refetchRef.current();
-      }
-      // The wake may now start the thread this reply goes to: read where it goes again until it names it (K30).
-      if (row) rereadLinks(root.recordKey);
-      return Boolean(row);
+    reply: async (thread, body, files = [], answers, from) => {
+      if (thread.root.recordKey.startsWith('draft-') || (!body.trim() && !files.length && !from?.uploads?.length)) return false;
+      // One that came back and that the server may hold goes again as it was, then what was written after it.
+      const parts = from ? returnedParts(from.box, body.trim(), files, from.uploads ?? []) : null;
+      if (!parts) return sendReply(thread, body, files, answers, from);
+      const answered = new Set(parts.flatMap(part => part.again?.answerTo ?? []));
+      const sent = parts.map((part, index) => sendReply(thread, part.text, part.files, answers,
+        { ...from!, uploads: part.uploads }, part, index === parts.length - 1, part.again ? undefined : answered));
+      return (await Promise.all(sent)).every(Boolean);
     },
     answer: (root, answer) => {
       const key = root.recordKey;
@@ -1406,7 +1553,7 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
       return copied;
     },
     notify: text => notify(text),
-  }), [create, write, notify, writeStatus, words, undoing, remove, canEdit, rereadLinks]);
+  }), [sendReply, write, notify, writeStatus, words, undoing, remove, canEdit]);
 
   const shownToaster = useMemo<ToastController>(() => ({ ...toaster, notify }), [toaster, notify]);
 
@@ -1563,29 +1710,44 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
     };
   }, [commenting, commentMode, canDragZone, placePin, endDrag]);
 
-  const sendAt = useCallback(async (place: CommentDraftPin, body: string, files: readonly CommentFile[] = []) => {
-    if (!body.trim() && !files.length) return null;
-    const row = await create({ body: body.trim(), place, files });
-    if (!row) return null;
+  const sendAt = useCallback(async (place: CommentDraftPin, body: string, files: readonly CommentFile[] = [],
+    from?: CommentSendFrom & { place: unknown }) => {
+    if (!body.trim() && !files.length && !from?.uploads?.length) return null;
+    // Who it goes to is read now: the next new comment may be started, and sent elsewhere, before this one is saved.
+    const to = takeNew?.();
+    const selected = threadKeyRef.current;
+    // One that came back and that the server may hold goes again as it was; what was written after it follows as a reply.
+    const [part, ...rest] = (from && returnedParts(from.box, body.trim(), files, from.uploads ?? [])) || [];
+    const row = await create({ body: part?.text ?? body.trim(), place, files: part?.files ?? files, mention: to?.mention, part,
+      ...(rest.length ? { whole: { text: body.trim(), files: [part!, ...rest].flatMap(item => item.chips), hostFiles: from!.uploads } } : {}),
+      ...(from ? { from: { ...from, ...(part ? { uploads: part.uploads } : {}), to } } : {}) });
+    if (!row) {
+      if (to && !from) giveNew?.(to);
+      return null;
+    }
     // The item shown may have changed while the comment was written: the sent thread stays in the list (SPC-463).
     if (anchorsRef.current.length && !isCommentOnAnchor(row.anchor_keys ?? [], anchorKeyRef.current, anchorsRef.current)) {
       setFilter('all');
     }
-    setThreadKey(row.id);
+    // It is selected, unless the person went to another thread or started another comment while it was saved.
+    if (!writingRef.current) setThreadKey(current => current === selected ? row.id : current);
     // The new comment thread goes to the thread picked with the chip or @, else the best match (SPC-117).
-    void linkNew(row.id);
+    void linkNew(row.id, to);
+    for (const item of rest) {
+      void create({ body: item.text, reply: { root: commentFromRow(row), answerTo: null }, files: item.files, mention: null,
+        part: item, beside: true, from: { box: commentDraftKey(draftScope, `reply:${row.id}`)!, uploads: item.uploads } });
+    }
     return row.id;
-  }, [create, linkNew]);
+  }, [create, linkNew, takeNew, giveNew, draftScope]);
 
-  const sendNew = useCallback(async (body: string, files: readonly CommentFile[] = []) => {
+  const sendNew = useCallback(async (body: string, files: readonly CommentFile[] = [], uploads: readonly File[] = []) => {
     const pin = draftPin;
-    if (!pin || (!body.trim() && !files.length)) return false;
-    const id = await sendAt(pin, body, files);
-    if (!id) return false;
-    setDraftPin(null);
-    setThreadKey(id);
-    return true;
-  }, [draftPin, sendAt]);
+    if (!pin || !hostRef.current || !canWrite || (!body.trim() && !files.length && !uploads.length)) return false;
+    const sent = sendAt(pin, body, files, { box: newDraftKey, uploads, place: pin });
+    // The box goes as the comment is sent: the next one can be placed while this one is saved.
+    setDraftPin(current => current === pin ? null : current);
+    return Boolean(await sent);
+  }, [draftPin, sendAt, canWrite, newDraftKey]);
 
   const setCommenting = useCallback((on: boolean) => {
     if (on) { setDraftPin(null); setPointDragAllowed(true); }
@@ -1638,16 +1800,7 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   const attach: CommentAttachMode = canUpload ? 'on' : 'off';
   const maxFileBytes = typeof host?.maxFileBytes === 'number' && host.maxFileBytes > 0 ? host.maxFileBytes : SPACE_FILE_MAX_BYTES;
 
-  const uploadFile = useCallback(async (file: File, upload: {
-    onProgress?(sent: number, total: number): void; signal?: AbortSignal;
-  } = {}): Promise<CommentFile> => {
-    const transport = hostRef.current;
-    if (!transport?.upload) throw new SpaceFileError('Files cannot be attached here.', 'space_file_write_required');
-    const result = await transport.upload({ file, name: file.name, requestId: newCommentId(),
-      onProgress: upload.onProgress, signal: upload.signal });
-    return { name: result.name, url: result.url ?? '', previewUrl: result.previewUrl ?? null, path: result.path,
-      type: result.type, size: result.size };
-  }, []);
+  const uploadFile = useCallback((file: File, upload: CommentUploadOptions = {}) => uploadOne(hostRef.current, file, upload), []);
 
   const canTranscribe = Boolean(host?.transcribe) && canUpload;
   const transcribe = useMemo(() => (canTranscribe ? async (audio: Blob) => {
