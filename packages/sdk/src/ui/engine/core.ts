@@ -39,6 +39,16 @@ export function detectPlatform(): Platform {
   return /mac|iphone|ipad|ipod/i.test(name) ? 'mac' : 'other';
 }
 
+/**
+ * True on an iPhone or iPad at any width, in Safari, a Home Screen app or the Notis app. An iPad asks for desktop
+ * pages and calls itself a Mac there; no Mac has a touch screen.
+ */
+export function isAppleTouchDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const agent = navigator.userAgent || '';
+  return /iPhone|iPad|iPod/i.test(agent) || (/Macintosh/i.test(agent) && navigator.maxTouchPoints > 1);
+}
+
 export function detectLocale(): Locale {
   if (typeof document === 'undefined') return 'en';
   // The page language set by the host on <html>.

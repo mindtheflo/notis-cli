@@ -1,4 +1,4 @@
-export { ESCAPE_PRIORITY, SEQUENCE_TIMEOUT_MS, KeyboardEngineCore, detectLocale, detectPlatform } from './core';
+export { ESCAPE_PRIORITY, SEQUENCE_TIMEOUT_MS, KeyboardEngineCore, detectLocale, detectPlatform, isAppleTouchDevice } from './core';
 export { NotisKeyClash, ROOT_OWNER, ShortcutRegistry } from './registry';
 export type { DefineOwnerOptions, RegisteredShortcut, RegistryOptions } from './registry';
 export { getSharedInstance } from './instance';

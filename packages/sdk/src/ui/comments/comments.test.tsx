@@ -963,6 +963,32 @@ test('CommentPane: a reply sends on Enter, Shift+Enter keeps writing, and an arc
   assert.equal(stored.page_key, PAGE, 'the reply is on its thread\'s page');
 });
 
+test('CommentPane: on an iPad the return key adds a line to a reply, and Cmd+Enter or Send sends it', async () => {
+  const nav = dom.window.navigator;
+  Object.defineProperty(nav, 'userAgent', { configurable: true,
+    value: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15' });
+  Object.defineProperty(nav, 'maxTouchPoints', { configurable: true, value: 5 });
+  try {
+    const calls: Call[] = [];
+    await mount(<Harness {...base} />, fakeRuntime(ROWS, calls));
+    const field = () => doc.querySelector('[data-thread="c1"] textarea') as HTMLTextAreaElement;
+    await type(field(), 'First line');
+    const press = new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, composed: true });
+    await act(async () => { field().dispatchEvent(press); });
+    await settle();
+    assert.equal(press.defaultPrevented, false, 'the field takes the key and writes the new line');
+    assert.equal(writes(calls, 'reply').length, 0, 'the return key sends nothing');
+    await key(field(), 'Enter', { meta: true });
+    assert.deepEqual(writes(calls, 'reply').map(call => call.input.body), ['First line']);
+    await type(field(), 'Second reply');
+    await click(doc.querySelector('[data-thread="c1"] .nui-comment-compose button[aria-label="Send"]')!);
+    assert.deepEqual(writes(calls, 'reply').map(call => call.input.body), ['First line', 'Second reply']);
+  } finally {
+    delete (nav as { userAgent?: string }).userAgent;
+    delete (nav as { maxTouchPoints?: number }).maxTouchPoints;
+  }
+});
+
 test('CommentPane: Archive with Undo and Z, E and Shift+E, and a failed write rolls back', async () => {
   const calls: Call[] = [];
   await mount(<Harness {...base} />, fakeRuntime(ROWS, calls));

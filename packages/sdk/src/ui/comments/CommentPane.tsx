@@ -22,7 +22,8 @@
  * Files: with an Attachments files column and a host that uploads (`runtime.spaceFiles`), a new comment and a reply take
  * pictures and files: paste, drop on the box or the paperclip (`commentFiles`). Otherwise the boxes take text only.
  *
- * Keyboard: Enter sends a reply or a new comment and Shift+Enter adds a line; Escape in an empty new comment drops it
+ * Keyboard: Enter sends a reply or a new comment and Shift+Enter adds a line (on an iPhone or iPad the return key adds
+ * a line too, and Send or Cmd+Enter sends); Escape in an empty new comment drops it
  * (with text, the first Escape leaves the field); Escape leaves a comment mode; a thread card selects with Enter; with
  * focus in the pane, E archives the focused thread and Shift+E unarchives it.
  */
@@ -36,7 +37,7 @@ import { ActionToast } from '../actions/ActionToast';
 import { Badge, Button, EmptyState } from '../blocks';
 import { Markdown } from '../../components/Markdown';
 import { AttachmentGallery, ImageViewer } from '../gallery';
-import { ESCAPE_PRIORITY, type KeyboardEngineCore } from '../engine/core';
+import { ESCAPE_PRIORITY, isAppleTouchDevice, type KeyboardEngineCore } from '../engine/core';
 import { useEngineCore, useEscapeLayer, useShortcutOwner } from '../engine/hooks';
 import { Icon } from '../icons';
 import { Keycap } from '../keycap/Keycap';
@@ -166,9 +167,13 @@ function stopButNumbers(event: { key: string; metaKey: boolean; ctrlKey: boolean
   event.stopPropagation();
 }
 
-/** Enter sends a comment; Shift+Enter, and Enter while composing an accented letter, add to the text. */
+/**
+ * Enter sends a comment; Shift+Enter, and Enter while composing an accented letter, add to the text. On an iPhone or
+ * iPad the return key adds a line, and Send or Cmd+Enter sends.
+ */
 export function sendsOnEnter(event: ReactKeyboardEvent<HTMLTextAreaElement>): boolean {
-  return event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing;
+  if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return false;
+  return event.metaKey || event.ctrlKey || !isAppleTouchDevice();
 }
 
 /** The answers an ask offers: the author's Options, or Looks good and Undo for a check without its own. */
