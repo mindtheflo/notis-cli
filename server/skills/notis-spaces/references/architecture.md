@@ -10,8 +10,8 @@ signed-in viewer read only what they already reach; Sites have none.
 Every database stays linked to at least one Space and has one main view. A link
 makes one resource reachable to that Space's Editors and those above; it is not
 a copy, and edits show through every link. A failed target never falls back to
-another authority. `LOCAL_NOTIS_MANAGE_SPACE` `list_members` shows who reaches a
-Space and how (read-only, refused inside Space views).
+another authority. `LOCAL_NOTIS_SPACE_SHARING` `read` shows who reaches a Space
+and how, with its Store places and Sites (refused inside Space views).
 
 ## Consequences to explain before acting
 
@@ -41,10 +41,15 @@ happens to data and links, then act within their authorization.
   pages and the databases only they link, with all rows and files. Skills and
   automations stay elsewhere or become standalone. `bin_entry_in_use` names a
   Space still using one of its records.
-- **Remove a member or leave** (Portal Share panel, no agent tool): the person
+- **Invite or share with the team** (`LOCAL_NOTIS_SPACE_SHARING` `invite`,
+  `set_team_access`): they become Editors of the Space and its sub-Spaces, and
+  reach the databases, Skills and automations it links. There is no view-only
+  role: offer a Site instead. `set_sub_space_access` off keeps sub-Spaces apart.
+- **Remove a member or leave** (`remove_member`, `leave`): the person
   loses the subtree. Keep a copy (default) gives them private copies of what
   they lose and relinks their own Spaces to them; otherwise those links become
-  unavailable. The owner hands ownership over before leaving.
+  unavailable. The owner hands ownership over
+  (`transfer_ownership`) before leaving; only the new owner can hand it back.
 - **Site** (`publish_site`, `update_site`, `unpublish_site`): anyone with the
   link, signed out, reaches only declared actions and read-only snapshots; paid
   reads bill the grant issuer. No agent, Skill, automation, upload or

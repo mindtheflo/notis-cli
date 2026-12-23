@@ -3,7 +3,7 @@ name: notis-spaces
 description: Build any app, web app, portal, dashboard, tracker, internal tool, or custom view inside Notis Spaces (default when the user asks to build an app or tool); explain Spaces, sharing, resource links and lifecycle; inspect a saved view with its current data; choose whether text, a view, a Notes note or a Space answers a request; or install or update a Space from the Store or a pasted Space share link (check it, ask, then install).
 mcp_resource: true
 mcp_skill: true
-mcp_tool_patterns: ["LOCAL_NOTIS_MANAGE_SPACE", "LOCAL_NOTIS_SPACE_VERSIONS", "LOCAL_NOTIS_DOCUMENT_VERSIONS", "LOCAL_NOTIS_FIND_VIEWS", "LOCAL_NOTIS_RENDER_VIEW", "LOCAL_NOTIS_SPACE_FUNCTIONS"]
+mcp_tool_patterns: ["LOCAL_NOTIS_MANAGE_SPACE", "LOCAL_NOTIS_SPACE_SHARING", "LOCAL_NOTIS_SPACE_VERSIONS", "LOCAL_NOTIS_DOCUMENT_VERSIONS", "LOCAL_NOTIS_FIND_VIEWS", "LOCAL_NOTIS_RENDER_VIEW", "LOCAL_NOTIS_SPACE_FUNCTIONS"]
 mcp_references: ["references/release.md", "references/architecture.md", "references/design.md", "references/sdk.md", "references/comments.md", "references/fixtures.md", "references/views.md", "references/memory.md", "references/troubleshooting.md", "references/reading.md", "references/context.md", "references/reports.md", "references/store.md"]
 ---
 
@@ -139,6 +139,11 @@ puts it online in one call. Send the `address` it returns, exactly as returned.
 Set only what they asked for; every other setting stays as it is. If the Space has
 a deployed view, look at it first with `notis views render <link> --view-as public`.
 Sub-Spaces go online with it: name them, or send `include_children: false`.
+
+Asked to invite someone, share with the team, remove a person, hand a Space over,
+stop sharing or connect a domain, do it yourself with `LOCAL_NOTIS_SPACE_SHARING`
+(`read` first: it returns every id). "Share it with" someone means an Editor on
+the same Space; "give them a copy" is a Store link; "put it online" is a Site.
 
 ## Install a shared Space
 
