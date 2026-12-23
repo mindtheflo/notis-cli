@@ -35,7 +35,7 @@ import { inheritedCommentState, useCommentHandover } from './handover';
 import { useSyncHeldAnswers } from './heldAnswers';
 import { COMMENT_FOCUS_PARAM, useCommentFocusParam } from './hostComments';
 import {
-  useCommentLaterAction, useCommentThreadMarks, useCommentUsageLimitAction, useWaitingCommentThreads, type CommentThreadView,
+  useCommentLaterAction, useCommentThreadMarks, useCommentUsageLimitAction, useHostCommentThreads, useWaitingCommentThreads, type CommentThreadView,
 } from './hostPanel';
 import type { UsageLimitAction, UsageLimitSnooze } from './usageLimitTypes';
 import { measureCommentSurface, swallowNextClick, type CommentSurfaceMetrics } from './pageRoot';
@@ -183,8 +183,8 @@ export interface UseCommentsOptions {
   linkKey?: string | null;
   /**
    * Only these comment threads (the ids of their first comments): the others of the scope are not listed, counted or
-   * walked. For a host that shows a part of a Space's comments (those linked to one conversation). Default: every
-   * thread of the scope.
+   * walked. For a host that shows a part of a Space's comments (those linked to one conversation). Null: every thread
+   * of the scope. Default: the ones the host names for the page on screen (`setHostCommentThreads`), else every one.
    */
   only?: readonly string[] | null;
 }
@@ -738,7 +738,10 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   const urlFocus = useCommentFocusParam();
   const focusKey = options.focusKey === undefined ? urlFocus : options.focusKey;
   const linkKey = focusKey ?? options.linkKey ?? null;
-  const onlyThreads = options.only ?? null;
+  // The page was opened from a conversation: its pane lists that conversation's comments only (SPC-4840).
+  const hostThreads = useHostCommentThreads();
+  const hostNamed = options.only === undefined && hostThreads !== null;
+  const onlyThreads = hostNamed ? hostThreads : options.only ?? null;
   const onlyKey = onlyThreads ? onlyThreads.join('\n') : null;
   const readPage = readScope ? readScope.recordKey : null;
   // The Space home's own comments are few and the read by thread has no home of its own: they come as one list.
@@ -764,6 +767,8 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   const [drafts, setDrafts] = useState<CommentDraft[]>([]);
   // Rows the writes returned: shown until a list brings the same revision or a newer one.
   const [written, setWritten] = useState<Record<string, SpaceCommentRow>>({});
+  /** Every comment a write of this pane returned. */
+  const writtenHere = useRef(new Set<string>());
   const [busy, setBusy] = useState<Set<string>>(() => new Set());
   const [marker, setMarker] = useState<string | null>(null);
 
@@ -800,8 +805,10 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
     const listed = commentThreads(inScope, anchors).filter(thread => thread.root.status !== 'Deleted');
     if (onlyKey === null) return listed;
     const kept = new Set(onlyKey ? onlyKey.split('\n') : []);
-    return listed.filter(thread => kept.has(thread.root.recordKey));
-  }, [inScope, anchors, onlyKey]);
+    // A comment just written here shows at once: the host names it once its own read lists it.
+    return listed.filter(({ root }) => kept.has(root.recordKey)
+      || (hostNamed && (root.recordKey.startsWith('draft-') || writtenHere.current.has(root.recordKey))));
+  }, [inScope, anchors, onlyKey, hostNamed]);
   useSyncHeldAnswers(threads);
   const threadsRef = useRef(threads);
   threadsRef.current = threads;
@@ -1163,6 +1170,7 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   /** Keeps a row a write returned until the list shows it. */
   const keep = useCallback((row: SpaceCommentRow | null | undefined) => {
     if (!row || typeof row.id !== 'string') return;
+    writtenHere.current.add(row.id);
     setWritten(current => (current[row.id]?.revision ?? -1) > (row.revision ?? 0) ? current : { ...current, [row.id]: row });
   }, []);
 

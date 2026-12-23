@@ -107,7 +107,7 @@ export function useWaitingCommentCount(): number | null {
   return value;
 }
 
-// ---------- The Comments switch: Focus, Running, Later, All, Done (SPC-2170) ----------
+// ---------- Stores both sides read ----------
 
 /** A store both sides read: the value, set from anywhere, and a hook that follows it. */
 function sharedValue<T>(initial: T, same: (a: T, b: T) => boolean = Object.is) {
@@ -133,6 +133,22 @@ function sharedValue<T>(initial: T, same: (a: T, b: T) => boolean = Object.is) {
     },
   };
 }
+
+// ---------- Only one conversation's comments (SPC-4840) ----------
+
+const sameList = (a: readonly string[] | null, b: readonly string[] | null) =>
+  a === b || Boolean(a && b && a.length === b.length && a.every((id, index) => id === b[index]));
+const threadsStore = sharedValue<readonly string[] | null>(null, sameList);
+
+/**
+ * The only comment threads (their first comments' ids) the page's own pane lists, counts and walks: the page was opened
+ * on a comment from a conversation, which shows the same ones. Null: every thread of the page. A pane given its own
+ * `only` keeps that.
+ */
+export function setHostCommentThreads(ids: readonly string[] | null): void { threadsStore.set(ids); }
+export function useHostCommentThreads(): readonly string[] | null { return threadsStore.use(); }
+
+// ---------- The Comments switch: Focus, Running, Later, All, Done (SPC-2170) ----------
 
 /** The switch's positions, in its order. */
 export type CommentThreadView = 'focus' | 'running' | 'later' | 'all' | 'done';

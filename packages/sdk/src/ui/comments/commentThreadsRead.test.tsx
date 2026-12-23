@@ -18,7 +18,7 @@ import type { NotisRuntime } from '../../runtime';
 import { CommentPane, useComments, type CommentController, type UseCommentsOptions } from '.';
 import type { SpaceCommentRow, SpaceCommentsTransport, SpaceCommentThreadsAnswer, SpaceCommentThreadsInput } from '../../space';
 import { clearCommentDrafts } from './commentDrafts';
-import { setWaitingCommentThreads } from './hostPanel';
+import { setHostCommentThreads, setWaitingCommentThreads } from './hostPanel';
 import { resetReviewRunAnswered } from './reviewRun';
 import { clearCommentRoutingCache } from './useCommentRouting';
 import { commentRow, memoryCommentStore, type MemoryCommentStore } from '../../../design-system/runtime/memoryComments';
@@ -383,6 +383,32 @@ test('a pane given some threads reads those alone', async () => {
   assert.deepEqual(cards(), ['t7', 't4']);
   assert.equal(more(), null, 'there is no page to read: the threads are named');
   assert.equal(bounded.store.reads(), 0);
+});
+
+test('a page opened from a conversation lists only the threads the host names, and all of them once it names none (SPC-4840)', async () => {
+  const bounded = boundedHost(spaceRows(30));
+  const whole = wholeHost(spaceRows(30));
+  try {
+    for (const { runtime, name } of [{ runtime: bounded.runtime, name: 'by thread' }, { runtime: whole.runtime, name: 'whole pages' }]) {
+      await act(async () => { setHostCommentThreads(['t4', 't7']); });
+      await mount(<Harness scope={null} focusKey={null} />, runtime);
+      assert.deepEqual(cards(), ['t4'], name);
+      assert.deepEqual({ ...controller!.counts }, { open: 1, done: 1, all: 2 }, `${name}: the numbers count what is listed`);
+      // A comment written here shows at once, before the conversation's own read names it.
+      await act(async () => { await controller!.sendAt({ anchorKey: null, x: null, y: null, w: null, h: null }, 'New here'); });
+      await settle();
+      assert.equal(cards().length, 2, `${name}: the new comment is listed`);
+      await act(async () => { setHostCommentThreads(null); });
+      await settle();
+      assert.ok(cards().length >= 7, `${name}: every comment of the page shows again`);
+      // A pane given its own threads (a conversation's list) never follows the page's.
+      await act(async () => { setHostCommentThreads(['t7']); });
+      await mount(<Harness scope={null} only={['t8']} focusKey={null} />, runtime);
+      assert.deepEqual(cards(), ['t8'], `${name}: a pane's own threads stay`);
+      await mount(<Harness scope={null} only={null} focusKey={null} />, runtime);
+      assert.ok(cards().length >= 7, `${name}: a pane that asks for every thread too`);
+    }
+  } finally { await act(async () => { setHostCommentThreads(null); }); }
 });
 
 test('a host whose server cannot read by thread answers the whole Space, as before', async () => {

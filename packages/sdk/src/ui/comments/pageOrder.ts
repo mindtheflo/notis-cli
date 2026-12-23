@@ -16,6 +16,7 @@ import {
   type CommentOrder,
   type CommentThread,
 } from './commentModel';
+import { rememberPagePlaces } from './pagePlaces';
 import { measureCommentSurface, useCommentPageRoot } from './pageRoot';
 
 interface DomPlace {
@@ -41,6 +42,8 @@ export interface PageDomOrderOptions {
   fallbackCompare?: (a: CommentThread, b: CommentThread) => number;
   /** Thread record keys whose named-field passage is known to be gone/changed (skip `[data-passage-field]` fallback). */
   changedIds?: ReadonlySet<string>;
+  /** Filled with the threads found on the page: the order of the others is a guess. */
+  located?: Set<string>;
 }
 
 /** Whether `element` sits inside a hidden or put-away page (an earlier kept Space view). */
@@ -430,6 +433,7 @@ export function orderThreadsByPageDom(
   }
 
   assignVisualRanks(places);
+  for (const id of places.keys()) options?.located?.add(id);
 
   return [...threads].sort((a, b) => {
     const aWhole = isWholePageComment(a);
@@ -486,17 +490,22 @@ export function usePageOrderedThreads(
   const fallbackCompare = options?.fallbackCompare;
   const changedIds = options?.changedIds;
 
-  const ordered = useMemo(() => {
-    const domOpts = fallbackCompare || changedIds ? { fallbackCompare, changedIds } : undefined;
+  const { ordered, located } = useMemo(() => {
+    const located = new Set<string>();
     if (!useDom) {
-      if (order === 'page' && domOpts?.fallbackCompare) return orderThreadsByPageDom(threads, [], domOpts);
-      return orderCommentThreads(threads, order);
+      return { located, ordered: order === 'page' && fallbackCompare
+        ? orderThreadsByPageDom(threads, [], { fallbackCompare, changedIds }) : orderCommentThreads(threads, order) };
     }
     const roots = activeCommentPageRoots(document, pageRoot?.element ?? null);
-    return orderThreadsByPageDom(threads, roots, domOpts);
+    return { located, ordered: orderThreadsByPageDom(threads, roots, { fallbackCompare, changedIds, located }) };
     // domVersion triggers re-measurement when the Space DOM changes after async render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [threads, order, useDom, pageRoot?.element, domVersion, fallbackCompare, changedIds]);
+
+  // A list drawn away from this page (a conversation's comments) reads in the order seen here (SPC-4840).
+  useEffect(() => {
+    rememberPagePlaces(ordered.map(thread => thread.root.recordKey).filter(id => located.has(id)));
+  }, [ordered, located]);
 
   const latest = useRef({
     threads,

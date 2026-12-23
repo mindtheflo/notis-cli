@@ -3,6 +3,7 @@
 // Undo, delete and edit by the viewer's rights, where a thread goes, comment modes and the page tool bar.
 export * from './commentModel';
 export { activeCommentPageRoots, orderThreadsByPageDom } from './pageOrder';
+export { compareRememberedPlace, rememberPagePlaces, resetPagePlacesForTests } from './pagePlaces';
 export * from './commentWords';
 export * from './useComments';
 export {
@@ -22,7 +23,7 @@ export { commentGroupSlot, type CommentListOptions } from './paneParts';
 // What the host panel around a pane shares with it: the slots the pane leaves and the threads that wait for the viewer.
 export {
   COMMENT_PANE_SLOTS, hostComposerAvailable, hostUndoToast, listHostComposers, registerHostComposerHost,
-  registerHostUndoToast, setWaitingCommentCount,
+  registerHostUndoToast, setHostCommentThreads, setWaitingCommentCount, useHostCommentThreads,
   setWaitingCommentThreads, subscribeHostComposers, useWaitingCommentThreads, waitingCommentThreads,
   COMMENT_THREAD_VIEWS, COMMENT_VIEWS_ATTRIBUTE, commentThreadMarks, publishCommentPaneView, setCommentLaterAction,
   setCommentThreadMarks, setCommentUsageLimitAction, useCommentPaneView, useCommentThreadMarks, useCommentUsageLimitAction,
