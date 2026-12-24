@@ -14,7 +14,7 @@ const ROOT=resolve(dirname(fileURLToPath(import.meta.url)),'../..');
 const MAX_SHOWN_FIXTURE_CASES=256;
 // Credentialless worker + non-forwarding proxy own the offline boundary.
 // Source shares the Shadow host realm and may call only this fixture origin.
-const HOST_POLICY="default-src 'none'; script-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'self'; frame-src 'none'; frame-ancestors 'self'; form-action 'none'; base-uri 'none'";
+const HOST_POLICY="default-src 'none'; script-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'self'; frame-src 'none'; frame-ancestors 'self'; form-action 'none'; base-uri 'none'";
 
 function object(value) { return value && typeof value==='object' && !Array.isArray(value); }
 /** The declared params a list's filter reads (server shown_list_params); `{record}` reads the first record param. */
