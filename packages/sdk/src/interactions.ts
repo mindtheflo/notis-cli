@@ -55,6 +55,7 @@ export {
 export {
   TEXT_BOX_FOLD_DELAY_MS,
   TEXT_BOX_OUTSIDE_PARTS,
+  TEXT_BOX_SHRINKS_EVENT,
   TEXT_BOX_STATE_MS,
   foldOnceFocusLeft,
   textBoxOpen,

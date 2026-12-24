@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { TEXT_BOX_FOLD_DELAY_MS, TEXT_BOX_STATE_MS, textBoxOpen, useHeightFollowsState, useTextBoxTwoState } from './textBoxTwoState';
+import { TEXT_BOX_FOLD_DELAY_MS, TEXT_BOX_SHRINKS_EVENT, TEXT_BOX_STATE_MS, textBoxOpen, useHeightFollowsState, useTextBoxTwoState } from './textBoxTwoState';
 
 const doc = dom.window.document;
 let wide = false;
@@ -142,6 +142,10 @@ test('the height follows every change: a change of state, what the box holds gro
   }
   const root = createRoot(mount);
   const surface = () => doc.getElementById('surface') as HTMLElement;
+  // What a list above the box hears, and the height the box shows as it hears it.
+  const shrinks: { by: number; shown: number | null }[] = [];
+  const onShrink = (event: Event) => { shrinks.push({ by: (event as CustomEvent<{ by: number }>).detail.by, shown }); };
+  doc.addEventListener(TEXT_BOX_SHRINKS_EVENT, onShrink);
   // What the observer reports: the surface's one part, `part` px tall (or only wider, with the same height).
   let part = 20;
   const resized = (height: number) => { part = height; observerCallback?.([{ target: surface().firstElementChild, contentRect: { height } }]); };
@@ -200,12 +204,15 @@ test('the height follows every change: a change of state, what the box holds gro
     assert.equal(moves.length, 3, 'nothing changed: no move');
     // ResizeObserver runs after the frame's animation callbacks. At that point the old
     // height must already be on screen, even though the box stayed open throughout.
+    assert.deepEqual(shrinks, [], 'a box that grows pulls no list back');
     for (const [photos, from, to] of [[2, 140, 190], [1, 190, 165], [0, 165, 140]]) {
+      shrinks.length = 0;
       natural = to;
       part = to - 72;
       const count: number = moves.length;
       act(() => { root.render(<Box state="open" photos={photos} />); });
       assert.equal(shown, from, 'the first paint starts at the previous height');
+      assert.deepEqual(shrinks, to < from ? [{ by: from - to, shown: from }] : [], 'told before the paint, at the old height');
       const move: (typeof moves)[number] = moves[count];
       assert.equal(move.to, to);
       assert.equal(move.duration, TEXT_BOX_STATE_MS);

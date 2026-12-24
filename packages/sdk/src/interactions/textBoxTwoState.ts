@@ -22,6 +22,12 @@ const LG_QUERY = '(min-width: 1024px)';
 export const TEXT_BOX_FOLD_DELAY_MS = 160;
 /** How long the box takes to change height between its two states. */
 export const TEXT_BOX_STATE_MS = 200;
+/**
+ * Sent by a box's surface (it bubbles) as it starts to shrink, before that frame paints. `detail.by`: how many pixels.
+ * Reading the box's new height laid the page out with the short box for a moment, and a list above it that stood at its
+ * end was pulled back by as much; the box then takes its old height again for the move. The list puts itself back here.
+ */
+export const TEXT_BOX_SHRINKS_EVENT = 'notis-text-box-shrinks';
 /** Something of a box drawn outside it (the thread picker, a menu, the @ list): the focus there keeps the box open. */
 export const TEXT_BOX_OUTSIDE_PARTS = '[data-notis-thread-picker], [role="menu"], [data-mention-dropdown]';
 
@@ -118,6 +124,9 @@ export function useHeightFollowsState(holder: RefObject<HTMLElement | null>, sta
     };
     animation.onfinish = done;
     animation.oncancel = done;
+    if (view && from > height) {
+      surface.dispatchEvent(new view.CustomEvent(TEXT_BOX_SHRINKS_EVENT, { bubbles: true, detail: { by: from - height } }));
+    }
   }, []);
   useIsoLayoutEffect(() => {
     // One state only (the Desktop overlay, a computer's quick box): nothing is read from the page.
