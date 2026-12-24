@@ -2054,11 +2054,11 @@ button.nui-comment-agent:hover { background: hsl(var(--muted)); color: hsl(var(-
 .nui-gallery-fade { position: absolute; top: 0; bottom: 4px; width: 24px; pointer-events: none; }
 .nui-gallery-fade-start { left: 0; background: linear-gradient(to right, hsl(var(--background)), transparent); }
 .nui-gallery-fade-end { right: 0; background: linear-gradient(to left, hsl(var(--background)), transparent); }
-/* The image viewer: a full-window lightbox with zoom, pan, arrows and a control bar. */
-.nui-viewer { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; background: rgb(0 0 0 / .9); color: #fff; outline: none; }
-.nui-viewer-stage { position: relative; flex: 1 1 auto; display: flex; align-items: center; justify-content: center; min-height: 0; overflow: hidden; cursor: grab; }
+/* The image viewer: a lightbox with zoom, pan, arrows and a control bar. Confined to the Portal central space when open beside the side panel. */
+.nui-viewer { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; container: nui-viewer / inline-size; --viewer-top: 8px; background: rgb(0 0 0 / .9); color: #fff; outline: none; }
+.nui-viewer-stage { position: relative; flex: 1 1 0; display: flex; align-items: center; justify-content: center; min-height: 0; overflow: hidden; cursor: grab; }
 .nui-viewer-stage.nui-viewer-dragging { cursor: grabbing; }
-.nui-viewer-image { max-width: calc(100vw - 32px); max-height: calc(100vh - 96px); object-fit: contain; user-select: none; transition: transform .2s ease; }
+.nui-viewer-image { max-width: calc(100% - 32px); max-height: calc(100% - 32px); object-fit: contain; user-select: none; transition: transform .2s ease; }
 .nui-viewer-nav { position: absolute; top: 50%; z-index: 1; display: inline-flex; padding: 12px; border-radius: 999px; background: rgb(0 0 0 / .45); color: #fff; font-size: 24px; transform: translateY(-50%); cursor: pointer; }
 .nui-viewer-nav:hover:not(:disabled) { background: rgb(0 0 0 / .7); }
 .nui-viewer-nav:disabled { opacity: .3; cursor: default; }
@@ -2072,14 +2072,23 @@ button.nui-comment-agent:hover { background: hsl(var(--muted)); color: hsl(var(-
 .nui-viewer-zoom { min-width: 60px; font-variant-numeric: tabular-nums; }
 .nui-viewer-count { min-width: 52px; text-align: center; font-size: 13px; color: rgb(255 255 255 / .8); font-variant-numeric: tabular-nums; }
 .nui-viewer-sep { width: 1px; height: 24px; margin: 0 8px; background: rgb(255 255 255 / .2); }
-/* Leave the bottom row for image actions. The counter and Close have room above the picture
-   even at 320px with a host share action and a translated Fit label. */
+/* Leave the bottom row for image actions whenever the viewer is narrow (phones or a tablet central space beside a side panel).
+   The counter and Close have room above the picture even at 320px with a host share action and a translated Fit label. */
+@container nui-viewer (max-width: 575px) {
+  .nui-viewer-stage { margin-top: calc(var(--viewer-top, 8px) + 52px); touch-action: pinch-zoom; }
+  .nui-viewer-image { max-height: 100%; }
+  .nui-viewer-bar { flex-wrap: wrap; gap: 2px; padding: 8px 6px; }
+  .nui-viewer-btn { min-width: 44px; min-height: 44px; flex-shrink: 0; border-radius: 100px; }
+  .nui-viewer-zoom { min-width: 60px; }
+  .nui-viewer-count { position: absolute; top: var(--viewer-top, 8px); left: 50%; transform: translateX(-50%); line-height: 44px; }
+  .nui-viewer-close { position: absolute; top: var(--viewer-top, 8px); right: 12px; background: rgb(255 255 255 / .12); }
+  .nui-viewer-sep { display: none; }
+}
 @media (max-width: 575px) {
   .nui-viewer {
     --viewer-top: max(8px, var(--notis-safe-area-top, env(safe-area-inset-top, 0px)));
-    padding-top: calc(var(--viewer-top) + 52px);
   }
-  .nui-viewer-stage { flex-basis: 0; touch-action: pinch-zoom; }
+  .nui-viewer-stage { margin-top: calc(var(--viewer-top) + 52px); touch-action: pinch-zoom; }
   .nui-viewer-image { max-height: 100%; }
   .nui-viewer-bar { flex-wrap: wrap; gap: 2px; padding: 8px 6px max(8px, var(--notis-safe-area-bottom, env(safe-area-inset-bottom, 0px))); }
   .nui-viewer-btn { min-width: 44px; min-height: 44px; flex-shrink: 0; border-radius: 100px; }

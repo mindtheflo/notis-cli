@@ -314,14 +314,18 @@ function cssRule(selector: string): Record<string, string> {
 }
 
 test('ImageViewer: the image fits the viewport by default; minus key and zoom buttons; the copy check clears on its own', async () => {
+  const viewer = cssRule('.nui-viewer');
+  assert.equal(viewer.container, 'nui-viewer / inline-size');
   const image = cssRule('.nui-viewer-image');
-  assert.equal(image['max-width'], 'calc(100vw - 32px)');
-  assert.equal(image['max-height'], 'calc(100vh - 96px)');
+  assert.equal(image['max-width'], 'calc(100% - 32px)');
+  assert.equal(image['max-height'], 'calc(100% - 32px)');
   assert.equal(image['object-fit'], 'contain');
   assert.equal(image['user-select'], 'none');
   const stage = cssRule('.nui-viewer-stage');
-  assert.equal(stage['min-height'], '0', 'the stage can shrink so the image stays inside the viewport');
+  assert.equal(stage['min-height'], '0', 'the stage can shrink so the image stays inside the viewer');
+  assert.equal(stage.flex, '1 1 0', 'the stage has a definite flex basis so percentage image caps resolve inside it');
   assert.equal(stage.overflow, 'hidden');
+  assert.match(toolkitCss, /@container nui-viewer \(max-width: 575px\)/, 'narrow central spaces switch to the compact bar');
 
   const copiedText: string[] = [];
   Object.defineProperty(dom.window.navigator, 'clipboard', {
@@ -421,5 +425,218 @@ test('ImageViewer: a finger can pan a zoomed photo without closing it, then navi
   assert.match(image.style.transform, /translate\(0px, 0px\) scale\(1\)/);
   assert.equal(doc.querySelector('.nui-viewer-count')?.textContent, '2 / 2');
   await act(async () => { doc.querySelector<HTMLButtonElement>('.nui-viewer-close')!.click(); });
+  assert.equal(closed, 1);
+});
+
+function domRect(left: number, top: number, right: number, bottom: number): DOMRect {
+  return {
+    left, top, right, bottom,
+    width: Math.max(0, right - left),
+    height: Math.max(0, bottom - top),
+    x: left, y: top,
+    toJSON: () => ({}),
+  } as DOMRect;
+}
+
+test('ImageViewer: stays inside the Portal central space beside docked, overlapping and tablet slide-over panels, and follows toggles', async () => {
+  if (root) await act(async () => { root!.unmount(); });
+  root = null;
+  const savedWidth = Object.getOwnPropertyDescriptor(dom.window, 'innerWidth');
+  const savedHeight = Object.getOwnPropertyDescriptor(dom.window, 'innerHeight');
+  const savedMatchMedia = dom.window.matchMedia;
+  const savedRO = (dom.window as unknown as { ResizeObserver?: unknown }).ResizeObserver;
+  const resizeCallbacks: Array<() => void> = [];
+  class MockRO {
+    cb: () => void;
+    constructor(cb: () => void) { this.cb = cb; resizeCallbacks.push(cb); }
+    observe() {}
+    disconnect() {}
+  }
+  let winW = 1024;
+  let winH = 768;
+  let phone = false;
+  Object.defineProperty(dom.window, 'innerWidth', { configurable: true, get: () => winW });
+  Object.defineProperty(dom.window, 'innerHeight', { configurable: true, get: () => winH });
+  dom.window.matchMedia = ((q: string) => ({ matches: phone && q.includes('575') }) as MediaQueryList);
+  (dom.window as unknown as { ResizeObserver: unknown }).ResizeObserver = MockRO;
+
+  try {
+    doc.body.innerHTML = `
+      <div id="row">
+        <main id="vp" data-notis-view-viewport style="border-top-left-radius: 12px"><div id="space-host"></div></main>
+        <div id="panel" data-notis-chat-panel data-tablet-slideover="true"></div>
+      </div>
+    `;
+    const vp = doc.getElementById('vp')!;
+    const panel = doc.getElementById('panel')!;
+    let vpRect = domRect(48, 56, 1024, 768);
+    let panelRect = domRect(624, 64, 1024, 760);
+    vp.getBoundingClientRect = () => vpRect;
+    panel.getBoundingClientRect = () => panelRect;
+
+    const shadow = doc.getElementById('space-host')!.attachShadow({ mode: 'open' });
+    const app = doc.createElement('div');
+    app.setAttribute('data-notis-app-root', '');
+    shadow.appendChild(app);
+    const mountPoint = doc.createElement('div');
+    app.appendChild(mountPoint);
+    root = createRoot(mountPoint);
+
+    await act(async () => {
+      root!.render(
+        <KeyboardEngine host="preview" locale="en" platform="mac" engine={new KeyboardEngineCore()} document={doc} strict>
+          <ImageViewer images={twoImages} onClose={() => {}} />
+        </KeyboardEngine>,
+      );
+    });
+
+    const viewer = shadow.querySelector<HTMLElement>('.nui-viewer')!;
+    assert.ok(viewer, 'viewer mounts in the Space shadow root');
+    // iPad landscape tablet slide-over (1024x768, 48px sidebar, 56px top bar, 400px right slide-over):
+    assert.equal(viewer.style.top, '56px');
+    assert.equal(viewer.style.left, '48px');
+    assert.equal(viewer.style.right, '400px', 'stops at the left edge of the 400px slide-over panel');
+    assert.equal(viewer.style.bottom, '0px');
+    assert.equal(viewer.style.borderTopLeftRadius, '12px');
+
+    // Closing the side panel expands the viewer to fill the full central space.
+    panel.setAttribute('inert', '');
+    panel.setAttribute('aria-hidden', 'true');
+    await act(async () => { await Promise.resolve(); });
+    assert.equal(viewer.style.right, '0px', 'closing the side panel expands to the right edge of the central space');
+
+    // Reopening as a desktop docked panel with overlap (1440x900, 240px sidebar, viewport 240..1080, panel 1020..1440).
+    winW = 1440;
+    winH = 900;
+    vpRect = domRect(240, 48, 1080, 900);
+    panelRect = domRect(1020, 48, 1440, 900);
+    panel.removeAttribute('inert');
+    panel.removeAttribute('aria-hidden');
+    panel.removeAttribute('data-tablet-slideover');
+    await act(async () => { for (const cb of resizeCallbacks) cb(); });
+    assert.equal(viewer.style.top, '48px');
+    assert.equal(viewer.style.left, '240px');
+    assert.equal(viewer.style.right, '420px', 'clips at panelRect.left even when the docked panel overlaps the viewport');
+    assert.equal(viewer.style.bottom, '0px');
+
+    // Phone (< 576px): clears inline bounds for full-screen display and lifts the Space viewport above phone chrome.
+    phone = true;
+    winW = 390;
+    winH = 844;
+    await act(async () => { dom.window.dispatchEvent(new dom.window.Event('resize')); });
+    assert.equal(viewer.style.top, '');
+    assert.equal(viewer.style.right, '');
+    assert.equal(doc.documentElement.getAttribute('data-notis-phone-viewer-open'), 'viewport');
+
+    // Unmounting cleans up the phone elevation attribute.
+    await act(async () => { root!.unmount(); });
+    root = null;
+    assert.equal(doc.documentElement.getAttribute('data-notis-phone-viewer-open'), null);
+  } finally {
+    if (root) { await act(async () => { root!.unmount(); }); root = null; }
+    doc.documentElement.removeAttribute('data-notis-phone-viewer-open');
+    doc.documentElement.removeAttribute('data-duo-posture');
+    if (savedWidth) Object.defineProperty(dom.window, 'innerWidth', savedWidth);
+    if (savedHeight) Object.defineProperty(dom.window, 'innerHeight', savedHeight);
+    dom.window.matchMedia = savedMatchMedia;
+    (dom.window as unknown as { ResizeObserver?: unknown }).ResizeObserver = savedRO;
+  }
+});
+
+test('ImageViewer: light-DOM viewer covers full workspace when side panel leaves under 320 px, and respects iPhone Duo', async () => {
+  if (root) await act(async () => { root!.unmount(); });
+  root = null;
+  const savedWidth = Object.getOwnPropertyDescriptor(dom.window, 'innerWidth');
+  const savedHeight = Object.getOwnPropertyDescriptor(dom.window, 'innerHeight');
+  const savedMatchMedia = dom.window.matchMedia;
+  Object.defineProperty(dom.window, 'innerWidth', { configurable: true, get: () => 1000 });
+  Object.defineProperty(dom.window, 'innerHeight', { configurable: true, get: () => 800 });
+  dom.window.matchMedia = (() => ({ matches: false }) as MediaQueryList);
+
+  try {
+    doc.body.innerHTML = `
+      <div id="row">
+        <main id="vp" data-notis-view-viewport></main>
+        <div id="panel" data-notis-chat-panel><div id="chat-mount"></div></div>
+      </div>
+    `;
+    const vp = doc.getElementById('vp')!;
+    const panel = doc.getElementById('panel')!;
+    // Side panel leaves only 200px (< 320px) beside it.
+    vp.getBoundingClientRect = () => domRect(48, 52, 400, 800);
+    panel.getBoundingClientRect = () => domRect(248, 52, 1000, 800);
+
+    root = createRoot(doc.getElementById('chat-mount')!);
+    await act(async () => {
+      root!.render(
+        <KeyboardEngine host="preview" locale="en" platform="mac" engine={new KeyboardEngineCore()} document={doc} strict>
+          <ImageViewer images={twoImages} onClose={() => {}} />
+        </KeyboardEngine>,
+      );
+    });
+    const viewer = doc.body.querySelector<HTMLElement>('.nui-viewer')!;
+    assert.equal(viewer.style.top, '52px');
+    assert.equal(viewer.style.left, '48px');
+    assert.equal(viewer.style.right, '0px', 'falls back to covering the full workspace when central space is narrower than 320px');
+
+    // On iPhone Duo (data-duo-posture), duoDisplay.ts owns left/right pane bounds.
+    doc.documentElement.setAttribute('data-duo-posture', 'book');
+    await act(async () => { await Promise.resolve(); });
+    assert.equal(viewer.style.left, '', 'Duo mode clears inline horizontal bounds');
+    assert.equal(viewer.style.right, '');
+  } finally {
+    if (root) { await act(async () => { root!.unmount(); }); root = null; }
+    doc.documentElement.removeAttribute('data-duo-posture');
+    if (savedWidth) Object.defineProperty(dom.window, 'innerWidth', savedWidth);
+    if (savedHeight) Object.defineProperty(dom.window, 'innerHeight', savedHeight);
+    dom.window.matchMedia = savedMatchMedia;
+  }
+});
+
+test('ImageViewer: typing in a side-panel text field (including inside a shadow root) does not navigate, zoom, or close the viewer', async () => {
+  if (root) await act(async () => { root!.unmount(); });
+  root = null;
+  let closed = 0;
+  doc.body.innerHTML = '<div id="mount"></div><textarea id="chat-reply"></textarea><div id="shadow-host"></div>';
+  const reply = doc.getElementById('chat-reply') as HTMLTextAreaElement;
+  const shadow = doc.getElementById('shadow-host')!.attachShadow({ mode: 'open' });
+  const shadowReply = doc.createElement('textarea');
+  shadow.appendChild(shadowReply);
+
+  root = createRoot(doc.getElementById('mount')!);
+  await act(async () => {
+    root!.render(<ImageViewer images={twoImages} onClose={() => { closed += 1; }} />);
+  });
+  const counter = () => doc.body.querySelector('.nui-viewer-count')!.textContent;
+  const zoomText = () => doc.body.querySelector('.nui-viewer-zoom')!.textContent;
+  assert.equal(counter(), '1 / 2');
+  assert.equal(zoomText(), 'Fit');
+
+  // Typing in a light-DOM side-panel textarea must not navigate, zoom, or close the viewer.
+  for (const key of ['ArrowRight', 'ArrowLeft', '+', '=', '-', '0', 'Escape']) {
+    await act(async () => {
+      reply.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true, composed: true }));
+    });
+  }
+  assert.equal(counter(), '1 / 2');
+  assert.equal(zoomText(), 'Fit');
+  assert.equal(closed, 0);
+
+  // Typing in a shadow-DOM Comments reply textarea (composedPath()[0]) must also leave the viewer untouched.
+  for (const key of ['ArrowRight', '+', 'Escape']) {
+    await act(async () => {
+      shadowReply.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true, composed: true }));
+    });
+  }
+  assert.equal(counter(), '1 / 2');
+  assert.equal(zoomText(), 'Fit');
+  assert.equal(closed, 0);
+
+  // Keys outside a text field still navigate, zoom, and close.
+  await act(async () => { dom.window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
+  assert.equal(counter(), '2 / 2');
+  await act(async () => { dom.window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: '+', bubbles: true })); });
+  assert.equal(zoomText(), '125%');
+  await act(async () => { dom.window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
   assert.equal(closed, 1);
 });

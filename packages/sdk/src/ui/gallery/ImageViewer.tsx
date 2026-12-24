@@ -9,11 +9,13 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Keyboar
 import { createPortal } from 'react-dom';
 import { fillWords } from '../../words';
 import { ESCAPE_PRIORITY } from '../engine/core';
+import { fieldOwnsEscape, isTextEntry } from '../engine/dom';
 import { useEscapeLayer, useToolkitLocale } from '../engine/hooks';
 import { Icon } from '../icons';
 import { findLayerRoot, usePinnedLayerRoot } from '../overlay/layerRoot';
 import { cx, deepActiveElement, useLatest, useT } from '../util';
 import { GALLERY_WORDS } from './galleryWords';
+import { useViewerFrame } from './viewerFrame';
 
 export interface ImageViewerImage {
   src: string;
@@ -120,11 +122,17 @@ function ImageViewerPanel({ images, initialIndex = 0, onClose, actions, onNotice
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
+      const rawTarget = typeof event.composedPath === 'function' ? event.composedPath()[0] : event.target;
+      const target = rawTarget && typeof rawTarget === 'object' && 'tagName' in rawTarget ? (rawTarget as Element) : null;
       if (event.key === 'Escape') {
         if (event.defaultPrevented || event.repeat) return;
+        if (target && fieldOwnsEscape(target)) return;
         event.preventDefault();
         closeRef.current();
-      } else if (event.key === '+' || event.key === '=') zoomIn();
+        return;
+      }
+      if (target && isTextEntry(target)) return;
+      if (event.key === '+' || event.key === '=') zoomIn();
       else if (event.key === '-') zoomOut();
       else if (event.key === '0') resetZoom();
       else if (many && event.key === 'ArrowLeft') { event.preventDefault(); previous(); }
@@ -221,6 +229,7 @@ function ImageViewerPanel({ images, initialIndex = 0, onClose, actions, onNotice
     else if (event.deltaY > 0) zoomOut();
   };
 
+  const frameStyle = useViewerFrame(panelRef);
   if (!current) return null;
   const position = clampIndex(index, images.length);
 
@@ -228,6 +237,7 @@ function ImageViewerPanel({ images, initialIndex = 0, onClose, actions, onNotice
     <div
       ref={panelRef}
       className={cx('nui-root nui-viewer', className)}
+      style={frameStyle}
       role="dialog"
       aria-modal="true"
       aria-label={t(GALLERY_WORDS.viewer)}
