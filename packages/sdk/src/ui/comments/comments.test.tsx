@@ -3803,6 +3803,136 @@ test('A choice picked on mobile or desktop is held 5 seconds with the Undo notif
   }
 });
 
+test('Pressing a comment question option or sibling card control never steals focus to the card before click, so one tap sends it', async () => {
+  const calls: Call[] = [];
+  const rows = [
+    row('c1', { body: 'First card', author: 'Flo', slide: 'slide-1', createdAt: '2026-10-21T09:00:00.000Z' }),
+    {
+      ...row('q1', {
+        body: 'Which direction? See [docs](https://example.com).',
+        author: 'Claude',
+        slide: 'slide-1',
+        needs: 'choice',
+        options: 'Keep the date | Move it',
+        createdAt: '2026-10-21T10:00:00.000Z',
+      }),
+      recommended: 'Keep the date',
+    },
+    row('p1', {
+      body: 'Which layout?',
+      author: 'Claude',
+      slide: 'slide-1',
+      needs: 'choice',
+      options: 'A | B',
+      files: [{ name: 'A.png', url: BEFORE }, { name: 'B.png', url: AFTER }],
+      createdAt: '2026-10-21T11:00:00.000Z',
+    }),
+  ];
+  const askedLater: Array<[string, boolean]> = [];
+  const dispatchPointer = async (target: Element, pointerType: 'touch' | 'mouse') => {
+    const down = new dom.window.Event('pointerdown', { bubbles: true, cancelable: true });
+    Object.defineProperty(down, 'pointerType', { value: pointerType });
+    const press = new dom.window.MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
+    await act(async () => {
+      target.dispatchEvent(down);
+      target.dispatchEvent(press);
+    });
+    return press;
+  };
+  await withMarks({ later: [], running: [] }, ['c1', 'q1', 'p1'], async () => {
+    setCommentLaterAction((id, later) => { askedLater.push([id, later]); });
+    await mount(<Harness {...base} />, fakeRuntime(rows, calls));
+    await act(async () => { controller!.setThreadKey('c1'); });
+    await settle();
+    const qCard = () => doc.querySelector<HTMLElement>('[data-thread="q1"]')!;
+    const opt = () => option('Move it', qCard())!;
+    const other = () => qCard().querySelector<HTMLButtonElement>('.nui-comment-option[data-other]')!;
+    const doneBtn = () => qCard().querySelector<HTMLButtonElement>('[data-part="done"]')!;
+    const laterBtn = () => qCard().querySelector<HTMLButtonElement>('[data-part="later"]')!;
+    const moreBtn = () => qCard().querySelector<HTMLButtonElement>('[data-part="thread-more"]')!;
+    const link = () => qCard().querySelector<HTMLAnchorElement>('.nui-comment-link')!;
+    const replyField = () => qCard().querySelector<HTMLTextAreaElement>('.nui-comment-reply-box textarea')!;
+
+    // On touch, pressing an option (or its inner label span) or sibling card control on an unselected card prevents
+    // mousedown default so WebKit/iOS never focuses <article tabIndex={0}> -> onCardFocus -> setThreadKey before click.
+    for (const target of [opt(), opt().querySelector('.nui-comment-option-label')!, other(), doneBtn(), laterBtn(), moreBtn(), link()]) {
+      const press = await dispatchPointer(target, 'touch');
+      assert.equal(press.defaultPrevented, true, `touch mousedown on ${target.className || target.tagName} prevents card focus steal`);
+    }
+
+    // Touch mousedown on the reply textarea or card background still behaves normally (not prevented).
+    assert.equal((await dispatchPointer(replyField(), 'touch')).defaultPrevented, false, 'touch mousedown on reply textarea is never prevented');
+    assert.equal((await dispatchPointer(qCard(), 'touch')).defaultPrevented, false, 'touch mousedown on the card itself still focuses/selects it');
+
+    // Touch fallback via matchMedia('(pointer: coarse)') also guards synthetic mousedown without pointerdown.
+    const win = dom.window as unknown as { matchMedia?: (q: string) => MediaQueryList };
+    const beforeMatchMedia = win.matchMedia;
+    win.matchMedia = (query: string) => ({ matches: query.includes('pointer: coarse'), media: query, onchange: null,
+      addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false }) as MediaQueryList;
+    try {
+      const fallbackPress = new dom.window.MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
+      await act(async () => { opt().dispatchEvent(fallbackPress); });
+      assert.equal(fallbackPress.defaultPrevented, true, 'touchScreen() fallback prevents mousedown without pointerdown');
+      // On a hybrid touch device, an explicit mouse pointerdown still lets mouse clicks focus normally.
+      assert.equal((await dispatchPointer(laterBtn(), 'mouse')).defaultPrevented, false, 'mouse pointerdown overrides touchScreen() fallback');
+    } finally {
+      win.matchMedia = beforeMatchMedia;
+    }
+
+    // Desktop mouse clicks must NOT prevent mousedown default: clicking Later focuses into the Comments pane so H
+    // keeps acting on the pane instead of staying on document.body (or reaching manager shortcuts).
+    await act(async () => { (doc.activeElement as HTMLElement | null)?.blur?.(); });
+    const mouseLaterPress = await dispatchPointer(laterBtn(), 'mouse');
+    assert.equal(mouseLaterPress.defaultPrevented, false, 'desktop mouse mousedown on Later is not prevented');
+    await act(async () => { laterBtn().focus(); });
+    await click(laterBtn());
+    assert.equal(askedLater.length, 1, 'clicking Later invokes later action once');
+    await act(async () => {
+      doc.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'h', bubbles: true, cancelable: true }));
+    });
+    assert.equal(askedLater.length, 2, 'pressing H after a mouse click on Later still acts inside the Comments pane');
+
+    // Touch pick while reply field is focused: mousedown keeps the reply box from collapsing before click; one tap
+    // holds the answer immediately and then blurs the reply box cleanly so the mobile keyboard closes.
+    await act(async () => { replyField().focus(); });
+    assert.equal(doc.activeElement, replyField());
+    const pressWithField = await dispatchPointer(opt(), 'touch');
+    assert.equal(pressWithField.defaultPrevented, true);
+    assert.equal(doc.activeElement, replyField(), 'reply box stays focused through mousedown so keyboard/layout does not jump');
+    await click(opt());
+    assert.equal(opt().hasAttribute('data-chosen'), true, 'first tap immediately holds the picked option');
+    assert.notEqual(doc.activeElement, replyField(), 'reply field blurs after picking so the keyboard closes');
+    await flushHeld();
+    assert.deepEqual(calls.filter(call => call.op === 'answer'), [{ op: 'answer', input: { id: 'q1', answer: 'Move it' } }]);
+    // Sent answer text inside .nui-comment-ask stays selectable with a desktop mouse.
+    const sentText = qCard().querySelector('.nui-comment-answer span')!;
+    assert.equal((await dispatchPointer(sentText, 'mouse')).defaultPrevented, false, 'desktop mouse drag on sent answer is not prevented');
+
+    // Picture ask + ImageViewer: with the reply field focused on touch, tapping a picture thumbnail blurs the field
+    // before opening the viewer so answering (or closing) never restores focus to the reply field.
+    const pCard = () => doc.querySelector<HTMLElement>('[data-thread="p1"]')!;
+    const pReply = () => pCard().querySelector<HTMLTextAreaElement>('.nui-comment-reply-box textarea')!;
+    const thumb = () => pCard().querySelector<HTMLButtonElement>('.nui-comment-thumb')!;
+    await act(async () => { pReply().focus(); });
+    assert.equal(doc.activeElement, pReply());
+    assert.equal((await dispatchPointer(thumb(), 'touch')).defaultPrevented, true, 'touch mousedown on picture thumb prevents early blur');
+    await click(thumb());
+    assert.ok(doc.querySelector('.nui-viewer'), 'picture opens in ImageViewer on one tap');
+    assert.notEqual(doc.activeElement, pReply(), 'opening ImageViewer blurs the reply field before saving previousFocus');
+    await click([...doc.querySelectorAll('.nui-viewer-bar button')].find(el => el.textContent === 'A')!);
+    assert.equal(doc.querySelector('.nui-viewer'), null, 'answering from ImageViewer closes it');
+    assert.notEqual(doc.activeElement, pReply(), 'closing ImageViewer after answering does not refocus the reply field');
+    await flushHeld();
+    assert.deepEqual(calls.filter(call => call.op === 'answer').at(-1), { op: 'answer', input: { id: 'p1', answer: 'A' } });
+  });
+
+  // CSS guards: options set touch-action: manipulation inside the shadow root, and no @media (pointer: coarse)
+  // override forces .nui-comment-entry-more over the timestamp on hybrid Android devices.
+  const css = readFileSync(new URL('../toolkit.css', import.meta.url), 'utf8');
+  assert.match(css, /\.nui-comment-option \{[^}]*touch-action: manipulation;/);
+  assert.doesNotMatch(css, /@media \(pointer: coarse\) \{\s*\.nui-comment-actions/);
+});
+
 test('External answer arriving after a held question card unmounts revokes the host toast and never overwrites on expiry', async () => {
   const pushed: Array<HostUndoToastInput & { revoked: boolean; settled: boolean }> = [];
   const unregister = registerHostUndoToast({

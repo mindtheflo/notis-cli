@@ -57,7 +57,7 @@ import {
 import { commentDraftKey, readHostDraftFiles, useCommentDraftText, useCommentReturns, writeHostDraftFiles } from './commentDrafts';
 import { useRevealOnOpen } from './scrollReveal';
 import { usePassageChanged } from './textHighlights';
-import { useSwipeDownToDismiss } from '../../interactions/swipeDownToDismiss';
+import { deepActiveElement, useSwipeDownToDismiss } from '../../interactions/swipeDownToDismiss';
 import { useTextBoxTwoState } from '../../interactions/textBoxTwoState';
 import { CommentAttachButton, CommentDropVeil, CommentFileChips, useCommentFiles, type CommentFilesState } from './commentFiles';
 import { createPortal } from 'react-dom';
@@ -299,7 +299,13 @@ function CommentAttachments({ controller, comment, choices = [], held = null, on
             return (
               <figure key={item.url} className="nui-comment-figure" data-chosen={chosen ? '' : undefined}>
                 <button type="button" className="nui-comment-thumb" aria-label={controller.say('enlarge', { name: item.label })}
-                  onClick={() => setViewing(index)}>
+                  onClick={event => {
+                    const active = deepActiveElement(event.currentTarget.ownerDocument);
+                    if (active && typingIn(active) && typeof (active as HTMLElement).blur === 'function') {
+                      (active as HTMLElement).blur();
+                    }
+                    setViewing(index);
+                  }}>
                   <img src={item.url} alt={item.label} loading="lazy" onError={controller.refreshFiles} />
                 </button>
                 {option != null && onAnswer ? (
@@ -471,6 +477,7 @@ function CommentAsk({ controller, thread, comment, onOther, enter, mark }: {
 }) {
   const { actions } = controller;
   const held = useHeldAnswer(comment.recordKey);
+  const askRef = useRef<HTMLDivElement>(null);
   const latest = useRef(comment);
   latest.current = comment;
   // An answer given meanwhile elsewhere (another pane, another device) wins: drop the held pick and its Undo toast.
@@ -481,7 +488,7 @@ function CommentAsk({ controller, thread, comment, onOther, enter, mark }: {
   // (SPC-2910); in a review run the late answer moves on only while its card is still selected.
   const pick = (choice: string) => {
     const wasWaiting = controller.waits(thread);
-    holdCommentAnswer({
+    const didHold = holdCommentAnswer({
       controller,
       comment,
       choice,
@@ -491,6 +498,15 @@ function CommentAsk({ controller, thread, comment, onOther, enter, mark }: {
         notifyReviewRunAction({ kind: 'answered', key: thread.root.recordKey, saved, wasWaiting, late: true });
       },
     });
+    // mousedown on the option kept any focused reply/chat field from blurring and shifting the card before click;
+    // once the choice is held, close that field's keyboard so the held option and Undo notification stay visible.
+    const doc = askRef.current?.ownerDocument;
+    if (didHold && doc) {
+      const active = deepActiveElement(doc);
+      if (active && typingIn(active) && typeof (active as HTMLElement).blur === 'function') {
+        (active as HTMLElement).blur();
+      }
+    }
   };
   if (comment.needs === 'none') return null;
   const busy = controller.busy.has(comment.recordKey) || held != null;
@@ -507,7 +523,7 @@ function CommentAsk({ controller, thread, comment, onOther, enter, mark }: {
   const rowChoices = choices.filter(option => !commentAttachmentFor(option, comment.attachments));
   const pictureAsk = rowChoices.length < choices.length;
   return (
-    <div className="nui-comment-ask" data-ask={comment.recordKey} data-needs={comment.needs} onClick={stop} onKeyDown={stopButNumbers}>
+    <div ref={askRef} className="nui-comment-ask" data-ask={comment.recordKey} data-needs={comment.needs} onClick={stop} onKeyDown={stopButNumbers}>
       {pictureAsk ? (
         <CommentAttachments controller={controller} comment={comment} choices={choices} held={held}
           onAnswer={waiting ? pick : undefined} />
@@ -769,6 +785,7 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
   const files = useCommentFiles(controller, replyKey);
   const replyRef = useRef<HTMLTextAreaElement>(null);
   const cardRef = useRef<HTMLElement>(null);
+  const pointerTypeRef = useRef<string | null>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
   const resolved = root.status === 'Resolved';
   const selected = controller.threadKey === root.recordKey;
@@ -981,6 +998,28 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
   // Tabbing between cards moves the selected pin with the focus (the page does not move, nothing else changes).
   const onCardFocus = (event: React.FocusEvent<HTMLElement>) => {
     if (event.target === event.currentTarget && controller.threadKey !== root.recordKey) controller.setThreadKey(root.recordKey);
+  };
+  // On touch, a press on a card's own control (question options, picture choices, Done, Later, "...", Show more, links)
+  // must not focus the enclosing `<article tabIndex={0}>` before `click`: in WebKit/iOS Safari a `<button>` is not
+  // mouse-focusable, so `mousedown` focuses `<article>` -> `onCardFocus` synchronously selects the card -> the
+  // scroller jumps (`useThreadScroller`), `<slot name="run-bar" />` mounts, or `.nui-comment-option-enter` flips
+  // visibility before `mouseup`/`click`, forcing a second tap on mobile. Preventing default on touch `mousedown` also
+  // keeps any open reply box from blurring and shifting the card before `click` reaches the tapped control, while
+  // desktop mouse clicks keep normal focus (preserving E/Shift+E/H/Z pane shortcuts and text selection).
+  const onCardPointerDown = (event: React.PointerEvent<HTMLElement>) => {
+    pointerTypeRef.current = event.pointerType || null;
+  };
+  const onCardMouseDown = (event: ReactMouseEvent<HTMLElement>) => {
+    const pointerType = pointerTypeRef.current;
+    pointerTypeRef.current = null;
+    const isTouch = pointerType ? pointerType !== 'mouse' : touchScreen();
+    if (!isTouch || event.button !== 0 || event.defaultPrevented) return;
+    const target = event.target as Element | null;
+    if (!target || target === event.currentTarget) return;
+    if (typingIn(target) || target.closest('.nui-comment-reply-box, .nui-comment-edit')) return;
+    if (target.closest('button, a[href], [role="button"]')) {
+      event.preventDefault();
+    }
   };
 
   // SPC-535, SPC-536: a thread an agent outside Notis holds. The box says who reads the reply, and the person's latest
@@ -1238,6 +1277,8 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
       aria-label={controller.say('pin', { who: agentDisplayName(root.author), body: root.body })}
       tabIndex={0}
       onClick={select}
+      onPointerDown={onCardPointerDown}
+      onMouseDown={onCardMouseDown}
       onKeyDown={onCardKey}
       onFocus={onCardFocus}
     >

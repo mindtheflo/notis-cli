@@ -1851,7 +1851,7 @@ button.nui-comment-agent:hover { background: hsl(var(--muted)); color: hsl(var(-
 .nui-comment-options { display: flex; flex-direction: column; gap: 2px; margin: 0 -10px; }
 .nui-comment-option { display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: 100%; min-height: 40px;
   padding: 8px 10px; border: 0; border-radius: 6px; background: none; color: hsl(var(--foreground)); font: inherit;
-  font-size: 13px; line-height: 20px; text-align: start; cursor: pointer; }
+  font-size: 13px; line-height: 20px; text-align: start; cursor: pointer; touch-action: manipulation; }
 .nui-comment-option[data-detail] { align-items: flex-start; }
 /* The card is already a tint of the page, so the rows tint over it with the text color (the chat's accent, made for a
    plain page, is the card's own color in both themes): the recommended row a little, the one under the pointer more. */
