@@ -41,7 +41,7 @@
       "rule": "space-no-raw-color",
       "file": "app/globals.css",
       "bad": ".chip { color: rgb(12, 34, 56); }",
-      "good": ".chip { color: var(--foreground); }"
+      "good": ".chip { color: hsl(var(--foreground)); }"
     },
     {
       "rule": "space-no-raw-color",
@@ -361,6 +361,87 @@
       "name": "a ternary that hands back a variable named icon, sentences in JSX text, a less-than that is not a tag, and an import of a non-ASCII local name",
       "file": "components/status.tsx",
       "source": "import { Button } from '@notis/sdk/ui';\nimport { Icon as Icône } from '@notis/sdk/ui';\nconst o = { label: 'x', mode: hasIcon ? icon : 'none' };\nconst small = count <Button && ready;\nexport default function H() {\n  return <><p>Pick an icon: \"dashboard\", then a label: \"Home\"</p><Icône name=\"rockt\" /></>;\n}"
+    }
+  ],
+  "bare_hsl_var_cases": [
+    {
+      "name": "Recharts props and inline tooltip styles with bare theme variables",
+      "file": "spaces/view/view.tsx",
+      "bad": "import { BarChart, Bar, CartesianGrid, XAxis, Tooltip } from '@notis/sdk/ui';\nexport default () => (\n  <BarChart data={rows}>\n    <CartesianGrid stroke=\"var(--border)\" />\n    <XAxis tick={{ fill: 'var(--muted-foreground)', fontSize: 11 }} />\n    <Tooltip contentStyle={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }} />\n    <Bar dataKey=\"r2\" fill=\"var(--primary)\" />\n  </BarChart>\n);",
+      "good": "import { BarChart, Bar, CartesianGrid, XAxis, Tooltip } from '@notis/sdk/ui';\nexport default () => (\n  <BarChart data={rows}>\n    <CartesianGrid stroke=\"hsl(var(--border))\" />\n    <XAxis tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 11 }} />\n    <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--card))', borderColor: 'hsl(var(--border))' }} />\n    <Bar dataKey=\"r2\" fill=\"hsl(var(--primary))\" />\n  </BarChart>\n);",
+      "bare": [
+        [4, "--border"],
+        [5, "--muted-foreground"],
+        [6, "--card"],
+        [6, "--border"],
+        [7, "--primary"]
+      ]
+    },
+    {
+      "name": "CSS properties and Tailwind arbitrary color values with bare theme variables",
+      "file": "app/globals.css",
+      "bad": ".chip {\n  color: var(--foreground);\n  border: 1px solid var(--border);\n  background: linear-gradient(var(--muted), var(--background));\n}",
+      "good": ".chip {\n  color: hsl(var(--foreground));\n  border: 1px solid hsl(var(--border));\n  background: linear-gradient(hsl(var(--muted)), hsl(var(--background)));\n}",
+      "bare": [
+        [2, "--foreground"],
+        [3, "--border"],
+        [4, "--muted"],
+        [4, "--background"]
+      ]
+    },
+    {
+      "name": "Tailwind arbitrary class values and template strings with bare theme variables",
+      "file": "components/bar.tsx",
+      "bad": "export const B = () => (\n  <div className=\"bg-[var(--card)] fill-[var(--chart-1)] border-[1px_solid_var(--border)]\" style={{ stroke: `var(--destructive)` }} />\n);",
+      "good": "export const B = () => (\n  <div className=\"bg-[hsl(var(--card))] fill-[hsl(var(--chart-1))] border-[1px_solid_hsl(var(--border))]\" style={{ stroke: `hsl(var(--destructive) / 0.8)` }} />\n);",
+      "bare": [
+        [2, "--card"],
+        [2, "--chart-1"],
+        [2, "--border"],
+        [2, "--destructive"]
+      ]
+    },
+    {
+      "name": "an earlier wrapped hsl() call or non-hsl() function does not hide a following bare token",
+      "file": "components/chart.tsx",
+      "bad": "export const C = () => (\n  <g fill=\"hsl(var(--primary))\" stroke=\"var(--border)\" style={{ color: 'rgb(var(--foreground))' }} />\n);",
+      "good": "export const C = () => (\n  <g fill=\"hsl(var(--primary))\" stroke=\"hsl(var(--border))\" style={{ color: 'hsl(var(--foreground))' }} />\n);",
+      "bare": [
+        [2, "--border"],
+        [2, "--foreground"]
+      ]
+    },
+    {
+      "name": "a preceding custom-property alias does not hide a following non-custom-property bare token",
+      "file": "components/alias-boundary.tsx",
+      "bad": "export const A = ({ el }) => {\n  el?.style.setProperty('--x', 'var(--primary)'); draw('var(--border)');\n  return <div style={{ '--my-ink': 'var(--foreground)', color: 'var(--primary)' }} />;\n};",
+      "good": "export const A = ({ el }) => {\n  el?.style.setProperty('--x', 'var(--primary)'); draw('hsl(var(--border))');\n  return <div style={{ '--my-ink': 'var(--foreground)', color: 'hsl(var(--primary))' }} />;\n};",
+      "bare": [
+        [2, "--border"],
+        [3, "--primary"]
+      ]
+    }
+  ],
+  "bare_hsl_var_clean": [
+    {
+      "name": "hsl/hsla wrappers with spaces, alpha, fallbacks, and nested var() fallbacks",
+      "file": "app/globals.css",
+      "source": ".a { color: hsl( var(--foreground) ); background: hsla(var(--primary) / 0.2); }\n.b { color: hsl(var(--nui-tone-danger, var(--destructive))); border-color: hsl(var(--chart-1, var(--primary)) / 0.5); }"
+    },
+    {
+      "name": "custom-property channel aliases in CSS, Tailwind arbitrary properties, backtick keys, and conditional expressions",
+      "file": "components/heat.tsx",
+      "source": "export const H = ({ el, on }) => {\n  el?.style.setProperty('--my-ink', on ? 'var(--primary)' : 'var(--muted)');\n  el?.style.setProperty(`--alt-ink`, 'var(--foreground)');\n  return <div className=\"[--my-ink:var(--foreground)] text-[hsl(var(--my-ink))]\" style={{ ['--kc-ink' as string]: 'var(--foreground)', [`--x`]: 'var(--primary)', '--dyn': on ? 'var(--primary)' : 'var(--muted)', '--heat': 'var(--chart-1, 210 100% 49%)' }} />;\n};"
+    },
+    {
+      "name": "CSS custom-property definitions including nested channel fallback",
+      "file": "app/globals.css",
+      "source": ".heat {\n  --heat-color: var(--chart-1, 210 100% 49%);\n  --heat-down: var(--nui-tone-danger, var(--destructive, 0 84% 60%));\n}"
+    },
+    {
+      "name": "non-HSL variables (--radius, --color-*, custom names) and comments",
+      "file": "components/card.tsx",
+      "source": "// Never pass var(--primary) directly\n/* var(--border) in a comment */\nexport const Card = () => <div style={{ borderRadius: 'var(--radius)', fill: 'var(--color-primary)', stroke: 'var(--color-revenue)', color: 'var(--custom-ink)' }} />;"
     }
   ]
 }

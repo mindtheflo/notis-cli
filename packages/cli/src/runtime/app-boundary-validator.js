@@ -349,7 +349,7 @@ export function loadDesignRules({ rulesPath = resolveDesignRulesPath(), profile 
     );
   }
   if (!payload) {
-    return { profile, include: [], exclude: [], extensions: DEFAULT_DESIGN_EXTENSIONS, rules: [], icons: null, allowDirective: 'notis-design-allow', allowReasonMinLength: 12 };
+    return { profile, include: [], exclude: [], extensions: DEFAULT_DESIGN_EXTENSIONS, rules: [], icons: null, bareHslVars: null, allowDirective: 'notis-design-allow', allowReasonMinLength: 12 };
   }
   const profiles = payload.profiles && typeof payload.profiles === 'object' && !Array.isArray(payload.profiles) ? payload.profiles : {};
   const selected = profile !== 'app' && profiles[profile] && typeof profiles[profile] === 'object' ? profiles[profile] : null;
@@ -364,6 +364,7 @@ export function loadDesignRules({ rulesPath = resolveDesignRulesPath(), profile 
     allowDirective: typeof payload.allow_directive === 'string' ? payload.allow_directive : 'notis-design-allow',
     allowReasonMinLength: Number.isInteger(payload.allow_reason_min_length) ? payload.allow_reason_min_length : 12,
     icons: loadIconCheck(payload.icons, profile),
+    bareHslVars: loadBareHslVarCheck(payload.bare_hsl_vars, profile),
     rules: (Array.isArray(payload.rules) ? payload.rules : [])
       .filter((rule) => !Array.isArray(rule.profiles) || rule.profiles.includes(profile))
       .map((rule) => ({
@@ -619,6 +620,168 @@ function iconViolations(normalized, content, checked, lines, config) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Bare HSL theme variables
+//
+// Notis theme tokens (--primary, --muted-foreground, --border, --card,
+// --chart-1..5, etc.) hold raw HSL channel triplets ("210 40% 98%"), not CSS
+// colors. Passing bare var(--primary) to CSS/SVG/Recharts renders black or
+// transparent; callers must wrap in hsl(var(--primary)) (or hsla(...)).
+// Custom-property aliases (--my-ink: var(--foreground)) are allowed.
+// Mirrored by find_bare_hsl_vars in server/lib/app_boundary_validator.py.
+// ---------------------------------------------------------------------------
+
+const VAR_CALL = /(?<![A-Za-z0-9-])var\(\s*(--([a-z0-9-]+))(?=[\s,)])/gi;
+const CUSTOM_PROP_CSS_ASSIGN = /(?:^|[;{\[\n\r])\s*--[A-Za-z0-9_-]+\s*:\s*$/;
+const CUSTOM_PROP_JS_ASSIGN_HEAD = /["'`]--[A-Za-z0-9_-]+["'`](?:\s+as\s+[A-Za-z0-9_$.]+)?\s*\]?\s*:/g;
+const CUSTOM_PROP_SET_PROPERTY_HEAD = /\.setProperty\(\s*["'`]--[A-Za-z0-9_-]+["'`]\s*,/g;
+const MAX_HSL_LOOKBACK = 256;
+
+function isBalancedAliasValueTail(tail) {
+  if (!tail) return false;
+  const last = tail[tail.length - 1];
+  if (last !== "'" && last !== '"' && last !== '`') return false;
+  let depth = 0;
+  for (let index = 0; index < tail.length; index += 1) {
+    const char = tail[index];
+    if (char === ';' || char === '{' || char === '}') return false;
+    if (char === '(') {
+      depth += 1;
+    } else if (char === ')') {
+      depth -= 1;
+      if (depth < 0) return false;
+    } else if (char === ',' && depth === 0) {
+      return false;
+    }
+  }
+  return depth === 0;
+}
+
+function matchesAliasHead(pattern, prefix) {
+  pattern.lastIndex = 0;
+  let lastEnd = -1;
+  let match;
+  while ((match = pattern.exec(prefix)) !== null) {
+    lastEnd = match.index + match[0].length;
+  }
+  return lastEnd !== -1 && isBalancedAliasValueTail(prefix.slice(lastEnd));
+}
+
+function isAsciiIdentChar(char) {
+  const code = char.charCodeAt(0);
+  return (code >= 48 && code <= 57)
+    || (code >= 65 && code <= 90)
+    || (code >= 97 && code <= 122)
+    || code === 45;
+}
+
+function isHslWrappedOrAliased(text, varStart) {
+  let outermostVarStart = varStart;
+  let depth = 0;
+  let cursor = varStart - 1;
+  const floor = Math.max(0, varStart - MAX_HSL_LOOKBACK);
+  while (cursor >= floor) {
+    const char = text[cursor];
+    if (char === ')') {
+      depth += 1;
+      cursor -= 1;
+      continue;
+    }
+    if (char === '(') {
+      if (depth > 0) {
+        depth -= 1;
+        cursor -= 1;
+        continue;
+      }
+      const nameEnd = cursor;
+      let nameStart = cursor - 1;
+      while (nameStart >= 0 && isAsciiIdentChar(text[nameStart])) nameStart -= 1;
+      const fnStart = nameStart + 1;
+      const fnName = text.slice(fnStart, nameEnd).toLowerCase();
+      if (fnName === 'hsl' || fnName === 'hsla') return true;
+      if (fnName === 'var') {
+        outermostVarStart = fnStart;
+        cursor = fnStart - 1;
+        continue;
+      }
+      break;
+    }
+    if (depth === 0 && (char === ';' || char === '{' || char === '}' || char === '"' || char === "'" || char === '`')) {
+      break;
+    }
+    cursor -= 1;
+  }
+
+  const prefix = text.slice(Math.max(0, outermostVarStart - 160), outermostVarStart);
+  return CUSTOM_PROP_CSS_ASSIGN.test(prefix)
+    || matchesAliasHead(CUSTOM_PROP_JS_ASSIGN_HEAD, prefix)
+    || matchesAliasHead(CUSTOM_PROP_SET_PROPERTY_HEAD, prefix);
+}
+
+/** `{ index, token }` for every unwrapped Notis HSL channel variable in comment-masked source. */
+export function findBareHslVars(text, tokens) {
+  if (!tokens || tokens.size === 0) return [];
+  const found = [];
+  VAR_CALL.lastIndex = 0;
+  let match;
+  while ((match = VAR_CALL.exec(text)) !== null) {
+    const name = match[2].toLowerCase();
+    if (!tokens.has(name)) continue;
+    if (isHslWrappedOrAliased(text, match.index)) continue;
+    found.push({ index: match.index, token: `--${name}` });
+  }
+  return found;
+}
+
+function loadBareHslVarCheck(spec, profile) {
+  if (!spec || typeof spec !== 'object' || !Array.isArray(spec.tokens) || spec.tokens.length === 0) return null;
+  if (Array.isArray(spec.profiles) && !spec.profiles.includes(profile)) return null;
+  const tokens = spec.tokens.filter((token) => typeof token === 'string' && token.length > 0).map((token) => token.toLowerCase());
+  if (tokens.length === 0) return null;
+  return {
+    id: typeof spec.id === 'string' ? spec.id : 'space-no-bare-hsl-var',
+    message: typeof spec.message === 'string' ? spec.message : 'Bare theme variable "var({token})": wrap it in hsl(var({token})).',
+    exclude: Array.isArray(spec.exclude) ? spec.exclude : [],
+    tokens,
+    known: new Set(tokens),
+  };
+}
+
+function bareHslVarViolations(normalized, content, checked, lines, config) {
+  const bare = config.bareHslVars;
+  if (!bare || matchesAny(normalized, bare.exclude)) return [];
+  const found = new Map(), lineStarts = [0];
+  for (let cursor = 0; cursor < content.length; cursor += 1) if (content.charCodeAt(cursor) === 10) lineStarts.push(cursor + 1);
+  const lineAt = (index) => {
+    let low = 0, high = lineStarts.length - 1;
+    while (low < high) { const middle = (low + high + 1) >> 1; if (lineStarts[middle] <= index) low = middle; else high = middle - 1; }
+    return low + 1;
+  };
+  for (const { index, token } of findBareHslVars(checked, bare.known)) {
+    const line = lineAt(index);
+    const key = `${line}:${token}`;
+    if (!found.has(key)) found.set(key, { line, token, offset: index });
+  }
+  return [...found.values()]
+    .sort((left, right) => left.line - right.line || left.offset - right.offset)
+    .map(({ line, token }) => {
+      const message = bare.message.replaceAll('{token}', token);
+      const reason = findAllowDirective(lines, line, bare.id, config.allowDirective);
+      const allowed = reason !== null && reason.length >= config.allowReasonMinLength;
+      return {
+        file: normalized,
+        line,
+        ruleId: bare.id,
+        severity: allowed ? 'warn' : 'error',
+        message: reason !== null && !allowed
+          ? `${message} (a notis-design-allow directive needs a reason of at least ${config.allowReasonMinLength} characters)`
+          : message,
+        allowed,
+        reason: allowed ? reason : null,
+      };
+    });
+}
+
 function getCompiledDesignRules(profile = 'app') {
   if (!compiledDesignRules.has(profile)) {
     compiledDesignRules.set(profile, loadDesignRules({ profile }));
@@ -634,13 +797,25 @@ function lineNumberAt(content, index) {
   return line;
 }
 
+function stripAllowCommentTail(raw) {
+  let reason = raw.trimEnd();
+  const withoutBrace = reason.endsWith('}') ? reason.slice(0, -1).trimEnd() : reason;
+  if (withoutBrace.endsWith('*/')) {
+    reason = withoutBrace.slice(0, -2).trimEnd();
+  }
+  if (reason.endsWith('-->')) {
+    reason = reason.slice(0, -3).trimEnd();
+  }
+  return reason.trim();
+}
+
 function findAllowDirective(lines, lineNumber, ruleId, directive) {
   const pattern = new RegExp(`${directive}:\\s*${ruleId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b\\s*(.*)$`);
   for (const candidate of [lines[lineNumber - 1], lines[lineNumber - 2]]) {
     if (typeof candidate !== 'string') continue;
     const match = candidate.match(pattern);
     if (match) {
-      return match[1].replace(/\*\/\s*}?\s*$/, '').replace(/-->\s*$/, '').trim();
+      return stripAllowCommentTail(match[1]);
     }
   }
   return null;
@@ -665,7 +840,7 @@ export function collectDesignViolationsForFile(relPath, content, config = getCom
       message: 'nested too deep to check here; the server checks this file when you deploy' }];
   }
   const checked = maskComments(unserialized, extension);
-  const lines = unserialized.split('\n');
+  const lines = unserialized.split(/\r?\n/);
   const violations = [];
   for (const rule of config.rules) {
     if (rule.include && !matchesAny(normalized, rule.include)) continue;
@@ -704,6 +879,7 @@ export function collectDesignViolationsForFile(relPath, content, config = getCom
       });
     }
   }
+  violations.push(...bareHslVarViolations(normalized, content, checked, lines, config));
   if (extension !== '.css') violations.push(...iconViolations(normalized, content, checked, lines, config));
   return violations;
 }

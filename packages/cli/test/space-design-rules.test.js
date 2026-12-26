@@ -9,6 +9,7 @@ import {
   closestIconNames,
   collectDesignViolationsForFile,
   collectSourceDesignViolations,
+  findBareHslVars,
   loadDesignRules,
   validateProjectDesign,
   validateSourceDesign,
@@ -18,7 +19,14 @@ const testDir = dirname(fileURLToPath(import.meta.url));
 const rulesPath = resolve(testDir, '../../../server/config/notis_app_design_rules.json');
 const rules = JSON.parse(readFileSync(rulesPath, 'utf-8'));
 // Shared with server/tests/test_space_design_check.py so both validators stay in step.
-const { cases, clean, icon_cases: iconCases, icon_clean: iconClean } = JSON.parse(readFileSync(join(testDir, 'fixtures/space-design-cases.json'), 'utf-8'));
+const {
+  cases,
+  clean,
+  icon_cases: iconCases,
+  icon_clean: iconClean,
+  bare_hsl_var_cases: bareHslVarCases,
+  bare_hsl_var_clean: bareHslVarClean,
+} = JSON.parse(readFileSync(join(testDir, 'fixtures/space-design-cases.json'), 'utf-8'));
 const space = loadDesignRules({ rulesPath, profile: 'space' });
 const app = loadDesignRules({ rulesPath, profile: 'app' });
 const ruleIds = (file, content, config = space) => new Set(collectDesignViolationsForFile(file, content, config).map((v) => v.ruleId));
@@ -193,4 +201,56 @@ test('the retired style rules no longer fire: borders, shadows, gradients, serif
     assert.deepEqual(validateProjectDesign(dir), []);
     assert.deepEqual(lines, []);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+const bareHslFindings = (file, source, config = space) => collectDesignViolationsForFile(file, source, config)
+  .filter((v) => v.ruleId === 'space-no-bare-hsl-var');
+
+for (const item of bareHslVarCases) {
+  test(`a bare Notis HSL theme var is refused with its line and hsl() fix: ${item.name}`, () => {
+    const found = bareHslFindings(item.file, item.bad);
+    assert.deepEqual(
+      found.map((v) => [v.line, v.message.match(/Bare theme variable "var\((--[a-z0-9-]+)\)"/)[1]]),
+      item.bare,
+    );
+    for (const v of found) {
+      assert.equal(v.severity, 'error');
+      assert.match(v.message, /hsl\(var\(--/);
+    }
+    assert.deepEqual(bareHslFindings(item.file, item.good), [], item.good);
+    assert.deepEqual(bareHslFindings(item.file, item.bad, app), [], 'the App profile does not run the bare HSL var check');
+  });
+}
+
+for (const item of bareHslVarClean) {
+  test(`the bare HSL theme var check leaves this alone: ${item.name}`, () => {
+    assert.deepEqual(bareHslFindings(item.file, item.source), []);
+  });
+}
+
+test('validateSourceDesign refuses bare Notis HSL vars, supports notis-design-allow, and scans in linear time', () => {
+  assert.deepEqual(space.bareHslVars.tokens, rules.bare_hsl_vars.tokens);
+  const bad = '<Bar fill="var(--primary)" />\n';
+  const files = { 'spaces/view/view.tsx': Buffer.from(bad).toString('base64') };
+  assert.throws(
+    () => validateSourceDesign(files, { encoding: 'base64' }),
+    /Space violates the Notis Spaces design bar \(1 issue\)[\s\S]*spaces\/view\/view\.tsx:1 \[space-no-bare-hsl-var\] error: Bare theme variable "var\(--primary\)"/,
+  );
+  const allowed = '// notis-design-allow: space-no-bare-hsl-var forwarded as raw channel triplet\n' + bad;
+  assert.deepEqual(
+    bareHslFindings('spaces/view/view.tsx', allowed).map((v) => [v.allowed, v.severity]),
+    [[true, 'warn']],
+  );
+  const allowedCrlf = '// notis-design-allow: space-no-bare-hsl-var forwarded as raw channel triplet\r\n' + bad.replace('\n', '\r\n');
+  assert.deepEqual(
+    bareHslFindings('spaces/view/view.tsx', allowedCrlf).map((v) => [v.allowed, v.severity]),
+    [[true, 'warn']],
+  );
+  const huge = '('.repeat(40_000) + ' var(--primary)';
+  const start = performance.now();
+  const hits = findBareHslVars(huge, space.bareHslVars.known);
+  const elapsed = performance.now() - start;
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].token, '--primary');
+  assert.ok(elapsed < 500, `expected linear-time scan, took ${elapsed.toFixed(1)}ms`);
 });
