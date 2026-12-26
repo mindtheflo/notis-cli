@@ -316,3 +316,41 @@ test('a focused phone dock exposes its second row before the keyboard announceme
     mount.remove();
   }
 });
+
+test('revealing an unchanged box from React Activity skips synchronous layout measurement', async () => {
+  const savedRO = (globalThis as Record<string, unknown>).ResizeObserver;
+  (globalThis as Record<string, unknown>).ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  const mount = doc.body.appendChild(doc.createElement('div'));
+  let rectCalls = 0;
+  const proto = dom.window.HTMLElement.prototype;
+  const origMeasure = proto.getBoundingClientRect;
+  proto.getBoundingClientRect = function rect(this: HTMLElement) {
+    if (this.id === 'act-surface' || this.parentElement?.id === 'act-surface') {
+      rectCalls += 1;
+      return { height: 44 } as DOMRect;
+    }
+    return origMeasure.call(this);
+  };
+  function Box() {
+    const holder = React.useRef<HTMLDivElement>(null);
+    useHeightFollowsState(holder, 'rest');
+    return <div ref={holder}><div id="act-surface"><span>text</span></div></div>;
+  }
+  const root = createRoot(mount);
+  try {
+    await act(async () => { root.render(<React.Activity mode="visible"><Box /></React.Activity>); });
+    assert.ok(rectCalls > 0, 'initial mount measures the surface');
+    await act(async () => { root.render(<React.Activity mode="hidden"><Box /></React.Activity>); });
+    rectCalls = 0;
+    await act(async () => { root.render(<React.Activity mode="visible"><Box /></React.Activity>); });
+    assert.equal(rectCalls, 0, 'Activity reveal with unchanged state and surface performs zero synchronous getBoundingClientRect reads');
+  } finally {
+    await act(async () => root.unmount());
+    mount.remove();
+    (globalThis as Record<string, unknown>).ResizeObserver = savedRO;
+    proto.getBoundingClientRect = origMeasure;
+  }
+});

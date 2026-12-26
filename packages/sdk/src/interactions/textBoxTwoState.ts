@@ -66,7 +66,9 @@ export function textBoxOpen(input: { focused: boolean; busy: boolean; hasDraft: 
  */
 export function useHeightFollowsState(holder: RefObject<HTMLElement | null>, state: string | null,
   surfaceOf?: (holder: HTMLElement) => HTMLElement | null): void {
-  const last = useRef<{ state: string | null; height: number } | null>(null);
+  const last = useRef<{ state: string | null; height: number; surface?: HTMLElement } | null>(null);
+  const partHeightsRef = useRef<WeakMap<Element, number>>(new WeakMap());
+  const detachedByCleanupRef = useRef(false);
   const moving = useRef<{ animation: Animation; to: number; endsAt: number } | null>(null);
   const observed = useRef<{
     surface: HTMLElement;
@@ -102,7 +104,7 @@ export function useHeightFollowsState(holder: RefObject<HTMLElement | null>, sta
     const openingDock = last.current?.state === 'rest' && stateNow.current === 'open'
       && surface.closest('[data-composer-dock]') && surface.contains(deepActiveElement(surface.ownerDocument))
       && !view?.matchMedia?.(LG_QUERY).matches;
-    last.current = { state: stateNow.current, height };
+    last.current = { state: stateNow.current, height, surface };
     if (openingDock) return;
     if (surface.ownerDocument.documentElement.hasAttribute('data-keyboard-riding')) return;
     if (!animate || from === undefined || Math.abs(from - height) < 1) return;
@@ -132,6 +134,7 @@ export function useHeightFollowsState(holder: RefObject<HTMLElement | null>, sta
     // One state only (the Desktop overlay, a computer's quick box): nothing is read from the page.
     const surface = state ? surfaceNow() : null;
     if (!surface) {
+      detachedByCleanupRef.current = false;
       last.current = null;
       observed.current?.stop();
       observed.current = null;
@@ -146,6 +149,7 @@ export function useHeightFollowsState(holder: RefObject<HTMLElement | null>, sta
     // What the surface holds is watched, not the surface: the surface's own height is the one that moves. Where no
     // observer exists, each render remembers the height, so the next change of state starts from the right one.
     if (typeof ResizeObserver === 'undefined') {
+      detachedByCleanupRef.current = false;
       if (before && before.state === state && !moving.current) follow(surface, false);
       return;
     }
@@ -153,14 +157,21 @@ export function useHeightFollowsState(holder: RefObject<HTMLElement | null>, sta
     const watched = observed.current;
     if (watched?.surface === surface && watched.parts.length === parts.length
       && watched.parts.every((part, index) => part === parts[index])) {
+      detachedByCleanupRef.current = false;
       watched.onLayout(stateChanged);
       return;
     }
+    // On a pure React <Activity> reveal (same DOM surface, same state, detached only by effect cleanup),
+    // avoid forcing synchronous getBoundingClientRect() layout reads before paint; ResizeObserver will
+    // deliver the part sizes after layout settles and animate only if a part actually changed.
+    const revealingSameSurface = detachedByCleanupRef.current && !stateChanged && before?.surface === surface;
+    detachedByCleanupRef.current = false;
     watched?.stop();
-    if (!stateChanged) follow(surface, true);
+    if (!stateChanged && !revealingSameSurface) follow(surface, true);
     // Only a part's height counts: a part only wider or narrower (the padding moving between the two states) leaves
     // the move alone, so it is never restarted frame after frame.
-    const heights = new WeakMap<Element, number>();
+    const heights = revealingSameSurface ? partHeightsRef.current : new WeakMap<Element, number>();
+    partHeightsRef.current = heights;
     const rememberPart = (part: Element, height: number) => {
       const previous = heights.get(part);
       heights.set(part, height);
@@ -171,7 +182,7 @@ export function useHeightFollowsState(holder: RefObject<HTMLElement | null>, sta
       for (const part of parts) if (rememberPart(part, part.getBoundingClientRect().height)) changed = true;
       return changed;
     };
-    rememberParts();
+    if (!revealingSameSurface) rememberParts();
     let pending: number | null = null;
     // A frame requested from ResizeObserver is too late to hide the new natural height.
     // Read edits in the layout effect, or in a mutation microtask for contenteditable edits
@@ -185,7 +196,18 @@ export function useHeightFollowsState(holder: RefObject<HTMLElement | null>, sta
     };
     const Mutation = surface.ownerDocument.defaultView?.MutationObserver;
     const edits = Mutation && new Mutation(contentChanged);
-    edits?.observe(surface, { subtree: true, childList: true, characterData: true, attributeFilter: ['class', 'hidden', 'rows'] });
+    const observeEdits = () => {
+      edits?.observe(surface, { subtree: true, childList: true, characterData: true, attributeFilter: ['class', 'hidden', 'rows'] });
+    };
+    let revealDeferFrame: number | null = null;
+    if (revealingSameSurface && edits && typeof requestAnimationFrame === 'function') {
+      revealDeferFrame = requestAnimationFrame(() => {
+        revealDeferFrame = null;
+        observeEdits();
+      });
+    } else {
+      observeEdits();
+    }
     // Handle layout-only resizes outside ResizeObserver delivery. Changing the space
     // above the box during delivery can cause a WebKit layout loop.
     const measure = () => {
@@ -205,16 +227,29 @@ export function useHeightFollowsState(holder: RefObject<HTMLElement | null>, sta
     });
     parts.forEach((part) => observer.observe(part));
     observed.current = { surface, parts, onLayout(stateChanged) {
+      if (revealDeferFrame !== null) {
+        if (!stateChanged) return;
+        cancelAnimationFrame(revealDeferFrame);
+        revealDeferFrame = null;
+        observeEdits();
+        rememberParts();
+        return;
+      }
       const changed = !edits || edits.takeRecords().length > 0;
       if (stateChanged) rememberParts();
       else if (changed) contentChanged();
     }, stop() {
+      if (revealDeferFrame !== null) {
+        cancelAnimationFrame(revealDeferFrame);
+        revealDeferFrame = null;
+      }
       edits?.disconnect();
       observer.disconnect();
       if (pending !== null) cancelAnimationFrame(pending);
     } };
   });
   useEffect(() => () => {
+    detachedByCleanupRef.current = true;
     observed.current?.stop();
     observed.current = null;
     moving.current?.animation.cancel();
