@@ -2282,9 +2282,9 @@ button.nui-heat-cell { cursor: pointer; }
 .nui-phone-veil[data-nui-phone-veil="sheet"] { background: rgb(0 0 0 / .32); }
 .nui-menu[data-nui-phone], .nui-popover[data-nui-phone] { -webkit-tap-highlight-color: transparent; overscroll-behavior: contain; }
 /* The card: the Portal's phone menus' Liquid Glass (globals.css --notis-glass-rim / --notis-glass-lift, written out here
- * so a Space renders it on its own): a dense frosted fill, a specular rim, a soft lift, 22px corners
- * (--notis-menu-radius) and 44px rows of 17px text whose 16px highlight sits concentric 6px inside them. */
-.nui-menu[data-nui-phone="menu"] { min-width: 250px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); padding: 6px; border-radius: var(--notis-menu-radius, 22px);
+ * so a Space renders it on its own): a dense frosted fill, a specular rim, a soft lift, 30px corners
+ * (--notis-menu-radius) and 44px rows of 17px text whose 22px highlight sits concentric 8px inside them. */
+.nui-menu[data-nui-phone="menu"] { min-width: 250px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); padding: 8px; border-radius: var(--notis-menu-radius, 30px);
   background: hsl(var(--background) / .8); -webkit-backdrop-filter: blur(28px) saturate(1.8); backdrop-filter: blur(28px) saturate(1.8);
   box-shadow: inset 0 1px 0 hsl(0 0% 100% / .55), inset 0 0 0 .5px hsl(0 0% 0% / .06), 0 1px 2px rgb(0 0 0 / .08), 0 18px 48px -12px rgb(0 0 0 / .26); }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .nui-menu[data-nui-phone="menu"] { background: hsl(var(--popover)); } }
@@ -2299,15 +2299,15 @@ button.nui-heat-cell { cursor: pointer; }
  * edge and --notis-phone-top-inset), so a search field at its top stays in sight with the keyboard up. */
 .nui-menu[data-nui-phone="sheet"] { max-height: 70vh; max-height: min(70dvh, var(--nui-phone-maxh, calc(100dvh - var(--nui-phone-kb, 0px) - var(--notis-phone-top-inset, 0px) - 16px))); padding-top: 6px; padding-bottom: 6px; }
 .nui-popover[data-nui-phone="sheet"] { max-height: 80vh; max-height: min(80dvh, var(--nui-phone-maxh, calc(100dvh - var(--nui-phone-kb, 0px) - var(--notis-phone-top-inset, 0px) - 16px))); }
-.nui-menu[data-nui-phone] .nui-menu-item, .nui-popover[data-nui-phone] .nui-menu-item { height: auto; min-height: 44px; padding: 0 16px; gap: 12px; border-radius: 0; font-size: 17px; line-height: 22px; letter-spacing: -.01em; }
-.nui-menu[data-nui-phone] .nui-menu-item { border-radius: 16px; }
+.nui-menu[data-nui-phone] .nui-menu-item, .nui-popover[data-nui-phone] .nui-menu-item { height: auto; min-height: 44px; padding: 0 20px; gap: 12px; border-radius: 0; font-size: 17px; line-height: 22px; letter-spacing: -.01em; }
+.nui-menu[data-nui-phone] .nui-menu-item { border-radius: 22px; }
 .nui-menu[data-nui-phone] .nui-menu-item > .nui-icon, .nui-popover[data-nui-phone] .nui-menu-item > .nui-icon { font-size: 20px; color: hsl(var(--foreground)); }
-/* iOS 26: the name first, its glyph trailing (whatever the item was given as its icon, an svg or a wrapper, 20px); a
- * submenu's caret last. A checkable row keeps its check leading, the only leading glyph. */
+/* iOS 26: the glyphs are a leading column (whatever the item was given as its icon, an svg or a wrapper, 20px), a
+ * checkable row's check before its glyph, a submenu's caret last. */
 .nui-menu[data-nui-phone] .nui-menu-item > .nui-menu-label { order: 1; flex: 1; }
-.nui-menu[data-nui-phone] .nui-menu-item > :not(.nui-menu-label, .nui-menu-keys, .nui-menu-check, .nui-menu-caret) { order: 2; margin-left: auto; flex-shrink: 0; }
+.nui-menu[data-nui-phone] .nui-menu-item > :not(.nui-menu-label, .nui-menu-keys, .nui-menu-check, .nui-menu-caret) { order: 0; margin-left: 0; flex-shrink: 0; }
 .nui-menu[data-nui-phone] .nui-menu-item > svg:not(.nui-menu-check, .nui-menu-caret) { width: 20px; height: 20px; }
-.nui-menu[data-nui-phone] .nui-menu-item > .nui-menu-check { order: 0; margin-left: 0; }
+.nui-menu[data-nui-phone] .nui-menu-item > .nui-menu-check { order: -1; margin-left: 0; }
 .nui-menu[data-nui-phone] .nui-menu-item > .nui-menu-caret { order: 3; }
 .nui-menu[data-nui-phone] .nui-menu-item[data-tone="danger"], .nui-menu[data-nui-phone] .nui-menu-item[data-tone="danger"] > .nui-icon { color: hsl(var(--nui-tone-danger, var(--destructive))); }
 .nui-menu[data-nui-phone] .nui-menu-item:hover:not([aria-disabled="true"]):not([data-active]):not([aria-expanded="true"]):not(:focus-visible) { background: transparent; }
@@ -2315,8 +2315,8 @@ button.nui-heat-cell { cursor: pointer; }
 .nui-menu[data-nui-phone] .nui-menu-item[data-active], .nui-menu[data-nui-phone] .nui-menu-item[aria-expanded="true"] { background: hsl(var(--foreground) / .08); }
 .nui-menu[data-nui-phone] .nui-menu-check, .nui-popover[data-nui-phone] .nui-menu-check { font-size: 20px; }
 .nui-menu[data-nui-phone] .nui-menu-caret { font-size: 15px; }
-/* Between groups: iOS 26's thick separator, an 8px band across the card. */
-.nui-menu[data-nui-phone] .nui-menu-sep { height: 8px; margin: 6px -6px; border: 0; background: hsl(var(--foreground) / .06); }
+/* Between groups: iOS 26's hairline, in line with the glyphs. */
+.nui-menu[data-nui-phone] .nui-menu-sep { height: 1px; margin: 6px 20px; border: 0; background: hsl(var(--foreground) / .1); }
 /* Dark: the card and sheets lift off the page as the Portal's phone sheets do (phone-sheet.css), over darker veils. */
 :is(.dark, [data-notis-theme="dark"]) .nui-phone-veil, :host([data-notis-theme="dark"]) .nui-phone-veil { background: rgb(0 0 0 / .3); }
 :is(.dark, [data-notis-theme="dark"]) .nui-phone-veil[data-nui-phone-veil="sheet"], :host([data-notis-theme="dark"]) .nui-phone-veil[data-nui-phone-veil="sheet"] { background: rgb(0 0 0 / .5); }
@@ -2326,13 +2326,13 @@ button.nui-heat-cell { cursor: pointer; }
   background: hsl(0 0% 13%); box-shadow: 0 0 0 .5px hsl(0 0% 100% / .08), 0 -4px 32px rgb(0 0 0 / .5); }
 /* A held row's menu (Menu `lift`): the page dims softly around the row without blurring, keeping the row sharp
  * and raised in a rounded window; the menu is the phone card's Liquid Glass (dense tint, strong frost, the specular rim),
- * 22px corners, its rows and 8px group bands the phone card's (above). The veil itself stays clear: its panes and ring draw it, so the row shows through. */
+ * 30px corners, its rows and group hairlines the phone card's (above). The veil itself stays clear: its panes and ring draw it, so the row shows through. */
 .nui-phone-veil[data-nui-phone-veil="lift"] { background: transparent; animation: none !important; }
 .nui-lift-pane { position: absolute; background: rgb(0 0 0 / .12); }
 .nui-lift-ring { position: absolute; border-radius: 16px; pointer-events: none;
   box-shadow: 0 14px 36px rgb(0 0 0 / .22), inset 0 0 0 .5px hsl(var(--foreground) / .1); }
 [data-nui-lifted] { border-radius: 16px; background-color: hsl(var(--background)) !important; }
-.nui-menu[data-nui-lift] { min-width: 240px; max-width: min(300px, calc(100vw - 32px)); padding: 6px; border-radius: var(--notis-menu-radius, 22px);
+.nui-menu[data-nui-lift] { min-width: 240px; max-width: min(300px, calc(100vw - 32px)); padding: 8px; border-radius: var(--notis-menu-radius, 30px);
   max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px - var(--notis-phone-top-inset, 0px));
   background: hsl(var(--background) / .78); -webkit-backdrop-filter: blur(28px) saturate(1.8); backdrop-filter: blur(28px) saturate(1.8);
   box-shadow: inset 0 1px 0 hsl(0 0% 100% / .55), inset 0 0 0 .5px hsl(0 0% 0% / .06), 0 1px 2px rgb(0 0 0 / .08), 0 18px 50px rgb(0 0 0 / .22); }

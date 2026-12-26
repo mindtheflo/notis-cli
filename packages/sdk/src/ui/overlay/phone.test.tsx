@@ -430,18 +430,18 @@ test('desktop: menus and popovers carry no phone attribute and draw no veil', as
   }
 });
 
-test('a phone menu is the Portal\'s one iOS 26 menu: name first, glyph trailing, 22px glass card, 16px highlight, 8px group band', () => {
+test('a phone menu is the Portal\'s one iOS 26 menu: leading glyphs, 30px glass card, 22px highlight, group hairlines', () => {
   // The card and the held-row menu share the Portal's menu radius and Liquid Glass rim (globals.css --notis-glass-rim).
-  assert.match(toolkitCss, /\.nui-menu\[data-nui-phone="menu"\] \{[^}]*padding: 6px; border-radius: var\(--notis-menu-radius, 22px\);/);
+  assert.match(toolkitCss, /\.nui-menu\[data-nui-phone="menu"\] \{[^}]*padding: 8px; border-radius: var\(--notis-menu-radius, 30px\);/);
   assert.match(toolkitCss, /\.nui-menu\[data-nui-phone="menu"\] \{[^}]*box-shadow: inset 0 1px 0 hsl\(0 0% 100% \/ \.55\), inset 0 0 0 \.5px hsl\(0 0% 0% \/ \.06\)/);
-  assert.match(toolkitCss, /\.nui-menu\[data-nui-lift\] \{[^}]*padding: 6px; border-radius: var\(--notis-menu-radius, 22px\);/);
+  assert.match(toolkitCss, /\.nui-menu\[data-nui-lift\] \{[^}]*padding: 8px; border-radius: var\(--notis-menu-radius, 30px\);/);
   assert.doesNotMatch(toolkitCss, /\.nui-menu\[data-nui-lift\] \.nui-menu-item \{/, 'the held menu\'s rows are the phone card\'s, not their own');
-  // The name first and whatever icon the item was given at the trailing edge; only a check leads, a caret ends.
+  // Whatever icon the item was given leads its name, a check before it; a caret ends.
   assert.match(toolkitCss, /\.nui-menu\[data-nui-phone\] \.nui-menu-item > \.nui-menu-label \{ order: 1; flex: 1; \}/);
-  assert.match(toolkitCss, /\.nui-menu\[data-nui-phone\] \.nui-menu-item > :not\(\.nui-menu-label, \.nui-menu-keys, \.nui-menu-check, \.nui-menu-caret\) \{ order: 2; margin-left: auto; flex-shrink: 0; \}/);
-  assert.match(toolkitCss, /\.nui-menu\[data-nui-phone\] \.nui-menu-item > \.nui-menu-check \{ order: 0; margin-left: 0; \}/);
-  assert.match(toolkitCss, /\.nui-menu\[data-nui-phone\] \.nui-menu-item \{ border-radius: 16px; \}/);
-  assert.match(toolkitCss, /\.nui-menu\[data-nui-phone\] \.nui-menu-sep \{ height: 8px; margin: 6px -6px; border: 0; background: hsl\(var\(--foreground\) \/ \.06\); \}/);
+  assert.match(toolkitCss, /\.nui-menu\[data-nui-phone\] \.nui-menu-item > :not\(\.nui-menu-label, \.nui-menu-keys, \.nui-menu-check, \.nui-menu-caret\) \{ order: 0; margin-left: 0; flex-shrink: 0; \}/);
+  assert.match(toolkitCss, /\.nui-menu\[data-nui-phone\] \.nui-menu-item > \.nui-menu-check \{ order: -1; margin-left: 0; \}/);
+  assert.match(toolkitCss, /\.nui-menu\[data-nui-phone\] \.nui-menu-item \{ border-radius: 22px; \}/);
+  assert.match(toolkitCss, /\.nui-menu\[data-nui-phone\] \.nui-menu-sep \{ height: 1px; margin: 6px 20px; border: 0; background: hsl\(var\(--foreground\) \/ \.1\); \}/);
   // The dimmed list behind a held row stays crisp (no backdrop blur) in both light and dark themes.
   assert.match(toolkitCss, /\.nui-lift-pane \{ position: absolute; background: rgb\(0 0 0 \/ \.12\); \}/);
   assert.doesNotMatch(toolkitCss, /\.nui-lift-pane \{[^}]*backdrop-filter/);
