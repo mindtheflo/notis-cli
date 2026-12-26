@@ -35,9 +35,11 @@ const WATCHED_PATHS = Object.freeze([
 ]);
 
 // The push paths of .github/workflows/temporal-release.yml. A change here is not
-// live until its release, and that release publishes the CLI when it is.
+// live until its release, and that release publishes the CLI when it is. Git
+// pathspecs: a merge that changes only server tests gets no release.
 const RELEASE_INPUT_PATHS = Object.freeze([
   'server',
+  ':(exclude)server/tests',
   'prompts',
   'scripts/temporal_release.py',
   'scripts/temporal_maintenance.py',

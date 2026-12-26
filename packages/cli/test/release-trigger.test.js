@@ -36,7 +36,7 @@ function history() {
   c[3] = commit({ 'server/app.py': '2' }, 'server change');
   c[4] = commit({ 'docs/readme.md': '2' }, 'docs change');
   c[5] = commit({ 'packages/cli/index.js': '3' }, 'cli change after the release');
-  return { dir, c, git: gitClient(dir), cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  return { dir, c, commit, git: gitClient(dir), cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
 const tagged = (version, sourceSha) => ({ tag: 'nightly', version, sourceSha });
@@ -102,6 +102,17 @@ test('server files that are not live yet hold the CLI back for their own release
     const decision = decide({ channel: 'beta', head: c[3], liveSha: c[2], published: tagged(null, null), git });
     assert.equal(decision.publish, false);
     assert.match(decision.reason, /not live yet \(server\/app\.py\); their release publishes the CLI/);
+  } finally { cleanup(); }
+});
+
+test('a merge that changes only server tests gets no release, so it never holds the CLI back', () => {
+  const { c, commit, git, cleanup } = history();
+  try {
+    const head = commit({ 'server/tests/test_app.py': '1' }, 'server test change');
+    assert.equal(decide({ channel: 'beta', head, liveSha: c[5], published: tagged(null, null), git }).publish, true);
+    const both = commit({ 'server/tests/test_app.py': '2', 'server/app.py': '3' }, 'server and test change');
+    assert.match(decide({ channel: 'beta', head: both, liveSha: c[5], published: tagged(null, null), git }).reason,
+      /not live yet \(server\/app\.py\)/);
   } finally { cleanup(); }
 });
 
