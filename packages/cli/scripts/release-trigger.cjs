@@ -45,6 +45,8 @@ const RELEASE_INPUT_PATHS = Object.freeze([
   'scripts/temporal_maintenance.py',
   'scripts/render_infrastructure.py',
   'scripts/render_post_release_jobs.py',
+  'scripts/supabase_migrate.py',
+  'supabase/migrations',
   'infra',
   'packages/view-renderer',
   '.github/scripts/sync_voice_agent_prompt.py',
