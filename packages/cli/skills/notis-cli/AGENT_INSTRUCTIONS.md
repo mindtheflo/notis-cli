@@ -34,7 +34,7 @@ These need no search. For entries marked `{}`, pass `--arguments '{}'` directly.
 - `LOCAL_NOTIS_SEND_USER_MESSAGE`: message the user on another channel or account (never to answer here).
 - `LOCAL_NOTIS_REPORT_BUG`: report a problem to the Notis team and get a ticket ID to share.
 - `LOCAL_NOTIS_GET_INTEGRATIONS_STATUS`: `{}` Read which third-party integrations are connected.
-- `LOCAL_NOTIS_GET_USER_SETTINGS`: `{}` Read the user's settings, memory switches and onboarding state.
+- `LOCAL_NOTIS_GET_USER_SETTINGS`: Read the user's settings, memory switches and onboarding state.
 - `LOCAL_NOTIS_MANAGE_MESSAGING`: connect, check or disconnect WhatsApp by Notis and iMessage by Notis.
 
 ### Rules
