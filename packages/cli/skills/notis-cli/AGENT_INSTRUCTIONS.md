@@ -36,6 +36,7 @@ These need no search. For entries marked `{}`, pass `--arguments '{}'` directly.
 - `LOCAL_NOTIS_GET_INTEGRATIONS_STATUS`: `{}` Read which third-party integrations are connected.
 - `LOCAL_NOTIS_GET_USER_SETTINGS`: Read the user's settings, memory switches and onboarding state.
 - `LOCAL_NOTIS_MANAGE_MESSAGING`: connect, check or disconnect WhatsApp by Notis and iMessage by Notis.
+- `LOCAL_NOTIS_REQUEST_DESKTOP_CONTROL`: hand the user the live screen of a Cloud Computer for a sign-in, code or CAPTCHA only they can do.
 
 ### Rules
 
