@@ -767,24 +767,24 @@ tr.nui-row[data-cursor], tr.nui-row[data-open], tr.nui-row[data-selected] { box-
  * steps back to the push limit. Panels with other minimums write the same rules inline (splitRules in Panels.tsx).
  */
 @container nui-panels (min-width: 680px) {
-  .nui-panels:not([data-custom-split]) > .nui-panels-reader { position: relative; inset: auto; z-index: auto; flex: 0 0 auto; transform: none; transition: none;
+  .nui-panels:not([data-custom-split]):not([data-phone-stacked]) > .nui-panels-reader { position: relative; inset: auto; z-index: auto; flex: 0 0 auto; transform: none; transition: none;
     width: clamp(var(--nui-panels-reader-min, 360px), var(--nui-panels-reader-w, 420px), calc(100cqw - var(--nui-panels-list-min, 320px))); }
-  .nui-panels:not([data-custom-split])[data-reader-chosen] > .nui-panels-reader,
-  .nui-panels:not([data-custom-split])[data-resizing] > .nui-panels-reader {
+  .nui-panels:not([data-custom-split]):not([data-phone-stacked])[data-reader-chosen] > .nui-panels-reader,
+  .nui-panels:not([data-custom-split]):not([data-phone-stacked])[data-resizing] > .nui-panels-reader {
     --nui-panels-reader-shown: clamp(var(--nui-panels-reader-min, 360px), var(--nui-panels-reader-w, 420px), calc(100cqw - var(--nui-panels-peek, 80px)));
     width: var(--nui-panels-reader-shown);
     margin-inline-start: min(0px, calc(100cqw - var(--nui-panels-list-min, 320px) - var(--nui-panels-reader-shown))); }
-  .nui-panels:not([data-custom-split])[data-list-revealed]:not([data-resizing]) > .nui-panels-reader { margin-inline-start: 0;
+  .nui-panels:not([data-custom-split]):not([data-phone-stacked])[data-list-revealed]:not([data-resizing]) > .nui-panels-reader { margin-inline-start: 0;
     width: clamp(var(--nui-panels-reader-min, 360px), var(--nui-panels-reader-w, 420px), calc(100cqw - var(--nui-panels-list-min, 320px))); }
   /* Revealing and covering the list again ease; a drag follows the pointer. */
   @media (prefers-reduced-motion: no-preference) {
-    .nui-panels:not([data-custom-split])[data-reader-chosen]:not([data-resizing]) > .nui-panels-reader { transition: width .2s ease-out, margin-inline-start .2s ease-out; }
+    .nui-panels:not([data-custom-split]):not([data-phone-stacked])[data-reader-chosen]:not([data-resizing]) > .nui-panels-reader { transition: width .2s ease-out, margin-inline-start .2s ease-out; }
   }
   /* Floating over the list: above the list's own layers, with the pane line as a ring and the elevation token. */
-  .nui-panels:not([data-custom-split])[data-overlay] > .nui-panels-reader { z-index: 4;
+  .nui-panels:not([data-custom-split]):not([data-phone-stacked])[data-overlay] > .nui-panels-reader { z-index: 4;
     box-shadow: 0 0 0 1px hsl(var(--border) / .7), var(--nui-elev-lg, 0 2px 6px rgb(0 0 0 / .06), 0 12px 32px rgb(0 0 0 / .12)); }
-  .nui-panels:not([data-custom-split]) > .nui-panels-reader > .nui-panels-handle { display: block; }
-  .nui-panels:not([data-custom-split]) > .nui-panels-reader > .nui-panels-backbar { display: none; }
+  .nui-panels:not([data-custom-split]):not([data-phone-stacked]) > .nui-panels-reader > .nui-panels-handle { display: block; }
+  .nui-panels:not([data-custom-split]):not([data-phone-stacked]) > .nui-panels-reader > .nui-panels-backbar { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .nui-panels-reader { transition: none; } }
 /*
@@ -797,11 +797,11 @@ tr.nui-row[data-cursor], tr.nui-row[data-open], tr.nui-row[data-selected] { box-
 .nui-side-pane-main { flex: 1 1 auto; min-width: 0; min-height: 0; }
 .nui-side-pane-aside { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; box-shadow: inset 0 1px 0 hsl(var(--border)); }
 @container nui-side-pane (min-width: 840px) {
-  .nui-side-pane:not([data-custom-split]) > .nui-side-pane-row { flex-direction: row; height: 100%; }
-  .nui-side-pane:not([data-custom-split]) > .nui-side-pane-row > :is(.nui-side-pane-main, .nui-side-pane-aside) { overflow-y: auto; }
-  .nui-side-pane:not([data-custom-split]) > .nui-side-pane-row > .nui-side-pane-aside { flex: 0 0 auto; box-shadow: inset 1px 0 0 hsl(var(--border));
+  .nui-side-pane:not([data-custom-split]):not([data-phone-stacked]) > .nui-side-pane-row { flex-direction: row; height: 100%; }
+  .nui-side-pane:not([data-custom-split]):not([data-phone-stacked]) > .nui-side-pane-row > :is(.nui-side-pane-main, .nui-side-pane-aside) { overflow-y: auto; }
+  .nui-side-pane:not([data-custom-split]):not([data-phone-stacked]) > .nui-side-pane-row > .nui-side-pane-aside { flex: 0 0 auto; box-shadow: inset 1px 0 0 hsl(var(--border));
     width: clamp(var(--nui-side-pane-min, 280px), var(--nui-side-pane-w, 340px), min(var(--nui-side-pane-max, 720px), calc(100cqw - var(--nui-side-pane-main-min, 520px)))); }
-  .nui-side-pane:not([data-custom-split]) > .nui-side-pane-row > .nui-side-pane-aside > .nui-side-pane-handle { display: block; }
+  .nui-side-pane:not([data-custom-split]):not([data-phone-stacked]) > .nui-side-pane-row > .nui-side-pane-aside > .nui-side-pane-handle { display: block; }
 }
 
 /* == section: keycap (A1) == */

@@ -25,6 +25,7 @@ import { useToolkitLocale } from '../engine';
 import { PaneHandle, measureWidth } from './PaneHandle';
 import { parseStoredWidth } from './panelMath';
 import { isHostPane } from '../comments/hostComments';
+import { useWebIPhone } from './phoneWidth';
 
 export const SIDE_PANE_MAIN_MIN_PX = 520;
 export const SIDE_PANE_MIN_PX = 280;
@@ -176,6 +177,8 @@ export function SidePane({
     '--nui-side-pane-main-min': `${mainMin}px`,
   } as CSSProperties;
 
+  const phone = useWebIPhone();
+
   // A comment pane draws in the host Comments panel: the page takes the whole row, and the pane element stays
   // mounted (it renders nothing here) so its threads stay listed there.
   if (isHostPane(pane)) {
@@ -196,8 +199,9 @@ export function SidePane({
       style={style}
       data-side-pane-id={id}
       data-custom-split={customBreakpoint ? '' : undefined}
+      data-phone-stacked={phone ? '' : undefined}
     >
-      {customBreakpoint ? <style>{splitRules(`nui-side-pane-${id}`, id, mainMin + paneMin)}</style> : null}
+      {customBreakpoint && !phone ? <style>{splitRules(`nui-side-pane-${id}`, id, mainMin + paneMin)}</style> : null}
       <div className="nui-side-pane-row">
         <div className={mainClassName ? `nui-side-pane-main ${mainClassName}` : 'nui-side-pane-main'}>{children}</div>
         <aside className={paneClassName ? `nui-side-pane-aside ${paneClassName}` : 'nui-side-pane-aside'} aria-label={paneName}>

@@ -406,3 +406,66 @@ test('Back and the handle speak French with a French engine', async () => {
     assert.equal(h.q('.nui-panels-handle')!.getAttribute('aria-label'), 'Redimensionner l\u2019\u00e9l\u00e9ment ouvert');
   } finally { await h.cleanup(); }
 });
+
+test('web iPhone keeps Panels stacked at 951px while narrow 460px desktop keeps custom split', async () => {
+  const iphoneUa = 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1';
+  const desktopUa = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  const runCase = async (userAgent: string, width: number, listMin: number, readerMin: number, matchMedia480: boolean) => {
+    const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/space' });
+    Object.defineProperty(dom.window.navigator, 'userAgent', { configurable: true, value: userAgent });
+    class FakeResizeObserver {
+      constructor(private cb: () => void) {}
+      observe() { this.cb(); }
+      disconnect() {}
+    }
+    const values = {
+      window: dom.window, document: dom.window.document, navigator: dom.window.navigator,
+      HTMLElement: dom.window.HTMLElement, Node: dom.window.Node, Element: dom.window.Element,
+      KeyboardEvent: dom.window.KeyboardEvent, ResizeObserver: FakeResizeObserver, IS_REACT_ACT_ENVIRONMENT: true,
+    };
+    const saved = new Map(Object.keys(values).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+    for (const [key, value] of Object.entries(values)) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+    dom.window.matchMedia = ((query: string) => ({
+      matches: matchMedia480 && query === '(max-width: 480px)',
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    })) as unknown as typeof window.matchMedia;
+    dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect(this: HTMLElement) {
+      const w = this.classList.contains('nui-panels') ? width : 0;
+      return { width: w, height: 585, top: 0, left: 0, right: w, bottom: 585, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    };
+    const engine = new KeyboardEngineCore();
+    const root = createRoot(dom.window.document.getElementById('root')!);
+    try {
+      await act(async () => root.render(
+        <KeyboardEngine host="preview" locale="en" engine={engine} document={dom.window.document} strict>
+          <Panels listMin={listMin} readerMin={readerMin} list={<ul id="list"><li>Row</li></ul>} reader={<article id="reader">Item</article>} />
+        </KeyboardEngine>,
+      ));
+      const el = dom.window.document.querySelector('.nui-panels')!;
+      return {
+        mode: el.getAttribute('data-mode'),
+        phoneStacked: el.hasAttribute('data-phone-stacked'),
+        hasCustomStyle: Boolean(el.querySelector(':scope > style')),
+      };
+    } finally {
+      await act(async () => root.unmount());
+      dom.window.close();
+      for (const [key, descriptor] of saved) {
+        if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+        else Reflect.deleteProperty(globalThis, key);
+      }
+    }
+  };
+
+  const unfoldedDuo = await runCase(iphoneUa, 951, 300, 340, true);
+  assert.equal(unfoldedDuo.mode, 'stacked');
+  assert.equal(unfoldedDuo.phoneStacked, true);
+  assert.equal(unfoldedDuo.hasCustomStyle, false, 'custom split style is suppressed on web iPhone');
+
+  const narrowDesktop = await runCase(desktopUa, 460, 200, 220, true);
+  assert.equal(narrowDesktop.mode, 'split', 'narrow desktop window with custom 200+220px minimums stays split');
+  assert.equal(narrowDesktop.phoneStacked, false);
+  assert.equal(narrowDesktop.hasCustomStyle, true);
+});

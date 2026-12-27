@@ -22,6 +22,32 @@ export function usePhoneWidth(active = true): boolean {
   return active && phone;
 }
 
+/** True on a web iPhone / iPod (Safari, Chrome, Home Screen PWA), outside native iOS and Desktop Electron. */
+export function isWebIPhoneNow(): boolean {
+  if (typeof window === 'undefined') return false;
+  const win = window as Window & {
+    electronAPI?: { isElectron?: boolean };
+    notisNative?: { isNativeIOS?: boolean };
+  };
+  if (win.electronAPI?.isElectron || win.notisNative?.isNativeIOS) return false;
+  const ua = win.navigator?.userAgent ?? '';
+  if (/iPad/i.test(ua)) return false;
+  return /iPhone|iPod/i.test(ua);
+}
+
+/**
+ * Hydration-safe web-iPhone check: starts `false` during SSR/hydration so server and initial client markup
+ * match, then flips synchronously before paint via `useIsoLayoutEffect` so unfolded web iPhones (e.g. iPhone
+ * Duo at 669–951 px) stay stacked without breaking narrow desktop or iPad split containers (LAY-243).
+ */
+export function useWebIPhone(): boolean {
+  const [webIPhone, setWebIPhone] = useState(false);
+  useIsoLayoutEffect(() => {
+    setWebIPhone(isWebIPhoneNow());
+  }, []);
+  return webIPhone;
+}
+
 /**
  * On `<html>` while a phone record page is open (a record covering its list, with its own bar: Back, title, ⋯). The
  * host reads it to put away its own floating buttons over the Space (Back, Search, Share), so the record's bar is the

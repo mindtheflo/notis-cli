@@ -50,6 +50,7 @@ import {
   splitBreakpoint,
   splitFits,
 } from './panelMath';
+import { useWebIPhone } from './phoneWidth';
 
 export type PanelsMode = 'split' | 'stacked';
 
@@ -238,7 +239,8 @@ export function Panels({
     };
   }, []);
 
-  const mode: PanelsMode = splitFits(container, listMin, readerMin) ? 'split' : 'stacked';
+  const phone = useWebIPhone();
+  const mode: PanelsMode = phone ? 'stacked' : (splitFits(container, listMin, readerMin) ? 'split' : 'stacked');
   const want = readerWantWidth(useWindowWidth());
   const chosen = preferred ?? defaultReaderWidth ?? want;
   // A chosen width may slide over the list down to its 80px strip; the default only pushes.
@@ -343,12 +345,13 @@ export function Panels({
         style={style}
         data-panels-id={id}
         data-custom-split={customBreakpoint ? '' : undefined}
+        data-phone-stacked={phone ? '' : undefined}
         data-mode={mode}
         data-reader-open={readerOpen ? '' : undefined}
         data-reader-chosen={preferred !== null ? '' : undefined}
         data-list-revealed={listRevealed ? '' : undefined}
       >
-        {customBreakpoint ? <style>{splitRules(`nui-panels-${id}`, id, splitBreakpoint(listMin, readerMin))}</style> : null}
+        {customBreakpoint && !phone ? <style>{splitRules(`nui-panels-${id}`, id, splitBreakpoint(listMin, readerMin))}</style> : null}
         <div ref={listRef} className="nui-panels-list" inert={covered || undefined} aria-hidden={covered || undefined}>
           {list}
         </div>
