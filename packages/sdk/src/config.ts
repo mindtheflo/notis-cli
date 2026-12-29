@@ -2,7 +2,7 @@ export { defineSpace, defineSpaces } from './space';
 export type { SpaceDefinition, SpacesWorkspace, SpaceActionTemplate, SpaceResourceReference, SpaceDatabaseCreate, SpaceStore, SpaceVaultKeyDeclaration, SpaceCollection, SpaceCollectionGroupBy, SpaceCollectionGroup } from './space';
 export type { SpaceViewParam, SpaceViewParamType, SpaceShows, SpaceMemoryPolicy, SpaceMemorySnapshot, SpaceChrome, SpaceMarkdownInput } from './space';
 export { threadHookInput, threadIdleInput, threadSettleInput, commentOptionInput } from './functions';
-export type { SpaceFunctionDeclaration, SpaceFunctionHandler, SpaceFunctionContext } from './functions';
+export type { SpaceFunctionDeclaration, SpaceFunctionHandler, SpaceFunctionContext, SpaceApiDeclaration } from './functions';
 export { SPACE_WIDGET_FAMILIES } from './widgets';
 export type { SpaceWidgetDeclaration, SpaceWidgetFamily, SpaceWidgetUses, SpaceWidgetText, SpaceWidgetHandler, SpaceWidgetContext, SpaceWidgetNode, SpaceWidgetRenderOutput, SpaceWidgetAction } from './widgets';
 

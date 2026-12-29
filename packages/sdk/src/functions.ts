@@ -34,8 +34,13 @@ import type { SpaceCloudComputerLevel, SpaceThreadItemText } from './space';
 export type SpaceFunctionKind = 'read' | 'write' | 'action';
 /** The ways in from outside the Space's own declarations: its views, its API and MCP server, Notis agents. */
 export type SpaceFunctionExposure = 'page' | 'api' | 'agents';
-/** Who may call: a Site or link visitor, a signed-in person who can open the Space, an editor, a Space key. */
-export type SpaceFunctionRole = 'public' | 'viewer' | 'editor' | 'key';
+/** Who may call: a Site or link visitor, any signed-in Notis user, a member who can open the Space, an editor, a Space key. */
+export type SpaceFunctionRole = 'public' | 'signed_in' | 'viewer' | 'editor' | 'key';
+/** Remote Space API declared under `defineSpace({ apis })`. */
+export interface SpaceApiDeclaration {
+  space_id: string;
+  environment?: 'current' | 'nightly';
+}
 /** Notis's built-in thread actions a function may run, only on a thread one of the Space's items is attached to. */
 export type SpaceThreadOperation = 'archive' | 'unarchive' | 'read' | 'unread' | 'star' | 'unstar' | 'later' | 'back';
 /** The built-in thread actions a Space can follow with a function (`threadHooks`). */
@@ -180,8 +185,8 @@ export interface SpaceFunctionCloudComputer {
 
 /** What a handler can reach: nothing beyond the function's declared `uses`. */
 export interface SpaceFunctionContext {
-  /** Who is calling. `userId` is null for a Site or link visitor and for a Space key. */
-  caller: { role: SpaceFunctionRole; userId: string | null };
+  /** Who is calling. `userId` is null for a Site or link visitor and for a Space key. `email` is populated for signed-in callers when available. */
+  caller: { role: SpaceFunctionRole; userId: string | null; email?: string | null };
   space: { id: string; revision: number };
   /** The way this call came in. */
   via: SpaceFunctionExposure | 'thread_item' | 'thread_hook' | 'thread_settle' | 'comment_option';

@@ -1082,7 +1082,7 @@ export const spacesCommandSpecs = [
     command_path: ['spaces', 'viewer-read'], summary: 'Run one declared viewer read as yourself.',
     when_to_use: 'Check what an explorer Space shows you: the databases or Skills you can open, with your own access and never an issuer grant.',
     args_schema: { arguments: [idArgument, { token: '<operation>', key: 'operation',
-      description: 'list_databases, get_database, query_database, list_skills or get_skill.' }],
+      description: 'list_databases, get_database, query_database, list_skills, get_skill or read_usage.' }],
       options: [{ flags: '--revision <number>', description: 'Exact published source revision.' },
         { flags: '--preview-release <id>', description: 'Exact sealed candidate ID; requires current Editor access.' },
         { flags: '--input <json>', description: 'Read input, e.g. {"database_id":"<id>"}; defaults to {}.' }, recordOption] },

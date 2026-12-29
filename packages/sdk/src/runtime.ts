@@ -599,6 +599,9 @@ export interface NotisRuntime {
   /** Space-only: run one of the Space's functions exposed to its views. Absent on hosts that predate functions. */
   callFunction?<TResult = unknown>(name: string, input?: Record<string, unknown>,
     options?: import('./functions').SpaceFunctionCallOptions): Promise<TResult>;
+  /** Space-only: call a function on a remote Space declared under `apis` on behalf of the signed-in viewer. */
+  callRemoteFunction?<TResult = unknown>(alias: string, name: string, input?: Record<string, unknown>,
+    options?: import('./functions').SpaceFunctionCallOptions): Promise<TResult>;
   documentBody?(request: SpaceDocumentBodyRequest): Promise<SpaceDocumentBodyResult>;
   /**
    * Space-only declared viewer read (`viewerReads`): what the signed-in viewer can open,

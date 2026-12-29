@@ -91,10 +91,10 @@ export type { SpaceVaultKeyDeclaration, SpaceVaultKeyAnswer, SpaceVaultTransport
 export { useItemThread } from './hooks/useItemThread';
 export type { UseItemThreadResult } from './hooks/useItemThread';
 export { useThreadItem } from './hooks/useThreadItem';
-export { useFunction, useFunctionQuery } from './hooks/useFunction';
+export { useFunction, useFunctionQuery, useRemoteFunction, useRemoteFunctionQuery } from './hooks/useFunction';
 export { threadHookInput, threadIdleInput, threadSettleInput, commentOptionInput } from './functions';
 export type { SpaceFunctionDeclaration, SpaceFunctionHandler, SpaceFunctionContext, SpaceFunctionKind, SpaceFunctionExposure,
-  SpaceFunctionRole, SpaceFunctionUses, SpaceThreadOperation, SpaceThreadHookEvent, SpaceThreadHookInput, SpaceThreadIdleInput, SpaceThreadSettleInput,
+  SpaceFunctionRole, SpaceApiDeclaration, SpaceFunctionUses, SpaceThreadOperation, SpaceThreadHookEvent, SpaceThreadHookInput, SpaceThreadIdleInput, SpaceThreadSettleInput,
   SpaceCommentOption, SpaceCommentOptionInput, SpaceFunctionThread, SpaceFunctionThreadItem, SpaceFunctionCloudComputer, SpaceFunctionDescriptor,
   SpaceFunctionCallOptions } from './functions';
 export { SPACE_WIDGET_FAMILIES, vstack, hstack, zstack, grid, gridRow, card, text, icon, bar, ring, badge, spacer, divider, timer, button, link } from './widgets';

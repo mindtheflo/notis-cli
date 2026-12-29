@@ -14,8 +14,11 @@ export const FUNCTIONS_BUNDLE = 'functions/index.js';
 export const MAX_FUNCTIONS_BUNDLE_BYTES = 1_048_576;
 const KINDS = ['read', 'write', 'action'];
 const EXPOSURES = ['page', 'api', 'agents'];
-const ROLES = ['public', 'viewer', 'editor', 'key'];
+const ROLES = ['public', 'signed_in', 'viewer', 'editor', 'key'];
 const LEVELS = ['read', 'shell'];
+const API_FIELDS = ['space_id', 'environment'];
+const API_ENVIRONMENTS = ['current', 'nightly'];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const THREAD_OPERATIONS = Object.freeze(['archive', 'unarchive', 'read', 'unread', 'star', 'unstar', 'later', 'back']);
 export const THREAD_HOOK_EVENTS = Object.freeze([...THREAD_OPERATIONS, 'delete', 'idle']);
 const FUNCTION_FIELDS = ['description', 'kind', 'input', 'output', 'expose', 'access', 'uses', 'handler'];
@@ -35,9 +38,30 @@ function label(value) {
     && Object.keys(value).every(name => ['en', 'fr'].includes(name) && typeof value[name] === 'string' && value[name].trim());
 }
 
-/** Check `functions`, `threadHooks` and `commentOptions` of one Space definition. */
+/** Check `functions`, `apis`, `threadHooks` and `commentOptions` of one Space definition. */
 export function validateSpaceFunctions(definition, { entry } = {}) {
-  const { functions, threadHooks, commentOptions } = definition;
+  const { functions, apis, threadHooks, commentOptions } = definition;
+  if (apis != null) {
+    if (!entry) throw usageError('A container has no built code, so it declares no apis.');
+    const entries = plain(apis) ? Object.entries(apis) : null;
+    if (!entries || entries.length < 1 || entries.length > 10) {
+      throw usageError('Declare apis as 1 to 10 named Space APIs.');
+    }
+    for (const [alias, spec] of entries) {
+      if (!/^[a-z][a-z0-9_]{0,59}$/.test(alias)) {
+        throw usageError('Each API alias needs a short name: lowercase letters, digits and _.');
+      }
+      if (!plain(spec) || Object.keys(spec).some(field => !API_FIELDS.includes(field))) {
+        throw usageError(`API ${alias} takes space_id and optional environment only.`);
+      }
+      if (typeof spec.space_id !== 'string' || !UUID_RE.test(spec.space_id)) {
+        throw usageError(`API ${alias} needs a canonical lowercase UUID space_id.`);
+      }
+      if (spec.environment !== undefined && !API_ENVIRONMENTS.includes(spec.environment)) {
+        throw usageError(`API ${alias} environment must be 'current' or 'nightly'.`);
+      }
+    }
+  }
   if (functions == null && threadHooks == null && commentOptions == null) return;
   if (!entry) throw usageError('A container has no built code, so it declares no functions.');
   if (functions == null) throw usageError('threadHooks and commentOptions name functions: declare functions first.');
@@ -65,7 +89,7 @@ export function validateSpaceFunctions(definition, { entry } = {}) {
       throw usageError(`Function ${name} lists expose from 'page', 'api' and 'agents', once each.`);
     }
     if (spec.access !== undefined && !listed(spec.access, ROLES, { empty: false })) {
-      throw usageError(`Function ${name} lists access from 'public', 'viewer', 'editor' and 'key', once each.`);
+      throw usageError(`Function ${name} lists access from 'public', 'signed_in', 'viewer', 'editor' and 'key', once each.`);
     }
     const uses = spec.uses ?? {};
     if (!plain(uses) || Object.keys(uses).some(field => !USES_FIELDS.includes(field))) {
@@ -144,11 +168,13 @@ export function manifestFunctions(functions) {
   return Object.fromEntries(Object.entries(functions || {}).map(([name, { handler: _handler, ...declared }]) => [name, declared]));
 }
 
-/** Manifest keys for the three declarations; each absent when undeclared, so other manifests stay byte-identical. */
+/** Manifest keys for functions, apis, threadHooks and commentOptions; absent when undeclared. */
 export function functionManifestFields(definition) {
   const declared = plain(definition.functions) && Object.keys(definition.functions).length > 0;
+  const apisDeclared = plain(definition.apis) && Object.keys(definition.apis).length > 0;
   return {
     ...(declared ? { functions: manifestFunctions(definition.functions) } : {}),
+    ...(apisDeclared ? { apis: definition.apis } : {}),
     ...(plain(definition.threadHooks) && Object.keys(definition.threadHooks).length ? { thread_hooks: definition.threadHooks } : {}),
     ...(plain(definition.commentOptions) && Object.keys(definition.commentOptions).length ? { comment_options: definition.commentOptions } : {}),
   };

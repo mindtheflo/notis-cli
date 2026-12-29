@@ -1168,6 +1168,10 @@ export interface SpaceDefinition {
    */
   functions?: Record<string, import('./functions').SpaceFunctionDeclaration>;
   /**
+   * Remote Space APIs this Space's signed-in views may call via `useRemoteFunction(alias, fn)`.
+   */
+  apis?: Record<string, import('./functions').SpaceApiDeclaration>;
+  /**
    * Native iOS & iPadOS widgets declared by this Space (executed in JavaScriptCore on device and
    * rendered natively by SwiftUI in WidgetKit; also previewed in Notis Portal).
    */
@@ -1341,6 +1345,8 @@ export interface SpaceRuntimeDescriptor {
   actions: Record<string, SpaceActionDescriptor>;
   /** The functions this viewer may call from the page (`expose: ['page']` and their role in `access`). */
   functions?: Record<string, import('./functions').SpaceFunctionDescriptor>;
+  /** Declared remote Space API aliases (`defineSpace({ apis })`); signed-in viewers only, never Sites. */
+  apis?: string[];
   bindings: Record<string, {
     kind: SpaceResourceReference['kind'];
     operations?: Partial<Record<'query' | 'insert' | 'update' | 'delete', string>>;
@@ -1485,7 +1491,7 @@ export function publicSpaceDescriptor(space: SpaceRuntimeDescriptor): SpaceRunti
   const bindings = Object.fromEntries(Object.entries(space.bindings ?? {}).map(([alias, binding]) => [alias, binding.operations
     ? { ...binding, operations: Object.fromEntries(Object.entries(binding.operations).filter(([, id]) => Boolean(id && Object.hasOwn(actions, id)))) }
     : binding]));
-  const { editorsOnly: _marks, viewerReads: _reads, cloudComputer: _computer, ...rest } = space;
+  const { editorsOnly: _marks, viewerReads: _reads, cloudComputer: _computer, apis: _apis, ...rest } = space;
   const functions = Object.fromEntries(Object.entries(space.functions ?? {}).filter(([, declared]) => declared.public));
   return { ...rest, audience: 'public', actions, bindings,
     ...(space.functions ? { functions } : {}),
@@ -1634,6 +1640,7 @@ export function guardSpaceRuntime(runtime: NotisRuntime | null, onProtocolError?
   const deny = async (): Promise<never> => { throw protocolError('Use a declared Space action; account-wide tool and backend calls are unavailable.'); };
   const callAction = runtime.callAction;
   const callFunction = runtime.callFunction;
+  const callRemoteFunction = runtime.callRemoteFunction;
   if (!callAction) throw new Error('This host needs the current Space action protocol.');
   const asPublic = runtime.space!.viewAs === 'public';
   const space = asPublic ? publicSpaceDescriptor(runtime.space!) : runtime.space!;
@@ -1809,6 +1816,11 @@ export function guardSpaceRuntime(runtime: NotisRuntime | null, onProtocolError?
       options: import('./functions').SpaceFunctionCallOptions = {}): Promise<TResult> {
       if (!space.functions || !Object.hasOwn(space.functions, name)) throw protocolError('This view cannot call that function.', 'actionUnavailable');
       return callFunction<TResult>(name, input, options);
+    } : undefined,
+    callRemoteFunction: !asPublic && callRemoteFunction ? async function guardedRemoteFunction<TResult>(alias: string, name: string,
+      input: Record<string, unknown> = {}, options: import('./functions').SpaceFunctionCallOptions = {}): Promise<TResult> {
+      if (!space.apis?.includes(alias)) throw protocolError(`This Space does not declare API '${alias}'.`, 'actionUnavailable');
+      return callRemoteFunction<TResult>(alias, name, input, options);
     } : undefined,
     async callAction<TResult>(id: string, inputs: Record<string, unknown> = {}, options: SpaceActionOptions = {}): Promise<TResult> {
       const descriptor = Object.hasOwn(space.actions, id) ? space.actions[id] : null;
