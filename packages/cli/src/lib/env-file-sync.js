@@ -20,6 +20,7 @@ import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } fr
 export const PER_MACHINE_SYNC_KEYS = new Set([
   'NOTIS_CODING_ACCOUNT_KEYS',
   'NOTIS_REPOSITORY_SECRETS_MASTER_KEY',
+  'NOTIS_REPOSITORY_SECRETS_PREVIOUS_MASTER_KEY',
 ]);
 
 const PRUNED_DIRS = new Set([
