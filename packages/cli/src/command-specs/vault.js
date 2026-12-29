@@ -217,7 +217,8 @@ function formatKeyLine(key) {
     scopes.push(`repo:${key.repository}`);
   }
   const scope = scopes.length ? scopes.join(', ') : 'Only me';
-  return `${key.name}  ${tail}  [${scope}]  ${key.id}`;
+  const prot = key.protected ? '  [protected]' : '';
+  return `${key.name}  ${tail}  [${scope}]${prot}  ${key.id}`;
 }
 
 async function resolveKeyIdByNameOrId(ctx, keyArg) {
@@ -274,6 +275,7 @@ export const vaultCommandSpecs = [{
       { flags: '--space <space_id>', description: 'Link the key to this Space.' },
       { flags: '--repository <name>', description: 'Link the key to this repository.' },
       { flags: '--description <text>', description: 'Short note describing what this key is for.' },
+      { flags: '--hosts <hosts>', description: 'Comma-separated or repeatable destination hostnames (e.g. api.stripe.com) to protect this key by default.', collect: true },
       { flags: '--stdin', description: 'Read the secret value from standard input.' },
       { flags: '--file <path>', description: 'Read the secret value from a file.' },
     ],
@@ -287,6 +289,11 @@ export const vaultCommandSpecs = [{
   async handler(ctx) {
     const name = String(ctx.args.name || '').trim();
     if (!KEY_NAME.test(name)) throw usageError('Key name must look like an environment variable (e.g. STRIPE_SECRET_KEY).');
+    const hostsSpecified = Object.prototype.hasOwnProperty.call(ctx.options || {}, 'hosts') && ctx.options.hosts !== undefined;
+    const hosts = splitCsv(ctx.options.hosts);
+    if (hostsSpecified && !hosts.length) {
+      throw usageError('--hosts requires at least one hostname (e.g. api.stripe.com).');
+    }
     const value = await readSecretValue(ctx, name);
     if (!value) throw usageError('Key value cannot be empty.');
     const { payload, requestId } = await call(ctx, {
@@ -296,14 +303,57 @@ export const vaultCommandSpecs = [{
       ...(ctx.options.space ? { space_id: ctx.options.space } : {}),
       ...(ctx.options.repository ? { repository: ctx.options.repository } : {}),
       ...(ctx.options.description ? { description: ctx.options.description } : {}),
+      ...(hosts.length ? { allowed_hosts: hosts } : {}),
       source: 'cli',
     });
     const tail = payload?.key?.last_four ? ` (••••${payload.key.last_four})` : '';
+    const warnings = [];
+    if (hosts.length && payload?.key?.protected !== true) {
+      warnings.push('Saved the key, but the server did not confirm protected mode for the supplied hosts. Run `notis vault protect` after upgrading the server.');
+    }
+    const protNote = payload?.key?.protected ? ' Marked protected by default.' : '';
     return ctx.output.emitSuccess({
       command: 'vault set',
       data: payload,
-      meta: { mutating: true, request_id: requestId },
-      humanSummary: `${payload?.replaced ? 'Replaced' : 'Saved'} ${name}${tail} in Vault. It is never shown again.`,
+      warnings,
+      requestId,
+      meta: { mutating: true },
+      humanSummary: `${payload?.replaced ? 'Replaced' : 'Saved'} ${name}${tail} in Vault.${protNote} It is never shown again.`,
+    });
+  },
+}, {
+  command_path: ['vault', 'protect'],
+  summary: 'Mark an existing Vault key as protected with its allowed destination hosts for Key Keeper stand-ins.',
+  when_to_use: 'Protect an existing Vault key by binding it to its allowed external destination hosts. Making a protected key visible again requires the owner in the Notis Portal.',
+  args_schema: {
+    arguments: [{ token: '<key>', key: 'key', description: 'Vault key name or UUID.' }],
+    options: [
+      { flags: '--hosts <hosts>', description: 'Comma-separated or repeatable destination hostnames (e.g. api.stripe.com). Optional for known provider key names.', collect: true },
+    ],
+  },
+  examples: ['notis vault protect STRIPE_SECRET_KEY', 'notis vault protect CUSTOM_API_KEY --hosts api.example.com'],
+  mutates: true, idempotent: true, require_auth: true,
+  backend_call: { type: 'http', path: PATH },
+  async handler(ctx) {
+    const hostsSpecified = Object.prototype.hasOwnProperty.call(ctx.options || {}, 'hosts') && ctx.options.hosts !== undefined;
+    const hosts = splitCsv(ctx.options.hosts);
+    if (hostsSpecified && !hosts.length) {
+      throw usageError('--hosts requires at least one hostname (e.g. api.stripe.com).');
+    }
+    const keyId = await resolveKeyIdByNameOrId(ctx, ctx.args.key);
+    const { payload, requestId } = await call(ctx, {
+      action: 'set_protection',
+      key_id: keyId,
+      protected: true,
+      ...(hosts.length ? { allowed_hosts: hosts } : {}),
+    });
+    const bound = Array.isArray(payload?.allowed_hosts) ? payload.allowed_hosts.join(', ') : '';
+    return ctx.output.emitSuccess({
+      command: 'vault protect',
+      data: payload,
+      requestId,
+      meta: { mutating: true },
+      humanSummary: `Protected ${payload?.key?.name || ctx.args.key}${bound ? ` (${bound})` : ''}.`,
     });
   },
 }, {

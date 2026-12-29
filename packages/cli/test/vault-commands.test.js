@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildScrubber, runScrubbedCommand, vaultCommandSpecs } from '../src/command-specs/vault.js';
 
-test('vaultCommandSpecs registers all 13 required notis vault subcommands', () => {
+test('vaultCommandSpecs registers all 14 required notis vault subcommands', () => {
   const paths = vaultCommandSpecs.map(spec => spec.command_path.join(' ')).sort();
   assert.deepEqual(paths, [
     'vault activity',
@@ -13,12 +13,21 @@ test('vaultCommandSpecs registers all 13 required notis vault subcommands', () =
     'vault env',
     'vault link',
     'vault list',
+    'vault protect',
     'vault request',
     'vault run',
     'vault set',
     'vault sync-env',
     'vault unlink',
   ]);
+});
+
+test('vault set and vault protect configure --hosts as repeatable (collect: true)', () => {
+  for (const name of ['vault set', 'vault protect']) {
+    const spec = vaultCommandSpecs.find(s => s.command_path.join(' ') === name);
+    const hostsOpt = spec.args_schema.options.find(o => o.flags.startsWith('--hosts'));
+    assert.equal(hostsOpt.collect, true, `${name} --hosts should have collect: true`);
+  }
 });
 
 test('vault run and vault env configure --key as repeatable (collect: true)', () => {
