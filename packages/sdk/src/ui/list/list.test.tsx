@@ -30,9 +30,12 @@ import { READER_EDGE_PX, READER_SWIPE_PX, readerSwipe, swipeOwnedByContent } fro
 import { PHONE_WIDTH } from '../layout/phoneWidth';
 
 const dom = new JSDOM('<!doctype html><html lang="en"><body></body></html>', { url: 'http://localhost/space' });
+/** Every observer that watches something now, to say that a pane was folded or unfolded. */
+const watching = new Set<() => void>();
 class FakeResizeObserver {
-  observe() {}
-  disconnect() {}
+  constructor(private readonly said: () => void) {}
+  observe() { watching.add(this.said); }
+  disconnect() { watching.delete(this.said); }
 }
 const globals: Record<string, unknown> = {
   window: dom.window, document: dom.window.document, navigator: dom.window.navigator,
@@ -3379,6 +3382,59 @@ test('autoOpen: beside the list the first item opens; closed, the reader says ho
   await mount(list({ autoOpen: true, openAs: 'full' }));
   assert.equal(q('#reader'), null);
   assert.equal(q('.nui-lr-pick'), null);
+});
+
+test('autoOpen: folded, what the list opened by itself gives the list back; what the person opened stays', async () => {
+  const fold = (width: number) => withPanelsWidth(width, async () => { await act(async () => { for (const said of [...watching]) said(); }); });
+  await withPanelsWidth(1000, async () => { await mount(list({ autoOpen: true })); });
+  assert.equal(q('#reader')!.textContent, 'Ticket A');
+  await fold(500);
+  assert.equal(q('.nui-panels')!.getAttribute('data-mode'), 'stacked');
+  assert.equal(q('#reader'), null, 'the list is back');
+  await fold(1000);
+  assert.equal(q('#reader')!.textContent, 'Ticket A', 'beside the list it opens again');
+  // Chosen by the person, the same record or another, it lasts through a fold.
+  await click(q('[data-nui-item="a"]')!);
+  await fold(500);
+  assert.equal(q('#reader')!.textContent, 'Ticket A');
+  await fold(1000);
+  await click(q('[data-nui-item="b"]')!);
+  await fold(500);
+  assert.equal(q('#reader')!.textContent, 'Ticket B');
+});
+
+test('autoOpen: a record someone writes in is not closed by a fold', async () => {
+  const write = (ticket: Ticket) => <article id="reader">{ticket.title}<input id="words" /></article>;
+  await withPanelsWidth(1000, async () => { await mount(list({ autoOpen: true, reader: write })); });
+  q('#words')!.focus();
+  await withPanelsWidth(500, async () => { await act(async () => { for (const said of [...watching]) said(); }); });
+  assert.notEqual(q('#reader'), null);
+});
+
+test('autoOpen: in a Space, which draws inside a root of its own, a record someone writes in is not closed by a fold either', async () => {
+  if (root) await act(async () => { root!.unmount(); root = null; });
+  doc.body.innerHTML = '<div id="shadow"></div>';
+  const shadow = doc.getElementById('shadow')!.attachShadow({ mode: 'open' });
+  const mountNode = doc.createElement('div'); shadow.appendChild(mountNode);
+  root = createRoot(mountNode);
+  engine = new KeyboardEngineCore();
+  const write = (ticket: Ticket) => <article id="reader">{ticket.title}<input id="words" /></article>;
+  try {
+    await withPanelsWidth(1000, async () => {
+      await act(async () => {
+        root!.render(<KeyboardEngine host="portal" locale="en" platform="mac" engine={engine} document={doc} strict>
+          {list({ autoOpen: true, openInUrl: false, reader: write })}
+        </KeyboardEngine>);
+      });
+    });
+    const words = shadow.querySelector<HTMLElement>('#words')!;
+    words.focus();
+    await withPanelsWidth(500, async () => { await act(async () => { for (const said of [...watching]) said(); }); });
+    assert.equal(shadow.querySelector('#words'), words);
+    assert.equal(shadow.activeElement, words);
+  } finally {
+    await act(async () => { root!.unmount(); root = null; });
+  }
 });
 
 // ---- drag to select (the Manager's marquee) ----

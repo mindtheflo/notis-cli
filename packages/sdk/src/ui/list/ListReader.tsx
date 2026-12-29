@@ -317,7 +317,8 @@ export interface ListReaderProps<T> {
   defaultReaderWidth?: number;
   /**
    * Side mode beside the list: open the first item once the list loads (no history step), and with nothing open
-   * show "Pick something from the list to read it." in the reader. Default false.
+   * show "Pick something from the list to read it." in the reader. Once the reader would cover the list (a phone, an
+   * iPhone Duo folded), what opened this way closes again. Default false.
    */
   autoOpen?: boolean;
   /** The URL param holding the open id. Default 'open'. Declare it in the Space's `params` (type text). */
@@ -1043,6 +1044,8 @@ function ListReaderInner<T>({
     }
   }, [readerOpen, scrollBox, phonePage]);
 
+  /** The item `autoOpen` opened, until the person opens it or another. */
+  const byItself = useRef<string | null>(null);
   /**
    * Opens `id` (null closes). Returns false when it did not: the item is disabled, or the page kept its open item
    * (`onOpenChange`), which the toast then says unless `quiet` (a move the list makes on its own). `noStep` replaces
@@ -1057,7 +1060,10 @@ function ListReaderInner<T>({
       return true;
     }
     const kept = latest.current.openId;
-    if (id === kept) return true;
+    if (id === kept) {
+      if (!options.quiet) byItself.current = null;
+      return true;
+    }
     if (kept === null) rememberPosition();
     // Timed from the key press or click until the reader shows the item (perf.ts).
     if (id !== null) beginWait('notis:record-open');
@@ -1339,8 +1345,21 @@ function ListReaderInner<T>({
     if (openId !== null) { autoOpened.current = true; return; }
     if (loading || !navIds.length) return;
     autoOpened.current = true;
+    byItself.current = navIds[0]!;
     open(navIds[0]!, { quiet: true, noStep: true });
   }, [autoOpen, besideList, loading, navIds, open, openId]);
+  // Folded or made narrow, the item the list opened by itself would cover the list nobody left: it closes, and opens
+  // again beside it. One the person chose, or writes in, stays.
+  useEffect(() => {
+    const own = byItself.current;
+    if (own === null || openId === null) return;
+    if (openId !== own) { byItself.current = null; return; }
+    if (!paneLayout.covers) return;
+    byItself.current = null;
+    if (containsComposed(readerRef.current, focusOf(rootRef.current).active)) return;
+    autoOpened.current = false;
+    open(null, { quiet: true, noStep: true });
+  }, [open, openId, paneLayout]);
   const loadMore = useCallback(() => {
     const { hasMore: more, onLoadMore: load, loadingMore: busy } = latest.current;
     if (!more || !load || busy) return;
