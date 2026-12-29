@@ -50,13 +50,16 @@ export function CloudComputerFrame({ service, path = '/', title, allow = DEFAULT
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const [state, setState] = useState<'opening' | 'open' | 'failed'>('opening');
   const [attempt, setAttempt] = useState(0);
+  const frameKey = `${gate}|${path}|${attempt}`;
+  // A changing path must not navigate a retained frame: its old version cannot open the gate again.
+  const [openedKey, setOpenedKey] = useState<string | null>(null);
   const frameCode = result.frameCode;
   const codeRef = useRef(frameCode);
   codeRef.current = frameCode;
   const greeted = useRef(false);
 
   useEffect(() => {
-    if (!gate) return undefined;
+    if (!gate || result.updating) return undefined;
     setState('opening');
     greeted.current = false;
     let alive = true;
@@ -90,7 +93,7 @@ export function CloudComputerFrame({ service, path = '/', title, allow = DEFAULT
     };
     window.addEventListener('message', onMessage);
     return () => { alive = false; window.removeEventListener('message', onMessage); };
-  }, [gate, path, attempt]);
+  }, [gate, path, attempt, result.updating]);
 
   // The first load is the gate's sign-in page; once the code is accepted it leaves for the service: that load is open.
   const loads = useRef(0);
@@ -98,8 +101,9 @@ export function CloudComputerFrame({ service, path = '/', title, allow = DEFAULT
   useEffect(() => {
     loads.current = 0;
     return () => { if (silence.current) clearTimeout(silence.current); silence.current = null; };
-  }, [gate, path, attempt]);
+  }, [gate, path, attempt, result.updating]);
   const countLoad = useCallback(() => {
+    if (result.updating) return;
     loads.current += 1;
     if (loads.current === 1 && !greeted.current) {
       if (silence.current) clearTimeout(silence.current);
@@ -108,16 +112,19 @@ export function CloudComputerFrame({ service, path = '/', title, allow = DEFAULT
         if (!greeted.current) setState((current) => (current === 'opening' ? 'failed' : current));
       }, FRAME_GREETING_MS);
     }
-    if (loads.current >= 2) setState((current) => (current === 'failed' ? current : 'open'));
-  }, []);
+    if (loads.current >= 2) {
+      setOpenedKey(frameKey);
+      setState((current) => (current === 'failed' ? current : 'open'));
+    }
+  }, [frameKey, result.updating]);
 
-  if (result.status !== 'ready' || !gate) {
+  if (result.status !== 'ready' || !gate || (result.updating && state !== 'open')) {
     return <CloudComputerWaking service={result} className={className} />;
   }
   const label = t(title ?? CLOUD_COMPUTER_WORDS.frameTitle);
   return (
     <div className={cx('nui-ccf', className)} data-state={state}>
-      <iframe key={`${gate}|${path}|${attempt}`} ref={frameRef} className="nui-ccf-frame" data-state={state} title={label}
+      <iframe key={result.updating ? openedKey : frameKey} ref={frameRef} className="nui-ccf-frame" data-state={state} title={label}
         src={`${gate}/__notis_gate/frame`} allow={allow} referrerPolicy="no-referrer" onLoad={countLoad} />
       {state === 'opening' && (
         <div className="nui-ccf-cover nui-ccw" role="status" aria-busy="true" data-state="starting">

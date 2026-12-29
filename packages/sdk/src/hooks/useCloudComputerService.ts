@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useNotisRuntime } from '../provider';
 import { CLOUD_COMPUTER_WORDS } from '../cloudComputerWords';
 import { fillWords, pick, type Locale } from '../words';
@@ -24,6 +24,8 @@ export interface UseCloudComputerServiceResult {
    * not declare this one. `idle`: not asked yet. `starting`, `ready`, or `failed` (see `error`).
    */
   status: CloudComputerServiceStatus;
+  /** The host is replacing this revision. An open frame may stay on screen, but the old lease cannot be used. */
+  updating?: boolean;
   /** The last lease answer. */
   lease: SpaceCloudComputerLeaseResult | null;
   /**
@@ -86,6 +88,22 @@ function newHolder(): string {
   return `holder-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 }
 
+// The browser cancels service requests on either a publish or caller cancellation. Older WebViews
+// need explicit listeners while the request is pending.
+function serviceSignal(revision?: AbortSignal, caller?: AbortSignal | null) {
+  if (!revision || caller?.aborted) return { signal: caller };
+  if (!caller || revision.aborted) return { signal: revision };
+  if (typeof AbortSignal.any === 'function') return { signal: AbortSignal.any([revision, caller]) };
+  const joined = new AbortController();
+  const cancel = () => joined.abort(caller.aborted ? caller.reason : revision.reason);
+  revision.addEventListener('abort', cancel, { once: true });
+  caller.addEventListener('abort', cancel, { once: true });
+  return { signal: joined.signal, cleanup: () => {
+    revision.removeEventListener('abort', cancel);
+    caller.removeEventListener('abort', cancel);
+  } };
+}
+
 function clampRetrySeconds(value: number | null | undefined): number {
   const seconds = typeof value === 'number' && Number.isFinite(value) ? value : 2;
   return Math.min(10, Math.max(1, seconds));
@@ -118,15 +136,26 @@ export function useCloudComputerService(id: string | null | undefined, options: 
   const lease = transport?.lease;
   const offered = Boolean(declared && lease && transport);
 
+  // A publish can retire a view during any read, even before its first lease or while the tab is hidden.
+  // Stop this holder until the host mounts a fresh runtime. Access loss follows the host's normal removal path.
+  const revision = offered ? transport?.revisionChanged : undefined;
+  const updating = useSyncExternalStore(useCallback(notify => {
+    revision?.addEventListener('abort', notify);
+    return () => revision?.removeEventListener('abort', notify);
+  }, [revision]), () => Boolean(revision?.aborted), () => false);
+
   const [holder] = useState(newHolder);
-  const [state, setState] = useState<{ status: CloudComputerServiceStatus; lease: SpaceCloudComputerLeaseResult | null; error: Error | null }>(
-    { status: 'idle', lease: null, error: null });
+  // The host normally remounts this view. A provider replacement in place must also start
+  // with an empty lease, even during the render before its first effect.
+  const [snapshot, setState] = useState<{ revision?: AbortSignal; status: CloudComputerServiceStatus;
+    lease: SpaceCloudComputerLeaseResult | null; error: Error | null }>({ revision, status: 'idle', lease: null, error: null });
+  const state = snapshot.revision === revision ? snapshot : { status: 'idle' as const, lease: null, error: null };
   const [attempt, setAttempt] = useState(0);
   const latest = useRef({ locale, waitSeconds });
   latest.current = { locale, waitSeconds };
 
   useEffect(() => {
-    if (!offered || !serviceId || !transport?.lease) return undefined;
+    if (!offered || !serviceId || !transport?.lease || updating || revision?.aborted) return undefined;
     const call = (visible: boolean) => transport.lease!({ service: serviceId, visible, holder });
     let alive = true;
     let epoch = 0;
@@ -142,7 +171,8 @@ export function useCloudComputerService(id: string | null | undefined, options: 
     const set = (next: { status: CloudComputerServiceStatus; lease?: SpaceCloudComputerLeaseResult | null; error?: Error | null }) => {
       status = next.status;
       if (!alive) return;
-      setState((current) => ({ status: next.status, lease: next.lease === undefined ? current.lease : next.lease,
+      setState((current) => ({ revision, status: next.status,
+        lease: next.lease === undefined ? (current.revision === revision ? current.lease : null) : next.lease,
         error: next.error === undefined ? (next.status === 'failed' ? current.error : null) : next.error }));
     };
     const clearTimers = () => {
@@ -151,7 +181,7 @@ export function useCloudComputerService(id: string | null | undefined, options: 
       timer = null; deadline = null;
     };
     const release = () => {
-      if (!holding) return;
+      if (!holding || revision?.aborted) return;
       holding = false;
       // Best effort: the lease ends at its own expiry anyway.
       void call(false).catch(() => undefined);
@@ -183,7 +213,7 @@ export function useCloudComputerService(id: string | null | undefined, options: 
       timer = setTimeout(() => { timer = null; void pulse(); }, ms);
     };
     const pulse = async () => {
-      if (!alive || inFlight || status === 'failed' || !documentVisible()) return;
+      if (!alive || revision?.aborted || inFlight || status === 'failed' || !documentVisible()) return;
       const mine = epoch;
       inFlight = true;
       holding = true;
@@ -197,7 +227,7 @@ export function useCloudComputerService(id: string | null | undefined, options: 
         answer = await call(true);
       } catch (reason) {
         if (mine === epoch) inFlight = false;
-        if (!alive || mine !== epoch) return;
+        if (!alive || mine !== epoch || revision?.aborted) return;
         failures += 1;
         // A ready service survives a lost pulse or two: retry well inside the 120 s lease TTL.
         if (status === 'ready' && failures < READY_PULSE_FAILURES) { schedule(READY_PULSE_RETRY_MS); return; }
@@ -205,7 +235,7 @@ export function useCloudComputerService(id: string | null | undefined, options: 
         return;
       }
       if (mine === epoch) inFlight = false;
-      if (!alive || mine !== epoch) return;
+      if (!alive || mine !== epoch || revision?.aborted) return;
       failures = 0;
       if (answer?.status === 'ready') {
         waitStarted = null;
@@ -258,68 +288,82 @@ export function useCloudComputerService(id: string | null | undefined, options: 
       if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility);
       release();
     };
-  }, [offered, serviceId, transport, holder, attempt]);
+  }, [offered, serviceId, transport, holder, attempt, revision, updating]);
 
   const retry = useCallback(() => {
-    setState({ status: 'idle', lease: null, error: null });
+    if (revision?.aborted) return;
+    setState({ revision, status: 'idle', lease: null, error: null });
     setAttempt((value) => value + 1);
-  }, []);
+  }, [revision]);
 
   // A refused start may only need the viewer's approval: read it once per failure, never before a start.
   const [approvalRequired, setApprovalRequired] = useState(false);
   useEffect(() => {
-    if (!offered || state.status !== 'failed' || !transport) { setApprovalRequired(false); return undefined; }
+    if (!offered || updating || state.status !== 'failed' || !transport) { setApprovalRequired(false); return undefined; }
     let live = true;
     transport.status().then((status) => { if (live) setApprovalRequired(status?.approved === false); },
       () => { if (live) setApprovalRequired(false); });
     return () => { live = false; };
-  }, [offered, state.status, state.error, transport]);
+  }, [offered, updating, state.status, state.error, transport]);
   const allow = useCallback(async () => {
-    if (!transport) return;
+    if (!transport || transport.revisionChanged?.aborted) return;
     const next = await transport.requestApproval();
-    if (next?.approved !== true) return;
+    if (next?.approved !== true || transport.revisionChanged?.aborted) return;
     setApprovalRequired(false);
     retry();
   }, [transport, retry]);
 
-  const currentLease = offered ? state.lease : null;
+  // Keep the address of an already open frame so it does not reload under an unsent draft.
+  // The retired version cannot start a frame, fetch with a saved pass or issue new media links.
+  const currentLease = useMemo(() => {
+    if (!offered) return null;
+    if (!updating) return state.lease;
+    return state.status === 'ready' && state.lease ? { ...state.lease, pass: null, pass_expires_at: null } : null;
+  }, [offered, updating, state.lease, state.status]);
   const gate = currentLease?.gate_url ? currentLease.gate_url.replace(/\/+$/, '') : null;
   const pass = currentLease?.pass ?? null;
   const spaceId = space?.id ?? '';
   const url = useCallback((path = '/') => {
-    if (!gate || !serviceId) return null;
+    if (!gate || !serviceId || revision?.aborted) return null;
     const rest = path.startsWith('/') ? path : `/${path}`;
     return `${gate}/s/${encodeURIComponent(spaceId)}/${encodeURIComponent(serviceId)}${rest}`;
-  }, [gate, serviceId, spaceId]);
+  }, [gate, serviceId, spaceId, revision]);
   const serviceFetch = useCallback(async (path: string, init: RequestInit = {}) => {
     const address = url(path);
     if (!address || !pass) throw new Error(pick(CLOUD_COMPUTER_WORDS.noGate, latest.current.locale));
     const headers = new Headers(init.headers);
     headers.set('Authorization', `Bearer ${pass}`);
-    return globalThis.fetch(address, { ...init, headers });
-  }, [url, pass]);
+    const { signal, cleanup } = serviceSignal(revision, init.signal);
+    try {
+      const response = await globalThis.fetch(address, { ...init, headers, signal });
+      if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+      return response;
+    } finally { cleanup?.(); }
+  }, [url, pass, revision]);
   const access = transport?.access;
-  const ready = offered && state.status === 'ready' && Boolean(gate);
+  const ready = offered && !updating && state.status === 'ready' && Boolean(gate);
   const accessible = ready && Boolean(access) && Boolean(serviceId);
   const media = useCallback(async (paths: string[]): Promise<SpaceCloudComputerMediaLink[]> => {
-    if (!accessible || !access || !serviceId) throw new Error(pick(CLOUD_COMPUTER_WORDS.noGate, latest.current.locale));
+    if (!accessible || !access || !serviceId || revision?.aborted) throw new Error(pick(CLOUD_COMPUTER_WORDS.noGate, latest.current.locale));
     if (!paths.length) return [];
     const answer = await access({ service: serviceId, media: paths });
+    if (revision?.aborted) throw new Error(pick(CLOUD_COMPUTER_WORDS.noGate, latest.current.locale));
     return answer.media ?? [];
-  }, [accessible, access, serviceId]);
+  }, [accessible, access, serviceId, revision]);
   const frameCode = useCallback(async (path?: string): Promise<SpaceCloudComputerFrameCode> => {
-    if (!accessible || !access || !serviceId) throw new Error(pick(CLOUD_COMPUTER_WORDS.noGate, latest.current.locale));
+    if (!accessible || !access || !serviceId || revision?.aborted) throw new Error(pick(CLOUD_COMPUTER_WORDS.noGate, latest.current.locale));
     const answer = await access({ service: serviceId, frame: true, ...(path ? { path } : {}) });
-    if (!answer.frame) throw new Error(pick(CLOUD_COMPUTER_WORDS.noGate, latest.current.locale));
+    if (!answer.frame || revision?.aborted) throw new Error(pick(CLOUD_COMPUTER_WORDS.noGate, latest.current.locale));
     return answer.frame;
-  }, [accessible, access, serviceId]);
+  }, [accessible, access, serviceId, revision]);
 
   // Media links: issued per file on first use, batched, renewed before they end. A new gate starts a new cache.
-  const [links, setLinks] = useState<{ gate: string | null; byPath: Record<string, SpaceCloudComputerMediaLink> }>(
+  const mediaGate = useMemo(() => gate && accessible ? { gate, revision } : null, [gate, revision, accessible]);
+  const [links, setLinks] = useState<{ gate: typeof mediaGate; byPath: Record<string, SpaceCloudComputerMediaLink> }>(
     { gate: null, byPath: {} });
-  const wanted = useRef<{ gate: string | null; paths: Set<string>; inFlight: Set<string>; failedAt: Map<string, number> }>(
+  const wanted = useRef<{ gate: typeof mediaGate; paths: Set<string>; inFlight: Set<string>; failedAt: Map<string, number> }>(
     { gate: null, paths: new Set(), inFlight: new Set(), failedAt: new Map() });
-  if (wanted.current.gate !== gate) wanted.current = { gate, paths: new Set(), inFlight: new Set(), failedAt: new Map() };
+  if (wanted.current.gate !== mediaGate) wanted.current = { gate: mediaGate, paths: new Set(), inFlight: new Set(), failedAt: new Map() };
   const mediaRef = useRef(media);
   mediaRef.current = media;
   const flushScheduled = useRef(false);
@@ -348,9 +392,9 @@ export function useCloudComputerService(id: string | null | undefined, options: 
       }
     });
   }, []);
-  const known = links.gate === gate ? links.byPath : {};
+  const known = mediaGate && links.gate === mediaGate ? links.byPath : {};
   const mediaUrl = useCallback((path: string): string | null => {
-    if (!accessible || typeof path !== 'string' || !path.startsWith('/')) return null;
+    if (!accessible || revision?.aborted || typeof path !== 'string' || !path.startsWith('/')) return null;
     const link = known[path];
     const ends = link ? Date.parse(link.expires_at) : 0;
     const now = Date.now();
@@ -362,7 +406,7 @@ export function useCloudComputerService(id: string | null | undefined, options: 
       flushMedia();
     }
     return link && ends > now ? link.url : null;
-  }, [accessible, known, flushMedia]);
+  }, [accessible, known, flushMedia, revision]);
   // Re-render shortly before a link ends, so the view asks for its renewal while it still plays.
   const nextRenewal = useMemo(() => {
     const ends = Object.values(known).map((link) => Date.parse(link.expires_at)).filter(Number.isFinite);
@@ -377,14 +421,15 @@ export function useCloudComputerService(id: string | null | undefined, options: 
 
   return useMemo(() => ({
     id: serviceId,
-    status: offered ? state.status : 'unavailable',
+    status: !offered ? 'unavailable' : updating && state.status !== 'ready' ? 'starting' : state.status,
+    updating,
     lease: currentLease,
     restoring: offered && state.status === 'starting' && currentLease?.status === 'starting' && currentLease.reason === 'restoring',
-    error: offered && state.status === 'failed' ? state.error : null,
+    error: offered && !updating && state.status === 'failed' ? state.error : null,
     url, fetch: serviceFetch, mediaUrl, media, frameCode, retry,
-    approvalRequired: offered && state.status === 'failed' && approvalRequired, allow,
+    approvalRequired: offered && !updating && state.status === 'failed' && approvalRequired, allow,
     price: currentLease?.price ?? null,
     waitSeconds,
-  }), [serviceId, offered, state, currentLease, url, serviceFetch, mediaUrl, media, frameCode, retry, approvalRequired, allow,
+  }), [serviceId, offered, updating, state, currentLease, url, serviceFetch, mediaUrl, media, frameCode, retry, approvalRequired, allow,
     waitSeconds]);
 }

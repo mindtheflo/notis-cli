@@ -918,6 +918,8 @@ export interface SpaceCloudComputerImportResult {
  * and `folder` are absent from hosts that predate them.
  */
 export interface SpaceCloudComputerTransport {
+  /** Aborted when the host retires this revision but holds its view until the replacement is ready. */
+  readonly revisionChanged?: AbortSignal;
   status(): Promise<SpaceCloudComputerStatus>;
   requestApproval(): Promise<SpaceCloudComputerStatus>;
   facts(options?: { refresh?: boolean }): Promise<import('./runtime').CloudComputerFacts>;
@@ -1763,6 +1765,7 @@ export function guardSpaceRuntime(runtime: NotisRuntime | null, onProtocolError?
     // The legacy facts hook keeps working in a Space that declares the cloud computer.
     cloudComputerFacts: cloudComputer && cloudLevel ? async (options?: { refresh?: boolean }) => guardedCloud('facts').facts(options) : undefined,
     spaceCloudComputer: cloudComputer && cloudLevel ? Object.freeze({
+      revisionChanged: cloudComputer.revisionChanged,
       status: () => cloudComputer.status(),
       requestApproval: () => cloudComputer.requestApproval(),
       facts: async (options?: { refresh?: boolean }) => guardedCloud('facts').facts(options),

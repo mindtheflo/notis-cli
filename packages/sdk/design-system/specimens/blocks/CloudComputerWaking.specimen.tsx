@@ -56,6 +56,11 @@ export const specimen = defineSpecimen({
       render: () => <Frame><CloudComputerWaking service={service('starting')}><EmptyState title={READY} /></CloudComputerWaking></Frame>,
     },
     {
+      id: 'updating',
+      label: 'The Space is replacing a version that was still starting',
+      render: () => <Frame><CloudComputerWaking service={service('starting', { updating: true, price: null })} /></Frame>,
+    },
+    {
       id: 'restoring',
       review: false,
       label: 'Restoring its files after a pause (can take minutes)',

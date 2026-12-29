@@ -702,3 +702,129 @@ test('CloudComputerFrame shows the waking state until the service is ready', asy
   assert.match(document.body.textContent || '', /Starting your Cloud Computer/);
   await act(async () => { root.unmount(); await flush(); });
 });
+
+test('a publish during startup stops old leases, timeouts and approvals even across visibility changes', async t => {
+  document.documentElement.setAttribute('lang', 'fr');
+  t.after(() => document.documentElement.setAttribute('lang', 'en'));
+  const calls: SpaceCloudComputerLeaseInput[] = [];
+  let approvals = 0;
+  const revision = new AbortController();
+  const old = runtimeWith({
+    ...transportWith(() => ({ status: 'starting', retry_after_seconds: 1 }), calls), revisionChanged: revision.signal,
+    status: async () => { approvals++; return { level: 'shell', approved: false, reason: null }; },
+  }, {}, 'fr');
+  const root = await mount(t, old, () => <CloudComputerWaking service="preview" waitSeconds={3} />);
+  assert.equal(calls.length, 1);
+  await act(async () => { revision.abort(); await flush(); });
+  await tick(t, SERVICE_PULSE_MS * 3);
+  await act(async () => { setVisibility('hidden'); setVisibility('visible'); await flush(); });
+  assert.equal(calls.length, 1, 'no late releases or new pulses against the retired version');
+  assert.equal(approvals, 0);
+  assert.equal(document.querySelector('[data-state="updating"]')?.textContent, 'Mise à jour de la page');
+  // Another service mounted on that same version starts no work either.
+  await act(async () => root.render(<NotisProvider runtime={old}><CloudComputerFrame service="preview" /></NotisProvider>));
+  assert.equal(calls.length, 1);
+  assert.equal(document.querySelector('button'), null);
+  const next = runtimeWith(transportWith(() => ({ status: 'ready' }), calls));
+  await act(async () => root.render(<NotisProvider runtime={next}>
+    <CloudComputerWaking service="preview"><span>Ready</span></CloudComputerWaking>
+  </NotisProvider>));
+  assert.equal(document.body.textContent, 'Ready');
+  assert.equal(calls.length, 2);
+  await act(async () => root.unmount());
+});
+
+test('a publish keeps the open service frame in place without renewing its pass or accepting another gate greeting', async t => {
+  const calls: SpaceCloudComputerAccessInput[] = [];
+  const revision = new AbortController();
+  const runtime = runtimeWith({ ...accessTransport(calls), revisionChanged: revision.signal });
+  let seen!: UseCloudComputerServiceResult;
+  function View({ path }: { path?: string }) {
+    seen = useCloudComputerService('preview');
+    return <CloudComputerWaking service={seen}><textarea defaultValue="Unsent" /><CloudComputerFrame service={seen} path={path} /></CloudComputerWaking>;
+  }
+  const root = await mount(t, runtime, () => <View />);
+  const frame = document.querySelector('iframe')!;
+  const greet = () => window.dispatchEvent(new window.MessageEvent('message', {
+    data: { type: 'notis-gate-ready' }, origin: 'https://gate.example', source: frame.contentWindow as Window,
+  }));
+  await act(async () => {
+    greet(); await flush();
+    frame.dispatchEvent(new window.Event('load')); frame.dispatchEvent(new window.Event('load'));
+  });
+  assert.equal(frame.dataset.state, 'open');
+  const draft = document.querySelector('textarea')!;
+  draft.value = 'Changed but unsent';
+  const before = seen;
+  assert.ok(before.lease?.pass);
+  await act(async () => { revision.abort(); });
+  await tick(t, SERVICE_PULSE_MS * 3);
+  await act(async () => { greet(); await flush(); });
+  assert.ok(document.querySelector('iframe') === frame);
+  assert.equal(frame.dataset.state, 'open');
+  await act(async () => root.render(<NotisProvider runtime={runtime}><View path="/changed" /></NotisProvider>));
+  assert.ok(document.querySelector('textarea') === draft);
+  assert.equal(draft.value, 'Changed but unsent');
+  assert.ok(document.querySelector('iframe') === frame, 'a retired frame cannot navigate to another path');
+  assert.equal(calls.length, 1);
+  assert.equal(seen.lease?.pass, null);
+  assert.equal(before.url('/'), null, 'even a captured fetch cannot reach the old gate');
+  assert.equal(seen.mediaUrl('/clip.mp4'), null);
+  await assert.rejects(seen.frameCode(), /cannot be reached/);
+  await act(async () => root.unmount());
+});
+
+test('callbacks captured before a publish cannot ask the retired service for new links or frame codes', async t => {
+  const calls: SpaceCloudComputerAccessInput[] = [];
+  const revision = new AbortController();
+  const old = runtimeWith({ ...accessTransport(calls), revisionChanged: revision.signal });
+  let seen!: UseCloudComputerServiceResult;
+  function View() {
+    seen = useCloudComputerService('preview');
+    return <span>{seen.mediaUrl('/clip.mp4')}</span>;
+  }
+  const root = await mount(t, old, () => <View />);
+  const before = seen;
+  assert.ok(before.mediaUrl('/clip.mp4'));
+  await act(async () => revision.abort());
+  assert.equal(before.mediaUrl('/clip.mp4'), null);
+  await assert.rejects(before.frameCode(), /cannot be reached/);
+  await assert.rejects(before.media(['/other.mp4']), /cannot be reached/);
+  assert.equal(calls.length, 1);
+  // A fresh provider must not expose the retired gate even on the first render, before its own lease answers.
+  const next = runtimeWith({ ...accessTransport(calls), revisionChanged: new AbortController().signal,
+    lease: () => new Promise(() => {}) });
+  await act(async () => root.render(<NotisProvider runtime={next}><View /></NotisProvider>));
+  assert.equal(seen.status, 'starting');
+  assert.equal(seen.lease, null);
+  assert.equal(seen.url('/'), null);
+  await act(async () => root.unmount());
+});
+
+test('a publish cancels service fetches without overriding caller cancellation or accepting late responses', async t => {
+  const revision = new AbortController();
+  const runtime = runtimeWith({ ...accessTransport([]), revisionChanged: revision.signal });
+  let seen!: UseCloudComputerServiceResult;
+  function View() { seen = useCloudComputerService('preview'); return null; }
+  const root = await mount(t, runtime, () => <View />);
+  const pending: Array<{ signal?: AbortSignal | null; resolve: (value: Response) => void }> = [];
+  t.mock.method(globalThis, 'fetch', (_url: string, init?: RequestInit) =>
+    new Promise<Response>(resolve => pending.push({ signal: init?.signal, resolve })));
+  const caller = new AbortController();
+  const canceled = seen.fetch('/cancel', { signal: caller.signal });
+  caller.abort();
+  assert.ok(pending[0].signal?.aborted);
+  assert.equal(revision.signal.aborted, false);
+  pending[0].resolve(new Response('late'));
+  await assert.rejects(canceled, { name: 'AbortError' });
+  const pendingCaller = new AbortController();
+  const requests = [seen.fetch('/in-flight'), seen.fetch('/caller', { signal: pendingCaller.signal })];
+  await act(async () => revision.abort());
+  assert.equal(pendingCaller.signal.aborted, false);
+  for (const { signal, resolve } of pending.slice(1)) {
+    assert.ok(signal?.aborted);
+    resolve(new Response('late'));
+  }
+  await Promise.all(requests.map(request => assert.rejects(request, { name: 'AbortError' })));
+  await act(async () => root.unmount());
+});

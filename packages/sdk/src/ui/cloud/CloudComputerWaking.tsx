@@ -60,6 +60,13 @@ export function CloudComputerWaking({ service, children, waitSeconds, retryDelay
   const failed = result.status === 'failed';
   const left = useRetryCountdown(result.error, failed, Math.max(0, retryDelaySeconds));
 
+  // Keep the ready subtree (including an open frame or unsent draft) until the host swaps views.
+  if (result.updating && (result.status !== 'ready' || children == null)) {
+    return <div className={cx('nui-ccw', className)} role="status" aria-busy="true" data-state="updating">
+      <span className="nui-ccw-spinner" aria-hidden="true" />
+      <p className="nui-ccw-title">{t(CLOUD_COMPUTER_WORDS.updating)}</p>
+    </div>;
+  }
   if (result.status === 'ready') return <>{children}</>;
   if (result.status === 'unavailable') {
     return (

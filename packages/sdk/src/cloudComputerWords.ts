@@ -6,6 +6,7 @@
 import { NNBSP, fillWords, w, type Locale, type Words } from './words';
 
 export const CLOUD_COMPUTER_WORDS = Object.freeze({
+  updating: w('Updating this page', 'Mise à jour de la page'),
   starting: w('Starting your Cloud Computer', 'Démarrage de ton Cloud Computer'),
   startingHint: w('This can take up to a minute the first time.', 'Ça peut prendre jusqu’à une minute la première fois.'),
   restoring: w('Your Cloud Computer is restoring its files', 'Ton Cloud Computer restaure ses fichiers'),
