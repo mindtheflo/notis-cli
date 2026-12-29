@@ -184,6 +184,7 @@ test('CiteSelectionBar inside WebKit Shadow DOM survives touch tap selection-col
     const commentBtn = shadow.querySelector<HTMLButtonElement>('[data-selection-action="comment"]');
     const citeBtn = shadow.querySelector<HTMLButtonElement>('[data-selection-action="cite"]');
     assert.ok(citeBtn, 'Cite button renders in WebKit Shadow DOM');
+    assert.equal(citeBtn.getAttribute('title'), 'Cite in chat', 'selected by touch: its title names no key');
     assert.ok(commentBtn, 'Comment button renders in WebKit Shadow DOM');
 
     // 2. Simulate iOS collapsing the selection when tapping Comment before click fires.
@@ -209,6 +210,7 @@ test('CiteSelectionBar inside WebKit Shadow DOM survives touch tap selection-col
     });
     const citeAfterMouse = shadow.querySelector<HTMLButtonElement>('[data-selection-action="cite"]');
     assert.ok(citeAfterMouse, 'Cite bar appears immediately after mouseup on iPad with mouse/trackpad');
+    assert.match(citeAfterMouse.getAttribute('title') ?? '', /^Cite in chat \((⇧⌘C|Ctrl\+Shift\+C)\)$/, 'with a mouse, its title names the key of this computer');
     await act(async () => { citeAfterMouse.click(); });
     assert.deepEqual(cited, ['Tuesday']);
   } finally {

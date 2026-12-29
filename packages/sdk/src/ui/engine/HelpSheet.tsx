@@ -89,6 +89,7 @@ function HelpSheetPanel() {
     { group: 'notis', title: HELP_WORDS.groupNotis[locale] },
   ];
   const titleId = 'nui-help-title';
+  const scopeId = 'nui-help-scope';
 
   return (
     <div className="nui-root nui-help" data-notis-escape-owned="" lang={locale}>
@@ -99,6 +100,7 @@ function HelpSheetPanel() {
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        aria-describedby={scopeId}
         tabIndex={-1}
         onKeyDown={trapTab}
       >
@@ -112,6 +114,7 @@ function HelpSheetPanel() {
           </button>
         </div>
         <div className="nui-help-body">
+          <p id={scopeId} className="nui-help-scope">{HELP_WORDS.scope[locale]}</p>
           <KeycapSurface on="discreet">
             {entries.length === 0 && <p className="nui-help-empty">{HELP_WORDS.empty[locale]}</p>}
             {groups.map(({ group, title }) => {

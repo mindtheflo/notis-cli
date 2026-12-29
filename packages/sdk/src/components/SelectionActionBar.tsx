@@ -1,6 +1,7 @@
 'use client';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { useToolkitLocale } from '../ui/engine/hooks';
+import { useToolkitLocale, useToolkitPlatform } from '../ui/engine/hooks';
+import { DEFAULT_KEYMAP, formatKey, type Platform } from '../words';
 import type { Words } from '../words/types';
 import { clearSelectionInTree, getSelectionRangeIn, trimRange } from './selectionRange';
 
@@ -34,6 +35,8 @@ export interface SelectionAnchor {
   text: string;
   /** A copy of the selected range, still valid after the browser collapses the live selection. */
   range: Range;
+  /** Selected with a finger or a pen: the bar names no key. */
+  touch: boolean;
 }
 
 type Rect = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>;
@@ -195,12 +198,13 @@ export function useSelectionAnchor(root: RefObject<HTMLElement | null>, options:
       if (remainder.toString().trim()) trailing.push(...Array.from(remainder.getClientRects?.() || []).filter(line => line.width > 0 && line.height > 0));
     }
     const bounds = boundsOf(node);
+    const touch = isTouchInput(view);
     const position = getSelectionBarPosition(lines.length ? lines : [rect],
       { width: view?.innerWidth ?? 1024, height: view?.innerHeight ?? 768 },
       optionsRef.current.barSize ?? { width: 80, height: 32 },
-      { rightBoundary: bounds.width ? bounds.right : undefined, trailing, coarse: isTouchInput(view) });
+      { rightBoundary: bounds.width ? bounds.right : undefined, trailing, coarse: touch });
     shownEnds.current = endsOf(live);
-    return { ...position, text, range };
+    return { ...position, text, range, touch };
   }, [isTouchInput, root]);
 
   const dismiss = useCallback(() => {
@@ -336,10 +340,12 @@ export function clearSelectionIn(node: Node | null | undefined): void {
  * The Cite action of a selection bar: the same words and glyph everywhere; it clears the selection and hides the bar
  * before handing over the cited text.
  */
-export function citeSelectionAction(locale: keyof typeof SELECTION_BAR_WORDS.cite, anchor: SelectionAnchor,
+export function citeSelectionAction(locale: keyof typeof SELECTION_BAR_WORDS.cite, platform: Platform, anchor: SelectionAnchor,
   root: RefObject<HTMLElement | null>, dismiss: () => void, onCite: (range: Range, text: string) => void): SelectionBarAction {
+  const hint = SELECTION_BAR_WORDS.citeHint[locale];
   return {
-    key: 'cite', label: SELECTION_BAR_WORDS.cite[locale], title: SELECTION_BAR_WORDS.citeHint[locale], icon: QUOTE_GLYPH,
+    key: 'cite', label: SELECTION_BAR_WORDS.cite[locale], icon: QUOTE_GLYPH,
+    title: anchor.touch ? hint : `${hint} (${formatKey(DEFAULT_KEYMAP['host.cite'].keys, { platform, locale })})`,
     onSelect: () => {
       const { range, text } = anchor;
       clearSelectionIn(root.current);
@@ -397,11 +403,12 @@ export function commentSelectionAction(locale: keyof typeof SELECTION_BAR_WORDS.
  */
 export function CiteSelectionBar({ root, onCite, cite = true, onComment, canComment, enabled = true, accept, portal }: CiteSelectionBarProps) {
   const locale = useToolkitLocale();
+  const platform = useToolkitPlatform();
   const [barSize, setBarSize] = useState({ width: 72, height: 32 });
   const { anchor, dismiss } = useSelectionAnchor(root, { enabled: enabled && (cite || Boolean(onComment)), accept, barSize });
   if (!anchor) return null;
   const actions: SelectionBarAction[] = [];
-  if (cite) actions.push(citeSelectionAction(locale, anchor, root, dismiss, onCite));
+  if (cite) actions.push(citeSelectionAction(locale, platform, anchor, root, dismiss, onCite));
   if (onComment && (!canComment || canComment(anchor.range))) {
     actions.push(commentSelectionAction(locale, anchor, root, dismiss, onComment));
   }

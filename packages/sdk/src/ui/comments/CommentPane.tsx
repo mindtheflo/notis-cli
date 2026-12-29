@@ -2140,10 +2140,12 @@ function ShownCommentToolBar({ controller, toggleKey = 'c', pinned = false, plac
         <span className="nui-comment-toolbar-hint" data-idle="">{controller.say(idle)}</span>
       ) : null}
       {pinned ? null : (
-        <button type="button" className="nui-comment-tool" data-part="close" aria-label={controller.say('closeToolBar')}
-          onClick={() => { cancelMode(); setToolBar(false); }}>
-          <Icon name="x" />
-        </button>
+        <Tooltip label={controller.say('closeToolBar')} keys={toggleKey || undefined}>
+          <button type="button" className="nui-comment-tool" data-part="close" aria-label={controller.say('closeToolBar')}
+            onClick={() => { cancelMode(); setToolBar(false); }}>
+            <Icon name="x" />
+          </button>
+        </Tooltip>
       )}
     </div>
   );

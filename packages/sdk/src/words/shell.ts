@@ -40,6 +40,8 @@ export function selectedCount(n: number): Words {
 /** Words of the keyboard help sheet and the engine (toolkit spec 2.1). */
 export const HELP_WORDS = Object.freeze({
   title: { en: 'Keyboard shortcuts', fr: 'Raccourcis clavier' },
+  scope: { en: 'These work on the screen you are on. Press ? on another one to see its own.',
+    fr: 'Ils fonctionnent sur l’écran affiché. Appuie sur ? sur un autre écran pour voir les siens.' },
   groupSpace: { en: 'This Space', fr: 'Ce Space' },
   groupNotis: { en: 'Notis', fr: 'Notis' },
   close: { en: 'Close', fr: 'Fermer' },

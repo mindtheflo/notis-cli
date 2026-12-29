@@ -412,6 +412,7 @@ test('the help sheet opens on ?, lists live shortcuts in English and French, and
   const sheet = () => doc.querySelector('.nui-help');
   assert.ok(sheet(), 'open');
   assert.equal(doc.querySelector('.nui-help-title')!.textContent, 'Keyboard shortcuts');
+  assert.match(doc.getElementById(doc.querySelector('.nui-help-panel')!.getAttribute('aria-describedby')!)!.textContent!, /the screen you are on/);
   const groups = [...doc.querySelectorAll('.nui-help-group-title')].map((el) => el.textContent);
   assert.deepEqual(groups, ['This Space', 'Notis']);
   const row = doc.querySelector('[data-shortcut-id="list.next"]')!;
