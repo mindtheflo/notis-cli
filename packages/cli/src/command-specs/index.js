@@ -18,6 +18,7 @@ import { ccCommandSpecs } from './cc.js';
 import { computerCommandSpecs } from './computer.js';
 import { repositorySecretsCommandSpecs } from './repository-secrets.js';
 import { vaultCommandSpecs } from './vault.js';
+import { envCommandSpecs } from './env.js';
 import { mcpCallCommandSpecs } from './mcp-call.js';
 
 export const GROUP_SUMMARIES = {
@@ -26,6 +27,7 @@ export const GROUP_SUMMARIES = {
   job: 'Check, read and stop background jobs.',
   computer: 'Check, restart or open SSH to your Cloud Computer.',
   vault: 'Store personal, Space and repository keys encrypted in Notis Vault and run commands with them safely.',
+  env: 'Manage hosting, website, and code environment settings through the Key Keeper without reading secrets.',
   'repository-secrets': 'Keep variables and env files encrypted for your team and run commands with them as environment variables.',
   files: 'Upload local files for native records with verified byte receipts, and put files of any size in your Notis drive.',
   views: 'Discover and render the views you can open.',
@@ -56,6 +58,7 @@ export const COMMAND_SPECS = [
   ...ccCommandSpecs,
   ...computerCommandSpecs,
   ...vaultCommandSpecs,
+  ...envCommandSpecs,
   ...repositorySecretsCommandSpecs,
   ...handoverCommandSpecs,
   ...toolsCommandSpecs,
