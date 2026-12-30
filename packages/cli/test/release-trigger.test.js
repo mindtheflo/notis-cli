@@ -105,6 +105,18 @@ test('server files that are not live yet hold the CLI back for their own release
   } finally { cleanup(); }
 });
 
+test('a CLI change waits for the bug fix release script to go live', () => {
+  const { c, commit, git, cleanup } = history();
+  try {
+    const head = commit({ 'scripts/bug_fix_releases.py': '1', 'packages/cli/index.js': '4' }, 'release and CLI');
+    const inputs = { channel: 'beta', head, published: tagged('1.0.0-nightly.1', c[5]), git };
+    const pending = decide({ ...inputs, liveSha: c[5] });
+    assert.equal(pending.publish, false);
+    assert.match(pending.reason, /scripts\/bug_fix_releases\.py/);
+    assert.equal(decide({ ...inputs, liveSha: head }).publish, true);
+  } finally { cleanup(); }
+});
+
 test('a merge that changes only server tests gets no release, so it never holds the CLI back', () => {
   const { c, commit, git, cleanup } = history();
   try {
