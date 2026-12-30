@@ -13,6 +13,7 @@
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { constants } from 'node:os';
+import { startVaultSwapProxy } from '../lib/vault-swap-proxy.js';
 import { httpRequest } from '../runtime/transport.js';
 import { usageError } from '../runtime/errors.js';
 import { runEnvFileSyncCommand } from './repository-secrets.js';
@@ -204,6 +205,20 @@ export function runScrubbedCommand(argv, env, variables, { stdout = process.stdo
       finish(typeof code === 'number' ? code : 128 + (constants.signals[signal] || 0));
     });
   });
+}
+
+async function runVaultCommand(runtime, argv, variables, payload) {
+  const env = { ...process.env, ...variables, NOTIS_VAULT_KEY_NAMES: Object.keys(variables).sort().join(',') };
+  if (!Object.keys(payload?.standin_hosts || {}).length) return runScrubbedCommand(argv, env, variables);
+  const proxy = await startVaultSwapProxy(runtime, payload);
+  try {
+    const password = new URL(proxy.env.HTTPS_PROXY).password;
+    return await runScrubbedCommand(argv, { ...env, ...proxy.env }, {
+      ...variables, 'Vault proxy': password, 'Vault proxy auth': 'notis:' + password,
+    });
+  } finally {
+    proxy.close();
+  }
 }
 
 function formatKeyLine(key) {
@@ -549,8 +564,7 @@ export const vaultCommandSpecs = [{
     const variables = Object.fromEntries(
       Object.entries(payload?.variables || {}).filter(([k, v]) => k && typeof v === 'string'),
     );
-    const env = { ...process.env, ...variables, NOTIS_VAULT_KEY_NAMES: Object.keys(variables).sort().join(',') };
-    return runScrubbedCommand(argv, env, variables);
+    return runVaultCommand(ctx.runtime, argv, variables, payload);
   },
 }, {
   command_path: ['vault', 'env'],
@@ -583,8 +597,7 @@ export const vaultCommandSpecs = [{
     );
     const shell = process.env.SHELL || '/bin/sh';
     process.stderr.write(`notis vault env: loaded ${Object.keys(variables).sort().join(', ')} into ${shell}\n`);
-    const env = { ...process.env, ...variables, NOTIS_VAULT_KEY_NAMES: Object.keys(variables).sort().join(',') };
-    return runScrubbedCommand([shell], env, variables);
+    return runVaultCommand(ctx.runtime, [shell], variables, payload);
   },
 }, {
   command_path: ['vault', 'check-env'],

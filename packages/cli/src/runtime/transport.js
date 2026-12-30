@@ -334,17 +334,7 @@ export function getActiveWorktreeCredentialProfile(runtime, loadedProfile = {}) 
   };
 }
 
-export async function httpRequest({
-  runtime,
-  method = 'POST',
-  path,
-  body,
-  multipart = false,
-  requireAuth = true,
-  spacesProtocol,
-  // This attempt's own limit; defaults to the whole --timeout-ms budget.
-  timeoutMs = runtime.timeoutMs,
-}) {
+export async function prepareRequestCredential(runtime, requireAuth, timeoutMs) {
   // Refresh before spending the credential rather than after a rejection: the
   // rotating refresh token is shared with every other `notis` process reading
   // the same profile, so a lapsed access token is renewed once, under the
@@ -394,6 +384,20 @@ export async function httpRequest({
   )) {
     throw createExpiredAuthError(runtime);
   }
+}
+
+export async function httpRequest({
+  runtime,
+  method = 'POST',
+  path,
+  body,
+  multipart = false,
+  requireAuth = true,
+  spacesProtocol,
+  // This attempt's own limit; defaults to the whole --timeout-ms budget.
+  timeoutMs = runtime.timeoutMs,
+}) {
+  await prepareRequestCredential(runtime, requireAuth, timeoutMs);
 
   // The agent making the call, when it declares itself (agent-identity.js); a bad declaration goes as written for the backend to judge.
   const agentHeaders = agentIdentityHeaders(runtime);
