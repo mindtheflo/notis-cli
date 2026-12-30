@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { buildScrubber, runScrubbedCommand, vaultCommandSpecs } from '../src/command-specs/vault.js';
 
 test('vaultCommandSpecs registers all 14 required notis vault subcommands', () => {
@@ -28,6 +31,49 @@ test('vault set and vault protect configure --hosts as repeatable (collect: true
     const hostsOpt = spec.args_schema.options.find(o => o.flags.startsWith('--hosts'));
     assert.equal(hostsOpt.collect, true, `${name} --hosts should have collect: true`);
   }
+});
+
+test('vault protect sends existing-key host changes to the Portal before any request', async () => {
+  const protect = vaultCommandSpecs.find(s => s.command_path.join(' ') === 'vault protect');
+  assert.ok(protect.examples.every(example => !example.includes('--hosts')));
+  for (const hosts of [[''], ['api.example.com'], ['one.example.com', 'two.example.com']]) {
+    await assert.rejects(protect.handler({ options: { hosts } }), /key card in the Notis Portal.*cannot edit hosts while a key is protected/);
+  }
+});
+
+test('vault protect without --hosts keeps the saved hosts with the CLI parser default', async t => {
+  const protect = vaultCommandSpecs.find(s => s.command_path.join(' ') === 'vault protect');
+  const key = '00000000-0000-0000-0000-000000000001';
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    requests.push(JSON.parse(init.body));
+    return Response.json({ protected: true });
+  });
+  await protect.handler({
+    options: { hosts: [] }, args: { key }, output: { emitSuccess() {} },
+    runtime: { apiBase: 'https://vault.invalid', timeoutMs: 10000, credentialKind: 'env', jwt: 'synthetic', profileName: 'vault-test' },
+  });
+  assert.deepEqual(requests, [{ action: 'set_protection', key_id: key, protected: true }]);
+});
+
+test('vault set sends new-key hosts and warns when protection is unconfirmed', async t => {
+  const set = vaultCommandSpecs.find(s => s.command_path.join(' ') === 'vault set');
+  const dir = mkdtempSync(join(tmpdir(), 'vault-set-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'value');
+  writeFileSync(file, 'synthetic');
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    requests.push(JSON.parse(init.body));
+    return Response.json({ key: {} });
+  });
+  const result = await set.handler({
+    options: { file, hosts: ['api.example.com'] }, args: { name: 'EXAMPLE_KEY' }, output: { emitSuccess: data => data },
+    runtime: { apiBase: 'https://vault.invalid', timeoutMs: 10000, credentialKind: 'env', jwt: 'synthetic', profileName: 'vault-test' },
+  });
+  assert.equal(requests[0].action, 'set');
+  assert.deepEqual(requests[0].allowed_hosts, ['api.example.com']);
+  assert.match(result.warnings[0], /key card in the Notis Portal/);
 });
 
 test('vault run and vault env configure --key as repeatable (collect: true)', () => {

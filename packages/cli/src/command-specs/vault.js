@@ -18,6 +18,7 @@ import { usageError } from '../runtime/errors.js';
 import { runEnvFileSyncCommand } from './repository-secrets.js';
 
 const PATH = '/vault';
+const HOST_EDIT_GUIDANCE = 'Only the owner can set hosts on the key card in the Notis Portal. The card cannot edit hosts while a key is protected.';
 const KEY_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 const FORWARDED_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 const MIN_SCRUB_LENGTH = 8;
@@ -309,7 +310,7 @@ export const vaultCommandSpecs = [{
     const tail = payload?.key?.last_four ? ` (••••${payload.key.last_four})` : '';
     const warnings = [];
     if (hosts.length && payload?.key?.protected !== true) {
-      warnings.push('Saved the key, but the server did not confirm protected mode for the supplied hosts. Run `notis vault protect` after upgrading the server.');
+      warnings.push('Saved the key, but the server did not confirm protection. Check the allowed hosts on the key card in the Notis Portal.');
     }
     const protNote = payload?.key?.protected ? ' Marked protected by default.' : '';
     return ctx.output.emitSuccess({
@@ -323,29 +324,26 @@ export const vaultCommandSpecs = [{
   },
 }, {
   command_path: ['vault', 'protect'],
-  summary: 'Mark an existing Vault key as protected with its allowed destination hosts for Key Keeper stand-ins.',
-  when_to_use: 'Protect an existing Vault key by binding it to its allowed external destination hosts. Making a protected key visible again requires the owner in the Notis Portal.',
+  summary: 'Turn on protection for an existing Vault key using its saved or known service hosts.',
+  when_to_use: `Protect an existing key. ${HOST_EDIT_GUIDANCE} Only the owner can turn protection off in the Portal.`,
   args_schema: {
     arguments: [{ token: '<key>', key: 'key', description: 'Vault key name or UUID.' }],
     options: [
-      { flags: '--hosts <hosts>', description: 'Comma-separated or repeatable destination hostnames (e.g. api.stripe.com). Optional for known provider key names.', collect: true },
+      { flags: '--hosts <hosts>', description: `Unsupported for existing keys. ${HOST_EDIT_GUIDANCE}`, collect: true },
     ],
   },
-  examples: ['notis vault protect STRIPE_SECRET_KEY', 'notis vault protect CUSTOM_API_KEY --hosts api.example.com'],
+  examples: ['notis vault protect STRIPE_SECRET_KEY'],
   mutates: true, idempotent: true, require_auth: true,
   backend_call: { type: 'http', path: PATH },
   async handler(ctx) {
-    const hostsSpecified = Object.prototype.hasOwnProperty.call(ctx.options || {}, 'hosts') && ctx.options.hosts !== undefined;
-    const hosts = splitCsv(ctx.options.hosts);
-    if (hostsSpecified && !hosts.length) {
-      throw usageError('--hosts requires at least one hostname (e.g. api.stripe.com).');
+    if (ctx.options?.hosts?.length) {
+      throw usageError(HOST_EDIT_GUIDANCE);
     }
     const keyId = await resolveKeyIdByNameOrId(ctx, ctx.args.key);
     const { payload, requestId } = await call(ctx, {
       action: 'set_protection',
       key_id: keyId,
       protected: true,
-      ...(hosts.length ? { allowed_hosts: hosts } : {}),
     });
     const bound = Array.isArray(payload?.allowed_hosts) ? payload.allowed_hosts.join(', ') : '';
     return ctx.output.emitSuccess({
