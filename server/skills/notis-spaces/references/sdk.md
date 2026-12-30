@@ -95,7 +95,9 @@ Other reads:
 - PostHog: the EXEC tool with exactly `{project_id, query, context, llm_model}`
   and one fixed SELECT, run read-only.
 - Supabase: EXECUTE_SQL with only `query`: `/* notis-postgres-read-v4 */` then
-  one schema-qualified SELECT.
+  one schema-qualified SELECT, on a server saved as read-only. Through the
+  connected Supabase account instead: `SUPABASE_MCP_EXECUTE_SQL` with a fixed
+  `project_id` and the `-v6` header.
 - Other idempotent reads: `useQuery(key, read, { readOnly: true })` with every
   input in the key. The host caches per account, Space and permission; add no
   module-global or `localStorage` cache of user data.
