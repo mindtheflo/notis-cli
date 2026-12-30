@@ -210,6 +210,8 @@ function attachSpec(program, parentMap, spec, specs, launchContext = {}) {
       });
     } catch (error) {
       const runtime = buildErrorRuntime(globalOptions);
+      // A caller may use all stdout as its credential, even in machine mode.
+      if (spec.credential_stdout) runtime.outputMode = 'table';
       const output = new OutputManager(runtime);
       const cliError = asCliError(error);
       await reportCliCommand({

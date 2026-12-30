@@ -18,6 +18,7 @@ import { ccCommandSpecs } from './cc.js';
 import { computerCommandSpecs } from './computer.js';
 import { repositorySecretsCommandSpecs } from './repository-secrets.js';
 import { vaultCommandSpecs } from './vault.js';
+import { githubKeeperCommandSpecs } from './github-keeper.js';
 import { infraCommandSpecs } from './infra.js';
 import { envCommandSpecs } from './env.js';
 import { mcpCallCommandSpecs } from './mcp-call.js';
@@ -28,6 +29,7 @@ export const GROUP_SUMMARIES = {
   job: 'Check, read and stop background jobs.',
   computer: 'Check, restart or open SSH to your Cloud Computer.',
   vault: 'Store personal, Space and repository keys encrypted in Notis Vault and run commands with them safely.',
+  github: 'Get coding credentials and check release pull requests through Key Keeper.',
   render: 'Operate approved Render services through Key Keeper.',
   supabase: 'Read the pinned Supabase project through Key Keeper.',
   cloudflare: 'Inspect allowed Cloudflare resources through Key Keeper.',
@@ -65,6 +67,7 @@ export const COMMAND_SPECS = [
   ...vaultCommandSpecs,
   ...envCommandSpecs,
   ...infraCommandSpecs,
+  ...githubKeeperCommandSpecs,
   ...repositorySecretsCommandSpecs,
   ...handoverCommandSpecs,
   ...toolsCommandSpecs,
