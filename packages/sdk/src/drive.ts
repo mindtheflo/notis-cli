@@ -56,6 +56,8 @@ export interface DriveUploadOptions {
   signal?: AbortSignal;
   storage?: DriveStorageLike | null;
   fetchImpl?: typeof fetch;
+  /** Sends the bytes of each part to storage. Notis itself is still called through `fetchImpl`. */
+  partFetchImpl?: typeof fetch;
 }
 
 export class DriveError extends Error {
@@ -150,21 +152,35 @@ async function apiJson<T>(
 
 async function putPartWithRetry(
   fetchImpl: typeof fetch,
-  url: string,
+  firstUrl: string,
   chunk: Blob,
+  renewUrl: () => Promise<string>,
+  /** The upload ended with another part: this one is not tried again. */
+  ended: () => boolean,
   signal?: AbortSignal,
 ): Promise<void> {
+  let url = firstUrl;
+  let renewed = false;
   for (let attempt = 0; ; attempt += 1) {
     try {
       const response = await fetchImpl(url, { method: 'PUT', body: chunk, signal });
       if (response.ok) return;
+      // A link lasts an hour: on a slow or interrupted connection it can end before its part goes.
+      if (response.status === 403 && !renewed && !ended()) {
+        url = await renewUrl();
+        renewed = true;
+        continue;
+      }
       if (response.status < 500 || attempt >= 3) {
         throw new DriveError(`Storage refused an upload part (HTTP ${response.status}).`, 'part_upload_failed', response.status);
       }
     } catch (error) {
-      if (signal?.aborted || attempt >= 3) throw error;
+      // Asking again cannot change these answers, except for "too slow" and "too many at once".
+      const settled = error instanceof DriveError && error.status >= 400 && error.status < 500 && ![408, 429].includes(error.status);
+      if (signal?.aborted || settled || ended() || attempt >= 3) throw error;
     }
     await new Promise((done) => setTimeout(done, 1000 * 2 ** attempt));
+    if (ended()) throw new DriveError('The upload ended.', 'upload_ended');
   }
 }
 
@@ -184,6 +200,7 @@ export async function uploadDriveFile(options: DriveUploadOptions): Promise<Driv
     onProgress,
     signal,
     fetchImpl = globalThis.fetch,
+    partFetchImpl = fetchImpl,
   } = options;
   const storage = options.storage === undefined ? defaultStorage() : options.storage;
   const fileName = (options.name || ('name' in file && typeof (file as File).name === 'string' ? (file as File).name : 'file')).trim();
@@ -280,22 +297,36 @@ export async function uploadDriveFile(options: DriveUploadOptions): Promise<Driv
   for (const n of done) sentBytes += Math.min(partSize, file.size - (n - 1) * partSize);
   onProgress?.({ phase: 'uploading', sentParts, totalParts, sentBytes, totalBytes: file.size });
 
+  const partsUrl = `${uploadsBase}/${encodeURIComponent(uploadId)}/parts`;
+  const linksFor = async (parts: number[]) => (await apiJson<PartsPlan>(fetchImpl, partsUrl, {
+    method: 'POST', headers, body: JSON.stringify({ parts }), signal,
+  })).links ?? {};
+  const linkOf = (links: Record<string, string>, part: number) => {
+    const url = links[String(part)];
+    if (!url) throw new DriveError(`Missing upload URL for part ${part}.`, 'missing_part_url', 500);
+    return url;
+  };
+
   for (let i = 0; i < missing.length; i += LINKS_PER_REQUEST) {
     const batch = missing.slice(i, i + LINKS_PER_REQUEST);
-    const { links = {} } = await apiJson<PartsPlan>(fetchImpl, `${uploadsBase}/${encodeURIComponent(uploadId)}/parts`, {
-      method: 'POST', headers, body: JSON.stringify({ parts: batch }), signal,
-    });
+    const links = await linksFor(batch);
     const queue = [...batch];
+    // One part that cannot go ends the upload: the others stop after the part they are on, and report nothing more.
+    let ended = false;
     await Promise.all(
       Array.from({ length: Math.min(PARALLEL_PARTS, queue.length) }, async () => {
-        while (queue.length > 0) {
+        while (!ended && queue.length > 0) {
           const n = queue.shift()!;
           const start = (n - 1) * partSize;
           const end = Math.min(file.size, start + partSize);
           const chunk = file.slice(start, end);
-          const url = links[String(n)];
-          if (!url) throw new DriveError(`Missing upload URL for part ${n}.`, 'missing_part_url', 500);
-          await putPartWithRetry(fetchImpl, url, chunk, signal);
+          try {
+            await putPartWithRetry(partFetchImpl, linkOf(links, n), chunk, async () => linkOf(await linksFor([n]), n), () => ended, signal);
+          } catch (error) {
+            ended = true;
+            throw error;
+          }
+          if (ended) return;
           sentParts += 1;
           sentBytes += end - start;
           onProgress?.({ phase: 'uploading', sentParts, totalParts, sentBytes, totalBytes: file.size });

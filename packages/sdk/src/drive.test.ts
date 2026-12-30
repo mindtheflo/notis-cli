@@ -120,6 +120,58 @@ test('uploadDriveFile resumes across page reloads via storage and skips already-
   assert.equal(storage.data.size, 0);
 });
 
+test('uploadDriveFile asks once for a new link when storage says a part link has ended', async () => {
+  const file = new Blob([new Uint8Array(PART + 12)], { type: 'video/mp4' });
+  for (const alwaysRefused of [false, true]) {
+    const notis = makeFakeFetch();
+    const asked: string[] = [];
+    let refusals = 0;
+    // Storage is reached through its own transport, and Notis never through it.
+    const partFetchImpl = (async (input: RequestInfo | URL) => {
+      asked.push(String(input));
+      const refuse = String(input).endsWith('/2') && (alwaysRefused || refusals === 0);
+      if (refuse) refusals += 1;
+      return new Response(null, { status: refuse ? 403 : 200 });
+    }) as typeof fetch;
+    const upload = uploadDriveFile({ apiBase: 'https://api.test', file, name: 'slow.mp4', storage: null, fetchImpl: notis.fetchImpl, partFetchImpl });
+    if (alwaysRefused) await assert.rejects(upload, (error: unknown) => error instanceof DriveError && error.status === 403);
+    else await upload;
+    assert.equal(notis.puts.length, 0);
+    assert.deepEqual(asked.sort(), ['https://r2.test/part/1', 'https://r2.test/part/2', 'https://r2.test/part/2']);
+    assert.deepEqual(notis.calls.filter((call) => call.url.endsWith('/parts')).map((call) => (call.body as { parts: number[] }).parts), [[], [1, 2], [2]]);
+  }
+});
+
+test('uploadDriveFile stops at a part that cannot go: no more parts, no more progress', async () => {
+  const size = PART * 6;
+  const file = new Blob([new Uint8Array(size)], { type: 'video/mp4' });
+  const asked: number[] = [];
+  const progress: number[] = [];
+  let release!: () => void;
+  const slow = new Promise<void>((resolve) => { release = resolve; });
+  await assert.rejects(uploadDriveFile({
+    apiBase: 'https://api.test', file, name: 'six.mp4', storage: null,
+    fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/uploads')) return Response.json({ upload: { id: 'six' } });
+      const { parts = [] } = JSON.parse(String(init?.body)) as { parts?: number[] };
+      return Response.json({ part_size: PART, part_count: 6, uploaded: [], links: Object.fromEntries(parts.map((n) => [n, `https://r2.test/part/${n}`])) });
+    }) as typeof fetch,
+    partFetchImpl: (async (input: RequestInfo | URL) => {
+      const part = Number(String(input).split('/').at(-1));
+      asked.push(part);
+      if (part === 1) return new Response(null, { status: 400 });
+      await slow;
+      // Refusals that would be asked again if the upload were still going.
+      return new Response(null, { status: part === 2 ? 403 : part === 3 ? 503 : 200 });
+    }) as typeof fetch,
+    onProgress: ({ sentBytes }) => { progress.push(sentBytes); },
+  }), DriveError);
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 1_200));
+  assert.deepEqual(asked, [1, 2, 3, 4]);
+  assert.deepEqual(progress, [0, 0]);
+});
+
 test('uploadDriveFile supports public upload links and refuses env files', async () => {
   assert.equal(isDriveEnvFileName('.env.local'), true);
   assert.equal(isDriveEnvFileName('prod.env'), true);
