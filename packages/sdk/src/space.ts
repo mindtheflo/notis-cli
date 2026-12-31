@@ -535,6 +535,13 @@ export interface SpaceCommentsTransport {
    */
   unlink?(input: { rootId: string; threadId: string | null }): Promise<boolean>;
   link?(input: { rootId: string; pick: SpaceCommentThreadPick; primary?: boolean }): Promise<SpaceCommentThreadRef | null>;
+  /**
+   * Forwards one comment, usually another person's, to a conversation of the viewer (`threadId`, one this comment
+   * thread is linked to): its agent starts working from it. Only on the viewer's own action, since another person's
+   * comment never wakes the viewer's agents by itself. Rejects when the comment could not be forwarded. Absent where
+   * the host cannot (a conversation's own comments, a Site): the menus then offer nothing.
+   */
+  forward?(input: { id: string; rootId: string; threadId: string }): Promise<void>;
   /** Opens a manager thread in the chat (the panel switches to Chat). */
   openThread?(threadId: string): void;
   /**

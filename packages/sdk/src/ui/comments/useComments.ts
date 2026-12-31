@@ -16,7 +16,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEve
 import { useNotisRuntime } from '../../provider';
 import {
   SPACE_FILE_MAX_BYTES, SpaceFileError, type SpaceCommentAnchor, type SpaceCommentFile, type SpaceCommentInsert,
-  type SpaceCommentPageKey, type SpaceCommentRow, type SpaceCommentsTransport, type SpaceCommentThreadsAnswer,
+  type SpaceCommentPageKey, type SpaceCommentRow, type SpaceCommentsTransport, type SpaceCommentThreadRef, type SpaceCommentThreadsAnswer,
   type SpaceCommentViewer,
 } from '../../space';
 import { fillWords, pick, type Locale, type Words } from '../../words';
@@ -144,6 +144,11 @@ export interface CommentActions {
    * refused. True once copied.
    */
   copyLink(root: CommentRecord, host?: HTMLElement | null): Promise<boolean>;
+  /**
+   * Forwards someone else's comment to the viewer's conversation this comment thread works with (`canForward`). A toast
+   * says where it went, or that it failed. True once forwarded; false while the same comment is still on its way.
+   */
+  forward(root: CommentRecord, comment: CommentRecord): Promise<boolean>;
   notify(words: Words | string): void;
 }
 
@@ -313,6 +318,11 @@ export interface CommentController extends CommentActions {
   canEdit(comment: CommentRecord): boolean;
   /** Whether the viewer may delete it: their own comment; a whole thread or someone else's needs Space edit rights. */
   canDelete(comment: CommentRecord): boolean;
+  /**
+   * Where `actions.forward` would send this comment, or null when it cannot: another person's comment (or their
+   * agent's), not deleted, in a comment thread that already works with a conversation of the viewer.
+   */
+  canForward(root: CommentRecord, comment: CommentRecord): SpaceCommentThreadRef | null;
   /** False while the host's viewer is not known (or there is no comment store): Send stays off. */
   canWrite: boolean;
   /** Threads, Goes to and the To chip (SPC-113, SPC-114, SPC-117). */
@@ -1416,6 +1426,16 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
   // Rights (SPC-128): your own comments; a whole thread or someone else's comment needs Space edit rights.
   const own = useCallback((comment: CommentRecord) => Boolean(viewer) && !comment.recordKey.startsWith('draft-')
     && byViewer(comment), [viewer, byViewer]);
+  const { ownThread } = routing;
+  // Another person's comment never reaches the viewer's agents by itself: only then is there something to forward.
+  // `createdBy` also tells the viewer's own agents' comments, which are theirs.
+  const canForward = useCallback((root: CommentRecord, comment: CommentRecord) => {
+    if (!hostRef.current?.forward || !viewer?.id || !comment.createdBy || comment.createdBy === viewer.id || comment.createdByYou
+      || root.recordKey.startsWith('draft-') || comment.recordKey.startsWith('draft-')
+      || root.status === 'Deleted' || comment.status === 'Deleted') return null;
+    return ownThread?.(root.recordKey) ?? null;
+  }, [viewer, ownThread]);
+  const forwarding = useRef(new Set<string>());
   const canEdit = useCallback((comment: CommentRecord) => own(comment) && comment.status !== 'Deleted', [own]);
   const canDelete = useCallback((comment: CommentRecord) => {
     if (!viewer || comment.recordKey.startsWith('draft-') || comment.status === 'Deleted') return false;
@@ -1552,8 +1572,25 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
       notify(copied ? words.linkCopied : words.linkCopyFailed, copied ? undefined : { tone: 'danger' });
       return copied;
     },
+    forward: async (root, comment) => {
+      const to = canForward(root, comment);
+      const send = hostRef.current?.forward;
+      const key = comment.recordKey;
+      if (!to?.threadId || !send || forwarding.current.has(key)) return false;
+      forwarding.current.add(key);
+      try {
+        await send({ id: key, rootId: root.recordKey, threadId: to.threadId });
+        notify(to.title ? fillWords(words.forwardedTo, { title: to.title }) : words.forwarded);
+        return true;
+      } catch {
+        notify(words.forwardFailed, { tone: 'danger' });
+        return false;
+      } finally {
+        forwarding.current.delete(key);
+      }
+    },
     notify: text => notify(text),
-  }), [sendReply, write, notify, writeStatus, words, undoing, remove, canEdit]);
+  }), [sendReply, write, notify, writeStatus, words, undoing, remove, canEdit, canForward]);
 
   const shownToaster = useMemo<ToastController>(() => ({ ...toaster, notify }), [toaster, notify]);
 
@@ -1860,7 +1897,7 @@ export function useComments(options: UseCommentsOptions = {}): CommentController
     threadView, setThreadView, inView, viewCounts, later, usageLimit,
     wholeSpace, groupOf,
     threadKey, setThreadKey, selectThread, revealThread, revealRequest, linkKey,
-    ...actions, actions, viewer, canEdit, canDelete, canWrite, routing,
+    ...actions, actions, viewer, canEdit, canDelete, canForward, canWrite, routing,
     modes, commentMode, startMode, cancelMode, startItems, placeText, startAnchor, toolBar, setToolBar,
     commenting, setCommenting, toggleCommenting, draftPin, draftScope, placePin, placePinFromEvent, cancelPin, unplacePin, sendNew, sendAt,
     deleting: null, cancelDelete: noop, confirmDelete,

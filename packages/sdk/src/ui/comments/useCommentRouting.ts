@@ -36,6 +36,11 @@ export interface CommentRouting {
   /** The threads a comment thread is linked to; the first is where a reply goes unless an agent's thread takes it. */
   linksOf(rootKey: string): readonly SpaceCommentThreadRef[];
   /**
+   * The viewer's own conversation this comment thread already works with: its first link that names a started one, or
+   * the one their agent wrote it from. Null when there is none, and never the page's best match, which is only a guess.
+   */
+  ownThread?(rootKey: string): SpaceCommentThreadRef | null;
+  /**
    * Where a reply on this thread goes: the agent's thread the server names ahead of the links (`via`), else its first
    * link, else the best match (no link yet), else null (a new thread).
    */
@@ -452,6 +457,8 @@ export function useCommentRouting(input: {
 
   const linksOf = useCallback((rootKey: string) => linksOnly(knownLinks(linkId(database, rootKey), links) ?? NONE),
     [links, database, knownLinks]);
+  const ownThread = useCallback((rootKey: string) => (knownLinks(linkId(database, rootKey), links) ?? NONE)
+    .find(ref => ref.threadId && ref.status !== 'pending' && !ref.outside && !elsewhere(ref)) ?? null, [links, database, knownLinks]);
   const goesTo = useCallback((rootKey: string) => (knownLinks(linkId(database, rootKey), links) ?? NONE)[0] ?? bestMatch,
     [links, database, bestMatch, knownLinks]);
   const lost = useCallback((rootKey: string) => {
@@ -604,8 +611,8 @@ export function useCommentRouting(input: {
   const canLink = Boolean(transport?.pickThread && transport?.link);
 
   return useMemo(() => ({
-    links: canRead, linksOf, goesTo, bestMatch, bestMatchLost, hasBestMatch, newPick,
+    links: canRead, linksOf, ownThread, goesTo, bestMatch, bestMatchLost, hasBestMatch, newPick,
     canPick, canLink, pendingMention, clearMention, takeNew, giveNew, giveMention, noThread, pickForNew, clearPick, change, linkNew, saving, reread, known, lost, open,
-  }), [canRead, linksOf, goesTo, bestMatch, bestMatchLost, hasBestMatch, newPick, canPick, canLink, pendingMention, clearMention,
+  }), [canRead, linksOf, ownThread, goesTo, bestMatch, bestMatchLost, hasBestMatch, newPick, canPick, canLink, pendingMention, clearMention,
     takeNew, giveNew, giveMention, noThread, pickForNew, clearPick, change, linkNew, saving, reread, known, lost, open]);
 }

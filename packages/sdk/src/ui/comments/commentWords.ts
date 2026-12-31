@@ -99,6 +99,12 @@ export const COMMENT_WORDS = Object.freeze({
   unarchived: w('Comment thread back in Open.', 'Fil de commentaires de retour dans Ouverts.'),
   delete: w('Delete', 'Supprimer'),
   copyLink: w('Copy link', 'Copier le lien'),
+  // Hands another person's comment to the viewer's agent, in the conversation the comment thread is linked to.
+  forward: w('Forward to conversation', 'Transférer dans le chat'),
+  forwardTo: w('Forward to {title}', 'Transférer dans {title}'),
+  forwarded: w('Forwarded to your conversation', 'Transféré dans ta conversation'),
+  forwardedTo: w('Forwarded to {title}', 'Transféré dans {title}'),
+  forwardFailed: w('Could not forward this comment. Try again.', 'Impossible de transférer ce commentaire. Réessaie.'),
   showOnPage: w('Show on page', 'Voir sur la page'),
   showOnPageOf: w('Show on page: {place}', `Voir sur la page${NNBSP}: {place}`),
   linkCopied: w('Link copied', 'Lien copié'),

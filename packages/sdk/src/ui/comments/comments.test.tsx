@@ -1115,6 +1115,78 @@ test('Your comments are told by the store (author.you), not the name: a renamed 
   assert.deepEqual(await threadActions('a2'), ['copy-link'], 'the same name is not enough when the store says someone else wrote it');
 });
 
+const forwardRows = () => {
+  const at = (hour: number) => `2026-10-21T${String(hour).padStart(2, '0')}:00:00.000Z`;
+  const by = (id: string, user: string, extra: Parameters<typeof row>[1], agent?: string) => {
+    const item = row(id, { slide: 'slide-1', ...extra });
+    return { ...item, author: { ...item.author, user_id: user, you: user === 'user-flo' && !agent }, ...(agent ? { agent: { name: agent } } : {}) } as SpaceCommentRow;
+  };
+  return [
+    by('g1', 'user-grace', { body: 'The price is wrong', author: 'Grace', createdAt: at(8) }),
+    by('g2', 'user-flo', { body: 'Which one?', thread: 'g1', createdAt: at(9) }),
+    by('g3', 'user-grace', { body: 'The yearly one', author: 'Grace', thread: 'g1', createdAt: at(10) }),
+    by('g4', 'user-grace', { body: 'I listed them', thread: 'g1', createdAt: at(11) }, 'Grace’s agent'),
+    by('g5', 'user-flo', { body: 'On it', thread: 'g1', createdAt: at(12) }, 'My agent'),
+    by('g6', 'user-grace', { body: '', author: 'Grace', thread: 'g1', status: 'Deleted', createdAt: at(13) }),
+    by('f1', 'user-flo', { body: 'All mine', createdAt: at(8) }),
+  ];
+};
+const linkedTo = (...refs: Array<Record<string, unknown>>): Partial<SpaceCommentsTransport> => ({
+  links: async ({ rootIds }) => Object.fromEntries(rootIds.map(key => [key, refs])) as never,
+  bestMatch: async () => ({ threadId: 't-best', title: 'A guess' }),
+});
+const DECK = { threadId: 't-1', title: 'Deck polish', harness: 'claude' };
+
+test('Forward hands another person\'s comment or reply to the conversation its thread works with, never my own (M7)', async () => {
+  const sent: unknown[] = [];
+  const comments = { ...linkedTo(DECK), forward: async (input: unknown) => { sent.push(input); } };
+  await mount(<Harness {...base} />, fakeRuntime(forwardRows(), [], { comments }));
+  assert.equal((await threadMenu('g1')).forward!.textContent, 'Forward to Deck polish');
+  await closeMenu();
+  assert.ok((await replyActions('g3')).includes('forward'), 'a person\'s reply');
+  assert.ok((await replyActions('g4')).includes('forward'), 'their agent\'s reply');
+  assert.ok(!(await replyActions('g2')).includes('forward'), 'my own reply already reaches my agents');
+  assert.ok(!(await replyActions('g5')).includes('forward'), 'nor my own agent\'s');
+  assert.ok(!(await threadActions('f1')).includes('forward'), 'nor my own thread');
+  assert.ok(!doc.querySelector('[data-comment="g6"] [data-part="reply-more"]'), 'a deleted reply has no words left to hand over');
+  await threadAction('g1', 'forward');
+  await replyAction('g3', 'forward');
+  assert.deepEqual(sent, [{ id: 'g1', rootId: 'g1', threadId: 't-1' }, { id: 'g3', rootId: 'g1', threadId: 't-1' }]);
+  assert.match(doc.body.textContent!, /Forwarded to Deck polish/);
+});
+
+test('Forward shows only where the server would accept it: a host that can, a signed-in viewer, a conversation of mine', async () => {
+  const forward = async () => {};
+  const offered = async (comments: Partial<SpaceCommentsTransport>) => {
+    await mount(<Harness {...base} />, fakeRuntime(forwardRows(), [], { comments }));
+    return (await threadActions('g1')).includes('forward');
+  };
+  assert.equal(await offered({ ...linkedTo({ ...DECK, via: 'started' }), forward }), true, 'the conversation my agent wrote it from');
+  assert.equal(await offered(linkedTo(DECK)), false, 'a host without it');
+  assert.equal(await offered({ ...linkedTo(), forward }), false, 'no link: the page\'s best match is only a guess');
+  assert.equal(await offered({ ...linkedTo({ threadId: null, title: '', harness: 'claude', status: 'pending' }), forward }), false, 'a conversation not started yet');
+  assert.equal(await offered({ ...linkedTo({ threadId: null, title: '', harness: 'none' }), forward }), false, 'no thread');
+  assert.equal(await offered({ ...linkedTo({ threadId: null, title: '', via: 'replied', status: 'elsewhere' }), forward }), false, 'another person\'s agent');
+  assert.equal(await offered({ ...linkedTo({ threadId: null, title: '', via: 'claimed', outside: true }), forward }), false, 'an agent outside Notis');
+  assert.equal(await offered({ ...linkedTo(DECK), forward, viewer: undefined }), false, 'nobody signed in yet');
+});
+
+test('A forward that fails says so and can be tried again; one on its way is not sent twice; French has its words', async () => {
+  let fail = true, calls = 0, release: () => void = () => {};
+  const comments = { ...linkedTo({ ...DECK, title: '' }), forward: async () => { calls += 1; if (fail) throw new Error('403'); await new Promise<void>(resolve => { release = resolve; }); } };
+  await mount(<Harness {...base} />, fakeRuntime(forwardRows(), [], { comments, locale: 'fr' }), 'fr');
+  assert.equal((await threadMenu('g1')).forward!.textContent, 'Transférer dans le chat');
+  await closeMenu();
+  await threadAction('g1', 'forward');
+  assert.match(doc.body.textContent!, /Impossible de transférer ce commentaire\. Réessaie\./);
+  fail = false;
+  await threadAction('g1', 'forward');
+  await threadAction('g1', 'forward');
+  assert.equal(calls, 2);
+  await act(async () => { release(); });
+  assert.match(doc.body.textContent!, /Transféré dans ta conversation/);
+});
+
 test('Edit your own comment in place: it saves the text through the store and reads edited', async () => {
   const calls: Call[] = [];
   const runtime = fakeRuntime(ROWS, calls);

@@ -1079,6 +1079,16 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
   const openThread = controller.routing.open;
   const openLabel = openTitle ? controller.say('openLinkedThread', { title: openTitle }) : controller.say('openThread');
 
+  // Someone else's comment, handed to the viewer's agent in the conversation this comment thread works with.
+  const forwardItem = (comment: CommentRecord, part: { 'data-thread-action': string } | { 'data-reply-action': string }) => {
+    const to = controller.canForward(root, comment);
+    return to ? (
+      <Menu.Item icon="paper-plane-tilt" onSelect={() => void actions.forward(root, comment)}>
+        <span {...part}>{to.title ? controller.say('forwardTo', { title: to.title }) : controller.say('forward')}</span>
+      </Menu.Item>
+    ) : null;
+  };
+
   const threadActions = (
     <div className="nui-comment-actions" ref={actionsRef} onClick={stop} onKeyDown={stopButNumbers}>
       {openThreadId && openThread ? (
@@ -1146,6 +1156,7 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
             <span data-thread-action="change">{controller.say('changeWho')}</span>
           </Menu.Item>
         ) : null}
+        {forwardItem(root, { 'data-thread-action': 'forward' })}
         {controller.canEdit(root) ? (
           <Menu.Item icon="pencil-simple" disabled={busy} onSelect={() => setEditing(root.recordKey)}>
             <span data-thread-action="edit">{controller.say('editRoot')}</span>
@@ -1173,6 +1184,7 @@ export function CommentThreadCard({ controller, thread, showAnchor = false, pass
         <Menu.Item icon="link" disabled={isDraft} onSelect={() => void actions.copyLink(root, cardRef.current)}>
           <span data-reply-action="copy-link">{controller.say('copyLink')}</span>
         </Menu.Item>
+        {forwardItem(reply, { 'data-reply-action': 'forward' })}
         {controller.canEdit(reply) ? (
           <Menu.Item icon="pencil-simple" disabled={controller.busy.has(reply.recordKey)} onSelect={() => setEditing(reply.recordKey)}>
             <span data-reply-action="edit">{controller.say('editReply')}</span>
