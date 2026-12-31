@@ -58,7 +58,8 @@ test('signed-out help lists GitHub commands without contacting the Keeper', asyn
   const help = await cli('--help');
   assert.match(help, /coding-token/);
   assert.match(help, /release-check/);
-  for (const command of ['coding-token', 'release-check']) {
+  assert.match(help, /record-promotion/);
+  for (const command of ['coding-token', 'release-check', 'record-promotion']) {
     const { spec } = JSON.parse(await run(process.execPath, [bin, 'describe', 'github', command, '--json'])).data;
     assert.equal(spec.mutates, true);
     assert.equal(spec.idempotent, false);
@@ -211,4 +212,58 @@ test('lost publication receipts require inspection, unlike shadow timeouts and w
     fetch.mock.mockImplementation(async () => Response.json(payload));
     await assert.rejects(check(false), { code: 'invalid_release_decision', retryable: false });
   }
+});
+
+test('record-promotion signs promotion record with coordinator secret and validates receipt', async t => {
+  const { createHash, createHmac } = await import('node:crypto');
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const [, , recordPromotion] = githubKeeperCommandSpecs;
+  const dir = mkdtempSync(join(tmpdir(), 'notis-promo-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const record = { schema: 'notis-promotion/v1', nightly_sha: head, stable_sha: base, cut_utc: '2026-12-31T10:00:00Z' };
+  const recordFile = join(dir, 'promotion.json');
+  const secretFile = join(dir, 'coordinator.env');
+  const secret = 'coordinator-secret-' + 'q'.repeat(32);
+  writeFileSync(recordFile, JSON.stringify(record, null, 2));
+  writeFileSync(secretFile, `KEY_KEEPER_PROMOTION_COORDINATOR_SECRET=${secret}\n`);
+
+  const sent = [];
+  const runtime = { apiBase: 'https://example.test', credentialKind: 'env', jwt: 'fixture', timeoutMs: 3000 };
+  const emitted = [];
+  const output = { emitSuccess: item => { emitted.push(item); return 0; } };
+  const fetch = t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    const body = JSON.parse(init.body);
+    sent.push(body);
+    const digest = createHash('sha256').update(body.record_json, 'utf8').digest('hex');
+    return Response.json({
+      record_sha256: digest,
+      nightly_sha: head,
+      stable_sha: base,
+      recorded_at: '2026-12-31T19:00:00Z',
+    });
+  });
+
+  await recordPromotion.handler({ runtime, output, options: { recordFile, secretFile } });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].action, 'promotion_record');
+  const expectedDigest = createHash('sha256').update(sent[0].record_json, 'utf8').digest('hex');
+  const expectedSig = createHmac('sha256', secret)
+    .update(`promotion-record-v1\n${sent[0].coordinator_timestamp}\n${sent[0].coordinator_nonce}\n${expectedDigest}`, 'utf8')
+    .digest('hex');
+  assert.equal(sent[0].coordinator_signature, expectedSig);
+  assert.equal(emitted[0].command, 'github record-promotion');
+
+  // Missing or short secret is refused locally without calling fetch.
+  const prevEnv = process.env.KEY_KEEPER_PROMOTION_COORDINATOR_SECRET;
+  delete process.env.KEY_KEEPER_PROMOTION_COORDINATOR_SECRET;
+  t.after(() => {
+    if (prevEnv !== undefined) process.env.KEY_KEEPER_PROMOTION_COORDINATOR_SECRET = prevEnv;
+  });
+  await assert.rejects(
+    recordPromotion.handler({ runtime, output, options: { recordFile } }),
+    /KEY_KEEPER_PROMOTION_COORDINATOR_SECRET/,
+  );
+  assert.equal(fetch.mock.callCount(), 1);
 });

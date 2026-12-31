@@ -226,3 +226,30 @@ test('sync replace_local skips keys absent on disk without false replaced_local 
   assert.deepEqual(result.data.replaced_local, {});
   assert.equal(readFileSync(join(dir, 'server', '.env'), 'utf8'), 'EXISTING=1\n');
 });
+
+test('repository-secrets exec starts Vault swap-proxy when protected standin_hosts are returned', async t => {
+  mockServer(t, {
+    status: 'success',
+    scope: 'team',
+    repository: 'notis',
+    variables: { RENDER_API_KEY: 'ntk_si_' + 'a'.repeat(43) },
+    protected_keys: [{ name: 'RENDER_API_KEY', allowed_hosts: ['api.render.com'] }],
+    standin_hosts: { RENDER_API_KEY: ['api.render.com'] },
+    swap_proxy_path: '/vault_proxy',
+    refused: [],
+    overridden: [],
+    skipped: [],
+  });
+  const ctx = context('repository-secrets exec', {
+    options: { repository: 'notis' },
+    args: {
+      command: [
+        process.execPath,
+        '-e',
+        'if (!process.env.HTTPS_PROXY || !process.env.NODE_EXTRA_CA_CERTS || !process.env.RENDER_API_KEY?.startsWith("ntk_si_")) process.exit(2);',
+      ],
+    },
+  });
+  const exitCode = await ctx.spec.handler(ctx);
+  assert.equal(exitCode, 0);
+});

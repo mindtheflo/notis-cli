@@ -1,9 +1,13 @@
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { CliError, EXIT_CODES, usageError } from '../runtime/errors.js';
 import { httpRequest } from '../runtime/transport.js';
 
 const path = '/github_keeper';
+const PROMOTION_RECORD_DOMAIN = 'promotion-record-v1';
+const SHA40 = /^[0-9a-f]{40}$/;
+const SHA64 = /^[0-9a-f]{64}$/;
 const keeper = {
   require_auth: true, mutates: true, idempotent: false,
   backend_call: { type: 'http', method: 'POST', path },
@@ -167,4 +171,87 @@ const releaseCheck = {
   },
 };
 
-export const githubKeeperCommandSpecs = [codingToken, releaseCheck];
+function validPromotionReceipt(payload, record) {
+  return typeof payload?.record_sha256 === 'string' && SHA64.test(payload.record_sha256)
+    && payload.nightly_sha === record.nightly_sha
+    && payload.stable_sha === record.stable_sha
+    && typeof payload.recorded_at === 'string' && payload.recorded_at.length > 0;
+}
+
+const recordPromotion = {
+  ...keeper,
+  command_path: ['github', 'record-promotion'],
+  output_schema: 'Recorded promotion digest with record_sha256, nightly_sha, stable_sha, and recorded_at.',
+  summary: 'Deliver a coordinator-signed promotion record to the Stable Key Keeper.',
+  when_to_use: 'Release coordinators only. Signs promotion.json with KEY_KEEPER_PROMOTION_COORDINATOR_SECRET and stores it on key-keeper-stable before publishing the Stable Release Gate check.',
+  args_schema: {
+    options: [
+      { flags: '--record-file <path>', description: 'JSON promotion record (schema notis-promotion/v1).' },
+      { flags: '--secret-file <path>', description: 'File containing KEY_KEEPER_PROMOTION_COORDINATOR_SECRET (defaults to env var).' },
+    ],
+  },
+  examples: ['notis github record-promotion --record-file promotion.json'],
+  async handler(ctx) {
+    const { recordFile, secretFile } = ctx.options;
+    if (!recordFile) throw usageError('Pass --record-file <path>.');
+    let record;
+    try {
+      record = JSON.parse(await readFile(recordFile, 'utf8'), (_, value) => {
+        if (typeof value === 'number' && !Number.isFinite(value)) throw new RangeError();
+        return value;
+      });
+    } catch {
+      throw usageError('Cannot read --record-file as JSON.');
+    }
+    if (!record || typeof record !== 'object' || Array.isArray(record)
+        || record.schema !== 'notis-promotion/v1'
+        || typeof record.nightly_sha !== 'string' || !SHA40.test(record.nightly_sha)
+        || typeof record.stable_sha !== 'string' || !SHA40.test(record.stable_sha)) {
+      throw usageError('--record-file must contain a valid notis-promotion/v1 JSON object with nightly_sha and stable_sha.');
+    }
+    let rawSecret;
+    if (secretFile !== undefined) {
+      try {
+        rawSecret = await readFile(secretFile, 'utf8');
+      } catch {
+        throw usageError('Cannot read --secret-file.');
+      }
+      // Support either a raw secret file or a KEY_KEEPER_PROMOTION_COORDINATOR_SECRET=... dotenv line.
+      const envLine = rawSecret.split(/\r?\n/).find((line) => line.trim().startsWith('KEY_KEEPER_PROMOTION_COORDINATOR_SECRET='));
+      if (envLine) rawSecret = envLine.split('=').slice(1).join('=');
+    } else {
+      rawSecret = process.env.KEY_KEEPER_PROMOTION_COORDINATOR_SECRET || '';
+    }
+    const secret = String(rawSecret || '').trim().replace(/^["']|["']$/g, '');
+    if (secret.length < 32) {
+      throw usageError('KEY_KEEPER_PROMOTION_COORDINATOR_SECRET (at least 32 characters) is required via environment or --secret-file.');
+    }
+    const recordJson = JSON.stringify(record);
+    const coordinatorTimestamp = Math.floor(Date.now() / 1000);
+    const coordinatorNonce = randomBytes(24).toString('hex');
+    const recordDigest = createHash('sha256').update(recordJson, 'utf8').digest('hex');
+    const signingMessage = `${PROMOTION_RECORD_DOMAIN}\n${coordinatorTimestamp}\n${coordinatorNonce}\n${recordDigest}`;
+    const coordinatorSignature = createHmac('sha256', secret).update(signingMessage, 'utf8').digest('hex');
+    const body = {
+      action: 'promotion_record',
+      record_json: recordJson,
+      coordinator_timestamp: coordinatorTimestamp,
+      coordinator_nonce: coordinatorNonce,
+      coordinator_signature: coordinatorSignature,
+    };
+    const { payload, requestId } = await httpRequest({ runtime: ctx.runtime, path, body });
+    if (!validPromotionReceipt(payload, record)) {
+      throw new CliError({
+        code: 'invalid_promotion_receipt',
+        exitCode: EXIT_CODES.backend,
+        message: 'Invalid promotion record receipt from Stable Key Keeper.',
+      });
+    }
+    return ctx.output.emitSuccess({
+      command: 'github record-promotion', data: payload, requestId, meta: { mutating: true },
+      humanSummary: JSON.stringify(payload, null, 2),
+    });
+  },
+};
+
+export const githubKeeperCommandSpecs = [codingToken, releaseCheck, recordPromotion];

@@ -13,6 +13,7 @@ import { constants, hostname } from 'node:os';
 import { resolve } from 'node:path';
 import { httpRequest } from '../runtime/transport.js';
 import { usageError } from '../runtime/errors.js';
+import { startVaultSwapProxy } from '../lib/vault-swap-proxy.js';
 import {
   applySyncResponseLocally,
   buildSyncPayloadFiles,
@@ -175,7 +176,13 @@ export const repositorySecretsCommandSpecs = [{
     }
     const keys = Object.keys(variables).sort();
     const env = { ...process.env, ...variables, NOTIS_REPOSITORY_SECRET_NAMES: keys.join(',') };
-    return runWithEnvironment(argv, env);
+    if (!Object.keys(payload?.standin_hosts || {}).length) return runWithEnvironment(argv, env);
+    const proxy = await startVaultSwapProxy(ctx.runtime, payload);
+    try {
+      return await runWithEnvironment(argv, { ...env, ...proxy.env });
+    } finally {
+      proxy.close();
+    }
   },
 }, {
   command_path: ['repository-secrets', 'sync'],
