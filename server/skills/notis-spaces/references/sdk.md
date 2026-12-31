@@ -77,6 +77,7 @@ so French keeps weekdays and months in lower case ("Publiée le lundi 9 novembre
 | API | Use |
 | --- | --- |
 | `useViewParams<typeof definition>()` | Typed declared params; `setParams(changes, {replace?})` changes the view's own state. |
+| `useSpaceStorage(key, initial)` | Small interface preferences of this person in this Space, kept by the host on this device: `{ value, set, remove, available }`. Use it instead of `localStorage`. JSON up to 8,192 characters a value, 64 keys. Never rows or secrets. |
 | `useShown<Row>(name, options?)` | Run `shows[name]`; `data?.rows`, `data?.schema_revision`, `hasData`, `isFetching`, `error`, `refetch`. |
 | `useAction(name)` / `useActionQuery(name, inputs, options?)` | Call or read a declared action. `SpaceActionError` codes: `rate_limited` (no effect; offer a retry), `rate_limited_unconfirmed` (may have applied; do not resend on your own), `read_timeout`. |
 | `useNativeMutation(binding, operation)` | One-row write through the declared `LOCAL_NOTIS_DATABASE_INSERT`/`_UPDATE`/`_DELETE` action; `mutate(input, {schemaRevision, requestId})` is optimistic with rollback, one request ID per effect. |

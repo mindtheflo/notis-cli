@@ -636,6 +636,11 @@ export interface NotisRuntime {
    */
   spaceVault?: SpaceVaultTransport;
   /**
+   * Space-only interface preferences (`useSpaceStorage`): kept by the host for this viewer in this Space. Absent on
+   * Sites, links and older hosts.
+   */
+  spaceStorage?: import('./spaceStorage').SpaceStorageTransport;
+  /**
    * Space-only files attached from a view to a database's files column (comment pictures): the signed-in Editor's
    * own upload into Notis's private EU storage. Absent on Sites, previews, verification harnesses and older hosts.
    */
