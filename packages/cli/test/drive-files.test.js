@@ -139,3 +139,22 @@ test('cut uploads of the same local file to different folders or remote names us
   assert.equal(other.started(), 1);
   assert.deepEqual(other.calls[0].body, { name: 'b.mp4', size: 2 * PART + 5, folder: 'folder-b' });
 });
+
+test('files list omits include_internal by default and sends include_internal=1 when requested', async () => {
+  const { listDriveFilesWithCliRuntime } = await import('../src/runtime/drive-files.js');
+  const { filesCommandSpecs } = await import('../src/command-specs/files.js');
+  const listSpec = filesCommandSpecs.find((spec) => spec.command_path.join(' ') === 'files list');
+  assert.ok(listSpec?.args_schema?.options?.some((opt) => opt.flags === '--include-internal'));
+
+  const paths = [];
+  const request = async ({ method, path }) => {
+    paths.push(`${method} ${path}`);
+    return { payload: { files: [], used_bytes: 0 } };
+  };
+  await listDriveFilesWithCliRuntime({ runtime: {}, folder: 'docs', request });
+  await listDriveFilesWithCliRuntime({ runtime: {}, folder: 'docs', includeInternal: true, request });
+  assert.deepEqual(paths, [
+    'GET /files?folder=docs',
+    'GET /files?folder=docs&include_internal=1',
+  ]);
+});

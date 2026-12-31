@@ -235,3 +235,57 @@ test('uploadDriveFile fingerprints blob bytes so different same-size blobs never
   // Different bytes must start a fresh session rather than reusing bytesA's saved upload_id.
   assert.equal(second.calls.some((c) => c.url.endsWith('/uploads')), true);
 });
+
+test('uploadDriveFile forwards optional source to /files/uploads and scopes resume key by source', async () => {
+  const storage = memoryStorage();
+  const fake = makeFakeFetch();
+  const file = new Blob([new Uint8Array(PART + 12)], { type: 'video/mp4' });
+
+  await uploadDriveFile({
+    apiBase: 'https://api.test',
+    file,
+    name: 'chat-clip.mp4',
+    source: 'chat',
+    storage,
+    fetchImpl: fake.fetchImpl,
+  });
+
+  assert.deepEqual(fake.calls[0].body, {
+    name: 'chat-clip.mp4',
+    size: PART + 12,
+    source: 'chat',
+    content_type: 'video/mp4',
+  });
+});
+
+test('uploadDriveFile resumes interrupted pre-upgrade chat uploads from legacy folder=chat storage key', async () => {
+  const storage = memoryStorage();
+  const file = new Blob([new Uint8Array(PART + 12)], { type: 'video/mp4' });
+
+  // 1. Pre-PR3 personal chat upload interrupted after part 1 (saved under legacy `space:personal:chat`).
+  const preUpgrade = makeFakeFetch({ failAfterPuts: 1 });
+  await assert.rejects(() => uploadDriveFile({
+    apiBase: 'https://api.test',
+    file,
+    name: 'interrupted-chat.mp4',
+    folder: 'chat',
+    storage,
+    fetchImpl: preUpgrade.fetchImpl,
+  }));
+  assert.equal(storage.data.size, 1);
+
+  // 2. Post-PR3 retry sends source='chat' and omits folder: MUST resume existing session without creating a new one!
+  const postUpgrade = makeFakeFetch({ alreadyStored: [1] });
+  const record = await uploadDriveFile({
+    apiBase: 'https://api.test',
+    file,
+    name: 'interrupted-chat.mp4',
+    source: 'chat',
+    storage,
+    fetchImpl: postUpgrade.fetchImpl,
+  });
+  assert.equal(record.id, 'up-sdk-1');
+  assert.equal(postUpgrade.calls.some((c) => c.url.endsWith('/uploads')), false, 'reused legacy session without starting a duplicate upload');
+  assert.equal(postUpgrade.puts.length, 1, 'uploaded only remaining part 2');
+  assert.equal(storage.data.size, 0, 'legacy storage key cleared on completion');
+});

@@ -48,6 +48,7 @@ export interface DriveUploadOptions {
   name?: string;
   folder?: string;
   spaceId?: string;
+  source?: string;
   contentType?: string;
   /** When set, uploads via the public 24-hour upload-link endpoints without auth. */
   uploadLinkToken?: string;
@@ -194,6 +195,7 @@ export async function uploadDriveFile(options: DriveUploadOptions): Promise<Driv
     file,
     folder,
     spaceId,
+    source,
     contentType,
     uploadLinkToken,
     authHeaders = {},
@@ -219,18 +221,39 @@ export async function uploadDriveFile(options: DriveUploadOptions): Promise<Driv
   const uploadsBase = uploadLinkToken
     ? `${base}/files/upload-links/${encodeURIComponent(uploadLinkToken)}/uploads`
     : `${base}/files/uploads`;
-  const scope = uploadLinkToken ? `link:${uploadLinkToken}` : `space:${spaceId || 'personal'}:${folder || ''}`;
+  const scope = uploadLinkToken
+    ? `link:${uploadLinkToken}`
+    : `space:${spaceId || 'personal'}:${folder || ''}${source ? `:${source}` : ''}`;
   const key = await sessionStorageKey(scope, fileName, file);
+  const legacyScope = !uploadLinkToken && source === 'chat'
+    ? (!spaceId && !folder
+      ? 'space:personal:chat'
+      : spaceId && folder === 'chat'
+        ? `space:${spaceId}:chat`
+        : null)
+    : null;
+  const legacyKey = legacyScope ? await sessionStorageKey(legacyScope, fileName, file) : null;
   const headers: Record<string, string> = { 'Content-Type': 'application/json', ...authHeaders };
 
   onProgress?.({ phase: 'starting', sentParts: 0, totalParts: 0, sentBytes: 0, totalBytes: file.size });
 
   let uploadId: string | null = null;
+  let matchedStorageKey: string | null = null;
   try {
     const raw = storage?.getItem(key);
-    if (raw) uploadId = (JSON.parse(raw) as { upload_id?: string }).upload_id ?? null;
+    if (raw) {
+      uploadId = (JSON.parse(raw) as { upload_id?: string }).upload_id ?? null;
+      if (uploadId) matchedStorageKey = key;
+    } else if (legacyKey) {
+      const legacyRaw = storage?.getItem(legacyKey);
+      if (legacyRaw) {
+        uploadId = (JSON.parse(legacyRaw) as { upload_id?: string }).upload_id ?? null;
+        if (uploadId) matchedStorageKey = legacyKey;
+      }
+    }
   } catch {
     uploadId = null;
+    matchedStorageKey = null;
   }
 
   interface PartsPlan {
@@ -248,6 +271,11 @@ export async function uploadDriveFile(options: DriveUploadOptions): Promise<Driv
       });
     } catch (error) {
       if (error instanceof DriveError && (error.status === 404 || error.code === 'upload_not_found')) {
+        try {
+          if (matchedStorageKey) storage?.removeItem(matchedStorageKey);
+        } catch {
+          // ignore
+        }
         uploadId = null;
       } else {
         throw error;
@@ -264,6 +292,7 @@ export async function uploadDriveFile(options: DriveUploadOptions): Promise<Driv
         size: file.size,
         ...(folder ? { folder } : {}),
         ...(spaceId && !uploadLinkToken ? { space_id: spaceId } : {}),
+        ...(source && !uploadLinkToken ? { source } : {}),
         ...(contentType || file.type ? { content_type: contentType || file.type } : {}),
       }),
       signal,
@@ -341,6 +370,7 @@ export async function uploadDriveFile(options: DriveUploadOptions): Promise<Driv
   });
   try {
     storage?.removeItem(key);
+    if (legacyKey) storage?.removeItem(legacyKey);
   } catch {
     // ignore
   }

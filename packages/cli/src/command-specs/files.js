@@ -83,19 +83,21 @@ export const filesCommandSpecs = [{
 }, {
   command_path: ['files', 'list'],
   summary: 'List files in your Notis drive or a Space drive and the storage used.',
-  when_to_use: 'Find a file you stored and its link, or filter by folder, query, or Space.',
+  when_to_use: 'Find a file you stored and its link, or filter by folder, query, or Space. Excludes internal app-managed files by default; pass --include-internal to inspect them.',
   args_schema: { arguments: [], options: [
     { flags: '--space <spaceId>', description: 'List files inside one Space drive.' },
     { flags: '--folder <folder>', description: 'Filter by folder path.' },
     { flags: '--query <text>', description: 'Filter by file name substring.' },
     { flags: '--limit <number>', description: 'Maximum rows to return (default 50, max 200).' },
+    { flags: '--include-internal', description: 'Include internal app-managed files (record attachments, voice caches).' },
   ] },
-  examples: ['notis files list', 'notis files list --space <space-id> --folder rushes'],
+  examples: ['notis files list', 'notis files list --space <space-id> --folder rushes', 'notis files list --include-internal'],
   mutates: false, idempotent: true, require_auth: true,
   backend_call: { type: 'http', path: '/files' },
   async handler(ctx) {
     const data = await listDriveFilesWithCliRuntime({
       runtime: ctx.runtime, spaceId: ctx.options.space, folder: ctx.options.folder, query: ctx.options.query,
+      includeInternal: Boolean(ctx.options.includeInternal),
       ...(ctx.options.limit !== undefined ? { limit: Number(ctx.options.limit) } : {}),
     });
     const used = Number(data?.used_bytes || 0) / 1e9;

@@ -167,12 +167,13 @@ export async function fetchUrlToDriveWithCliRuntime({ runtime, url, name, folder
 }
 
 /** The signed-in person's files (or a Space's files), newest first, and storage used. */
-export async function listDriveFilesWithCliRuntime({ runtime, spaceId, folder, query, limit, signal, request = httpRequest }) {
+export async function listDriveFilesWithCliRuntime({ runtime, spaceId, folder, query, limit, includeInternal = false, signal, request = httpRequest }) {
   const params = new URLSearchParams();
   if (spaceId) params.set('space_id', spaceId);
   if (folder) params.set('folder', folder);
   if (query) params.set('q', query);
   if (limit !== undefined && limit !== null) params.set('limit', String(limit));
+  if (includeInternal) params.set('include_internal', '1');
   const qs = params.toString();
   return (await request({ runtime, method: 'GET', path: qs ? `/files?${qs}` : '/files', signal })).payload;
 }
