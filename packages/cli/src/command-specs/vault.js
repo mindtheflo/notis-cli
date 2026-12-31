@@ -305,8 +305,9 @@ export const vaultCommandSpecs = [{
   async handler(ctx) {
     const name = String(ctx.args.name || '').trim();
     if (!KEY_NAME.test(name)) throw usageError('Key name must look like an environment variable (e.g. STRIPE_SECRET_KEY).');
-    const hostsSpecified = Object.prototype.hasOwnProperty.call(ctx.options || {}, 'hosts') && ctx.options.hosts !== undefined;
-    const hosts = splitCsv(ctx.options.hosts);
+    const rawHosts = ctx.options?.hosts;
+    const hostsSpecified = Array.isArray(rawHosts) ? rawHosts.length > 0 : rawHosts !== undefined;
+    const hosts = splitCsv(rawHosts);
     if (hostsSpecified && !hosts.length) {
       throw usageError('--hosts requires at least one hostname (e.g. api.stripe.com).');
     }

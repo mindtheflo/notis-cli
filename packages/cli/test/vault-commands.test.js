@@ -76,6 +76,33 @@ test('vault set sends new-key hosts and warns when protection is unconfirmed', a
   assert.match(result.warnings[0], /key card in the Notis Portal/);
 });
 
+test('vault set succeeds when --hosts is omitted and Commander passes empty default array', async t => {
+  const set = vaultCommandSpecs.find(s => s.command_path.join(' ') === 'vault set');
+  const dir = mkdtempSync(join(tmpdir(), 'vault-set-empty-hosts-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'value');
+  writeFileSync(file, 'synthetic-val');
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    requests.push(JSON.parse(init.body));
+    return Response.json({ replaced: true, key: { last_four: '-val' } });
+  });
+  await set.handler({
+    options: { file, hosts: [] }, args: { name: 'EXAMPLE_KEY' }, output: { emitSuccess: data => data },
+    runtime: { apiBase: 'https://vault.invalid', timeoutMs: 10000, credentialKind: 'env', jwt: 'synthetic', profileName: 'vault-test' },
+  });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].action, 'set');
+  assert.equal('allowed_hosts' in requests[0], false);
+  await assert.rejects(
+    () => set.handler({
+      options: { file, hosts: [' , '] }, args: { name: 'EXAMPLE_KEY' }, output: { emitSuccess: data => data },
+      runtime: { apiBase: 'https://vault.invalid', timeoutMs: 10000, credentialKind: 'env', jwt: 'synthetic', profileName: 'vault-test' },
+    }),
+    /--hosts requires at least one hostname/,
+  );
+});
+
 test('vault run and vault env configure --key as repeatable (collect: true)', () => {
   for (const name of ['vault run', 'vault env']) {
     const spec = vaultCommandSpecs.find(s => s.command_path.join(' ') === name);
