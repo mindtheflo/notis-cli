@@ -23,7 +23,7 @@ function statePath(sessionId, home = homedir()) {
 
 function readState(sessionId, home) {
   const filePath = statePath(sessionId, home);
-  if (!filePath || !existsSync(filePath)) return { seen: [], pending: null };
+  if (!filePath || !existsSync(filePath)) return { seen: [], pending: null, profile_injected: false };
   try {
     const parsed = JSON.parse(readFileSync(filePath, 'utf-8'));
     return parsed && typeof parsed === 'object'
@@ -31,10 +31,11 @@ function readState(sessionId, home) {
           seen: Array.isArray(parsed.seen) ? parsed.seen.filter((item) => typeof item === 'string') : [],
           pending: parsed.pending && typeof parsed.pending === 'object' ? parsed.pending : null,
           identity: parsed.identity && typeof parsed.identity === 'object' ? parsed.identity : null,
+          profile_injected: parsed.profile_injected === true,
         }
-      : { seen: [], pending: null };
+      : { seen: [], pending: null, profile_injected: false };
   } catch {
-    return { seen: [], pending: null };
+    return { seen: [], pending: null, profile_injected: false };
   }
 }
 
@@ -58,7 +59,7 @@ function stateForInput(sessionId, input, home) {
   const state = readState(sessionId, home);
   const identity = inputIdentity(input);
   if (identityMatches(state.identity, identity)) return state;
-  return { seen: [], pending: null, identity };
+  return { seen: [], pending: null, identity, profile_injected: false };
 }
 
 function writeState(sessionId, state, home) {
@@ -89,7 +90,7 @@ export function pendingTurn(input, home = homedir()) {
   const state = readState(sessionId, home);
   const identity = inputIdentity(input);
   if (!identityMatches(state.identity, identity)) {
-    if (sessionId) writeState(sessionId, { seen: [], pending: null, identity }, home);
+    if (sessionId) writeState(sessionId, { seen: [], pending: null, identity, profile_injected: false }, home);
     return null;
   }
   if (!state.pending) return null;
@@ -105,6 +106,22 @@ export function completePendingTurn(input, home = homedir()) {
   const state = readState(sessionId, home);
   if (!state.pending) return;
   state.pending = null;
+  writeState(sessionId, state, home);
+}
+
+export function needsSessionProfile(input, home = homedir()) {
+  const sessionId = input?.session_id;
+  if (!sessionId) return false;
+  const state = stateForInput(sessionId, input, home);
+  return state.profile_injected !== true;
+}
+
+export function markSessionProfileInjected(input, home = homedir()) {
+  const sessionId = input?.session_id;
+  if (!sessionId) return;
+  const state = stateForInput(sessionId, input, home);
+  if (state.profile_injected === true) return;
+  state.profile_injected = true;
   writeState(sessionId, state, home);
 }
 

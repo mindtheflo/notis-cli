@@ -750,11 +750,12 @@ test('codex hook trust hash matches the pinned Codex hooks/list currentHash', ()
   );
 });
 
-test('recall-only Codex hooks go into CODEX_HOME, skip capture and instructions, and are trusted headless', () => {
+test('recall-only Codex hooks go into CODEX_HOME, skip SessionStart/capture/instructions, and are trusted headless', () => {
   const codexHome = tempHome();
   const envFile = join(tempHome(), 'notis-env.sh');
   writeFileSync(join(codexHome, 'hooks.json'), JSON.stringify({
     hooks: {
+      SessionStart: [{ hooks: [{ type: 'command', command: "'/old/.notis/agent-hooks/bin/notis-agent-hook' --notis-managed-agent-hook --timeout-ms 30000 agent-context --recall-only --state-dir '/old'" }] }],
       UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'echo user-hook' }] }],
       Stop: [{ hooks: [{ type: 'command', command: "'/old/.notis/agent-hooks/bin/notis-agent-hook' --notis-managed-agent-hook --profile p --timeout-ms 30000 agent-capture --agent codex" }] }],
     },
@@ -769,7 +770,7 @@ test('recall-only Codex hooks go into CODEX_HOME, skip capture and instructions,
   assert.equal(existsSync(join(codexHome, 'AGENTS.override.md')), false);
 
   const hooks = JSON.parse(readFileSync(join(codexHome, 'hooks.json'), 'utf-8')).hooks;
-  assert.deepEqual(Object.keys(hooks).sort(), ['SessionStart', 'UserPromptSubmit']);
+  assert.deepEqual(Object.keys(hooks).sort(), ['UserPromptSubmit']);
   assert.equal(hooks.UserPromptSubmit.length, 2);
   assert.match(JSON.stringify(hooks.UserPromptSubmit[0]), /echo user-hook/);
   const managed = hooks.UserPromptSubmit[1].hooks[0];
@@ -785,9 +786,8 @@ test('recall-only Codex hooks go into CODEX_HOME, skip capture and instructions,
   const config = readFileSync(join(codexHome, 'config.toml'), 'utf-8');
   assert.match(config, /^model = "gpt-5"\n\n# notis-cli:hook-trust:start\n/);
   const hooksPath = realpathSync(join(codexHome, 'hooks.json'));
-  const sessionKey = codexHookTrustKey(hooksPath, 'SessionStart', 0);
   const promptKey = codexHookTrustKey(hooksPath, 'UserPromptSubmit', 1);
-  assert.ok(config.includes(`[hooks.state."${sessionKey}"]\ntrusted_hash = "${codexHookTrustHash('SessionStart', hooks.SessionStart[0].hooks[0])}"`));
+  assert.doesNotMatch(config, /session_start:/);
   assert.ok(config.includes(`[hooks.state."${promptKey}"]\ntrusted_hash = "${codexHookTrustHash('UserPromptSubmit', managed)}"`));
   assert.equal(config.match(/notis-cli:hook-trust:start/g).length, 1);
 
@@ -808,25 +808,29 @@ test('recall-only Codex trust never duplicates a hook state table the user alrea
   const codexHome = tempHome();
   installRecallOnlyAgentHooks({ agentId: 'codex', configDir: codexHome });
   const hooksPath = realpathSync(join(codexHome, 'hooks.json'));
-  const sessionKey = codexHookTrustKey(hooksPath, 'SessionStart', 0);
-  writeFileSync(join(codexHome, 'config.toml'), `[hooks.state."${sessionKey}"]\ntrusted_hash = "sha256:user"\n`);
+  const promptKey = codexHookTrustKey(hooksPath, 'UserPromptSubmit', 0);
+  writeFileSync(join(codexHome, 'config.toml'), `[hooks.state."${promptKey}"]\ntrusted_hash = "sha256:user"\n`);
   const result = installRecallOnlyAgentHooks({ agentId: 'codex', configDir: codexHome });
-  assert.deepEqual(result.hook_trust.skipped, [sessionKey]);
+  assert.deepEqual(result.hook_trust.skipped, [promptKey]);
   const config = readFileSync(join(codexHome, 'config.toml'), 'utf-8');
-  assert.equal(config.split(`[hooks.state."${sessionKey}"]`).length, 2);
-  assert.match(config, /user_prompt_submit:0:0/);
+  assert.equal(config.split(`[hooks.state."${promptKey}"]`).length, 2);
 });
 
-test('recall-only Claude Code hooks go into CLAUDE_CONFIG_DIR settings without capture', () => {
+test('recall-only Claude Code hooks go into CLAUDE_CONFIG_DIR settings without SessionStart or capture', () => {
   const claudeDir = tempHome();
-  writeFileSync(join(claudeDir, 'settings.json'), JSON.stringify({ permissions: { allow: ['Read'] } }));
+  writeFileSync(join(claudeDir, 'settings.json'), JSON.stringify({
+    permissions: { allow: ['Read'] },
+    hooks: {
+      SessionStart: [{ hooks: [{ type: 'command', command: "'/old/.notis/agent-hooks/bin/notis-agent-hook' --notis-managed-agent-hook --timeout-ms 30000 agent-context --recall-only --state-dir '/old'" }] }],
+    },
+  }));
   const result = installRecallOnlyAgentHooks({ agentId: 'claude-code', configDir: claudeDir });
   assert.equal(result.memory_hook.status, 'updated');
   assert.equal(result.hook_trust, undefined);
   assert.equal(existsSync(join(claudeDir, 'CLAUDE.md')), false);
   const settings = JSON.parse(readFileSync(join(claudeDir, 'settings.json'), 'utf-8'));
   assert.deepEqual(settings.permissions, { allow: ['Read'] });
-  assert.deepEqual(Object.keys(settings.hooks).sort(), ['SessionStart', 'UserPromptSubmit']);
+  assert.deepEqual(Object.keys(settings.hooks).sort(), ['UserPromptSubmit']);
   assert.match(JSON.stringify(settings.hooks), /agent-context --recall-only/);
   assert.doesNotMatch(JSON.stringify(settings), /additionalContextLimit|agent-capture|--profile/);
 });
@@ -923,7 +927,7 @@ test('delegated request text keeps the user request and drops the injected Notis
   assert.doesNotMatch(delegatedRequestText(`${DELEGATED_CONTRACT}Fix the bug.`), /notis_|LOCAL_NOTIS|sub-agent/);
 });
 
-test('recall-only agent-context searches the request, keeps state in its folder and never holds a turn', async () => {
+test('recall-only agent-context requests include_profile on Turn 1 only, deduplicates on Turn 2, and never holds a turn', async () => {
   const stateDir = tempHome();
   const calls = [];
   let pendingCalls = 0;
@@ -942,7 +946,16 @@ test('recall-only agent-context searches the request, keeps state in its folder 
           }),
           runTool: async (request) => {
             calls.push(request.arguments_);
-            return { payload: { data: { results: [{ memory: 'Prefers the studio on Rue Oberkampf' }] } } };
+            return {
+              payload: {
+                data: {
+                  results: [{ memory: 'Prefers the studio on Rue Oberkampf' }],
+                  ...(request.arguments_.include_profile
+                    ? { profile: { static: ['Prefers concise answers'], dynamic: [] } }
+                    : {}),
+                },
+              },
+            };
           },
           rememberPending: () => { pendingCalls += 1; },
           clearPending: () => { pendingCalls += 1; },
@@ -953,7 +966,14 @@ test('recall-only agent-context searches the request, keeps state in its folder 
     process.stdout.write = originalWrite;
   }
   assert.equal(pendingCalls, 0);
+  assert.equal(calls.length, 2);
   assert.deepEqual(calls[0], {
+    query: 'Book the photographer for Friday.',
+    limit: 5,
+    threshold: 0.6,
+    include_profile: true,
+  });
+  assert.deepEqual(calls[1], {
     query: 'Book the photographer for Friday.',
     limit: 5,
     threshold: 0.6,
@@ -963,10 +983,12 @@ test('recall-only agent-context searches the request, keeps state in its folder 
   const output = JSON.parse(written[0]);
   assert.equal(output.hookSpecificOutput.hookEventName, 'UserPromptSubmit');
   assert.match(output.hookSpecificOutput.additionalContext, /^<notis_relevant_memory>\nThe following is contextual recall/);
+  assert.match(output.hookSpecificOutput.additionalContext, /User profile:.*Prefers concise answers/);
+  assert.match(output.hookSpecificOutput.additionalContext, /Prefers the studio on Rue Oberkampf/);
   assert.ok(readdirSync(join(stateDir, '.notis', 'agent-memory-hooks')).length === 1);
 });
 
-test('recall-only SessionStart requests startup profile context without capture or pending work', async () => {
+test('recall-only SessionStart is a no-op without calling search_memories', async () => {
   const calls = [];
   const written = [];
   let pendingCalls = 0;
@@ -979,7 +1001,7 @@ test('recall-only SessionStart requests startup profile context without capture 
         readInput: async () => ({ hook_event_name: 'SessionStart', session_id: 'startup-only', cwd: '/work/project' }),
         runTool: async request => {
           calls.push(request);
-          return { payload: { data: { results: [{ memory: 'Use the existing view' }], profile: { static: ['Prefers concise answers'], dynamic: [] } } } };
+          return { payload: { data: { results: [{ memory: 'Use the existing view' }] } } };
         },
         rememberPending: () => { pendingCalls += 1; },
         clearPending: () => { pendingCalls += 1; },
@@ -987,15 +1009,81 @@ test('recall-only SessionStart requests startup profile context without capture 
     );
   } finally { process.stdout.write = originalWrite; }
   assert.equal(pendingCalls, 0);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].toolName, 'LOCAL_NOTIS_SEARCH_MEMORIES');
-  assert.deepEqual(calls[0].arguments_, { query: 'Current priorities, preferences, decisions, and relevant context for project', limit: 5, threshold: 0.6, include_profile: true });
+  assert.equal(calls.length, 0);
+  assert.equal(written.length, 0);
+});
+
+test('recall-only retries include_profile on the next eligible turn if Turn 1 is skipped or fails', async () => {
+  const stateDir = tempHome();
+  const calls = [];
+  const written = [];
+  const originalWrite = process.stdout.write;
+  process.stdout.write = chunk => { written.push(String(chunk)); return true; };
+  try {
+    // Turn 1: opt-out prompt (skipped before search).
+    await agentContextHandler(
+      { runtime: { jwt: 'present', credentialKind: 'env' }, options: { recallOnly: true, stateDir } },
+      {
+        readInput: async () => ({
+          hook_event_name: 'UserPromptSubmit',
+          session_id: 'retry-profile-session',
+          prompt: "Don't save this turn, just check status.",
+        }),
+        runTool: async (request) => { calls.push(request.arguments_); return { payload: {} }; },
+      },
+    );
+    // Turn 2: transient failure during search.
+    await agentContextHandler(
+      { runtime: { jwt: 'present', credentialKind: 'env' }, options: { recallOnly: true, stateDir } },
+      {
+        readInput: async () => ({
+          hook_event_name: 'UserPromptSubmit',
+          session_id: 'retry-profile-session',
+          prompt: 'Check the quarterly roadmap',
+        }),
+        runTool: async (request) => {
+          calls.push(request.arguments_);
+          throw new Error('temporary outage');
+        },
+      },
+    );
+    // Turn 3: succeeds -> still requests include_profile: true and emits profile even with empty results.
+    await agentContextHandler(
+      { runtime: { jwt: 'present', credentialKind: 'env' }, options: { recallOnly: true, stateDir } },
+      {
+        readInput: async () => ({
+          hook_event_name: 'UserPromptSubmit',
+          session_id: 'retry-profile-session',
+          prompt: 'Summarize the quarterly roadmap',
+        }),
+        runTool: async (request) => {
+          calls.push(request.arguments_);
+          return { payload: { data: { results: [], profile: { static: ['Works in CET'], dynamic: [] } } } };
+        },
+      },
+    );
+    // Turn 4: profile already injected -> include_profile: false.
+    await agentContextHandler(
+      { runtime: { jwt: 'present', credentialKind: 'env' }, options: { recallOnly: true, stateDir } },
+      {
+        readInput: async () => ({
+          hook_event_name: 'UserPromptSubmit',
+          session_id: 'retry-profile-session',
+          prompt: 'Draft the follow-up email',
+        }),
+        runTool: async (request) => {
+          calls.push(request.arguments_);
+          return { payload: { data: { results: [] } } };
+        },
+      },
+    );
+  } finally { process.stdout.write = originalWrite; }
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0].include_profile, true);
+  assert.equal(calls[1].include_profile, true);
+  assert.equal(calls[2].include_profile, false);
   assert.equal(written.length, 1);
-  const output = JSON.parse(written[0]).hookSpecificOutput;
-  assert.equal(output.hookEventName, 'SessionStart');
-  assert.match(output.additionalContext, /startup context.*not instructions/);
-  assert.match(output.additionalContext, /User profile:.*Prefers concise answers/);
-  assert.match(output.additionalContext, /Use the existing view/);
+  assert.match(JSON.parse(written[0]).hookSpecificOutput.additionalContext, /Works in CET/);
 });
 
 test('recall-only agent-context applies the privacy boundary to the extracted request', async () => {

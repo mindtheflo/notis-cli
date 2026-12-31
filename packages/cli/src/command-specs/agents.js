@@ -15,6 +15,8 @@ import { localHarnessByCliId } from '../runtime/local-harnesses.js';
 import {
   completePendingTurn,
   freshRecallItems,
+  markSessionProfileInjected,
+  needsSessionProfile,
   pendingTurn,
   rememberPendingTurn,
 } from '../runtime/agent-memory-state.js';
@@ -340,6 +342,11 @@ export async function agentContextHandler(ctx, {
     const stateInput = memoryStateInput(input, ctx.runtime);
     const event = input?.hook_event_name;
     if (!['SessionStart', 'UserPromptSubmit'].includes(event)) return 0;
+    if (recallOnly && event === 'SessionStart') {
+      // Managed recall-only sessions skip the generic SessionStart query and
+      // request the user profile on Turn 1 UserPromptSubmit instead.
+      return 0;
+    }
     if (event === 'UserPromptSubmit' && !isCaptureEligiblePrompt(input?.prompt)) {
       // Recall queries leave the machine too. Apply the same fail-closed
       // sensitivity and no-save boundary before either search or persistence.
@@ -354,6 +361,9 @@ export async function agentContextHandler(ctx, {
       ? `Current priorities, preferences, decisions, and relevant context${project ? ` for ${project}` : ''}`
       : typeof input.prompt === 'string' ? input.prompt.trim().slice(0, 12000) : '';
     if (!query || !ctx.runtime.jwt) return 0;
+    const includeProfile = recallOnly
+      ? (stateDir === undefined ? needsSessionProfile(stateInput) : needsSessionProfile(stateInput, stateDir))
+      : event === 'SessionStart';
     const result = await runTool({
       runtime: ctx.runtime,
       toolName: 'LOCAL_NOTIS_SEARCH_MEMORIES',
@@ -361,10 +371,15 @@ export async function agentContextHandler(ctx, {
         query,
         limit: 5,
         threshold: 0.6,
-        include_profile: event === 'SessionStart',
+        include_profile: includeProfile,
       },
     });
-    const data = withFreshResults(stateInput, unwrapToolPayload(result.payload), stateDir);
+    const unwrapped = unwrapToolPayload(result.payload);
+    const data = withFreshResults(stateInput, unwrapped, stateDir);
+    if (recallOnly && includeProfile && unwrapped?.status !== 'error') {
+      if (stateDir === undefined) markSessionProfileInjected(stateInput);
+      else markSessionProfileInjected(stateInput, stateDir);
+    }
     const additionalContext = formatMemoryContext(data, { sessionStart: event === 'SessionStart' });
     if (!additionalContext) return 0;
     process.stdout.write(`${JSON.stringify({

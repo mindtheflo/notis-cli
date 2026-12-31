@@ -74,7 +74,7 @@ const CODEX_EVENT_LABELS = Object.freeze({
 });
 // Recall-only hooks inject memory and never capture turns, so they run only
 // on these events.
-export const RECALL_ONLY_HOOK_EVENTS = Object.freeze(['SessionStart', 'UserPromptSubmit']);
+export const RECALL_ONLY_HOOK_EVENTS = Object.freeze(['UserPromptSubmit']);
 
 export const AGENT_IDS = LOCAL_HARNESS_CLI_IDS;
 
@@ -632,9 +632,10 @@ export function installAgentSetup({
  * Recall-only memory hooks for a hosted coding agent (the Cloud Computer's
  * native Codex and Claude Code). They go into the agent's own config folder
  * (CODEX_HOME or CLAUDE_CONFIG_DIR), sign in with the session's injected
- * credential, run only on SessionStart and UserPromptSubmit, and never capture
- * a turn. No instruction file is written: the hosted contract already carries
- * the Notis guidance. Codex trust is recorded so no `/hooks` review is needed.
+ * credential, run only on UserPromptSubmit (requesting profile context on Turn 1
+ * and skipping the generic SessionStart query), and never capture a turn. No
+ * instruction file is written: the hosted contract already carries the Notis
+ * guidance. Codex trust is recorded so no `/hooks` review is needed.
  */
 export function installRecallOnlyAgentHooks({
   agentId,
