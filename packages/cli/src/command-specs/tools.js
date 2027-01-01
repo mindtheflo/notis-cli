@@ -41,8 +41,6 @@ const ROUTER_HELPERS = new Set([
 export const MAX_PARALLEL_BATCH_SIZE = 20;
 
 const UNBATCHABLE_PARALLEL_TOOLS = new Set([
-  'LOCAL_NOTIS_GENERATE_IMAGE_OPENAI',
-  'LOCAL_NOTIS_EDIT_IMAGE_OPENAI',
   'LOCAL_NOTIS_RUN_SANDBOX_SHELL',
   'LOCAL_NOTIS_RUN_DESKTOP_SHELL',
   'LOCAL_NOTIS_CONTROL_THREADS',
@@ -320,8 +318,6 @@ export function classifyToolMutation(toolName, args = {}) {
 
 export const LONG_RUNNING_TOOL_TIMEOUT_MS = 600000;
 const LONG_RUNNING_TOOL_NAMES = new Set([
-  'LOCAL_NOTIS_GENERATE_IMAGE_OPENAI',
-  'LOCAL_NOTIS_EDIT_IMAGE_OPENAI',
   // Waking the Cloud Computer and installing dependencies takes minutes.
   'LOCAL_NOTIS_RUN_SANDBOX_SHELL',
 ]);

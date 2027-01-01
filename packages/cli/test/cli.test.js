@@ -2857,18 +2857,18 @@ test('tools exec accepts @file for --arguments', () => {
   assert.ok(argDesc.description.includes('@file'), 'should mention @file in description');
 });
 
-test('tools exec gives image generation tools a long-running timeout floor', async () => {
+test('tools exec gives long-running tools a long-running timeout floor', async () => {
   const server = createHttpServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const payload = JSON.parse(Buffer.concat(chunks).toString('utf-8'));
 
     assert.equal(payload.tool_name, 'COMPOSIO_MULTI_EXECUTE_TOOL');
-    assert.equal(payload.arguments.tools[0].tool_slug, 'LOCAL_NOTIS_GENERATE_IMAGE_OPENAI');
+    assert.equal(payload.arguments.tools[0].tool_slug, 'LOCAL_NOTIS_RUN_SANDBOX_SHELL');
 
     await new Promise((resolvePromise) => setTimeout(resolvePromise, 50));
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ status: 'success', media_urls: ['https://example.com/image.png'] }));
+    res.end(JSON.stringify({ status: 'success', stdout: 'ok' }));
   });
 
   await new Promise((resolvePromise, rejectPromise) => {
@@ -2888,9 +2888,9 @@ test('tools exec gives image generation tools a long-running timeout floor', asy
         '--json',
         'tools',
         'exec',
-        'LOCAL_NOTIS_GENERATE_IMAGE_OPENAI',
+        'LOCAL_NOTIS_RUN_SANDBOX_SHELL',
         '--arguments',
-        '{"prompt":"banana"}',
+        '{"command":"echo ok"}',
       ],
       {
         NOTIS_API_BASE: `http://127.0.0.1:${port}`,
