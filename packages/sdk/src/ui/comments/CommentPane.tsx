@@ -331,7 +331,7 @@ function CommentAttachments({ controller, comment, choices = [], held = null, on
           actions={(_image, index) => {
             const option = optionOf(images[index]);
             return option != null && onAnswer ? (
-              <button type="button" className="nui-viewer-btn" disabled={busy}
+              <button type="button" className="nui-viewer-btn nui-viewer-answer" disabled={busy}
                 onClick={() => { onAnswer(option); setViewing(null); }}>
                 <Icon name="check" /><span>{answerLabel(controller, option)}</span>
               </button>

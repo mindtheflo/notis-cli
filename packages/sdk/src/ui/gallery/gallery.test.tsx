@@ -7,6 +7,7 @@ import { createRoot, type Root } from 'react-dom/client';
 
 import { KeyboardEngine, KeyboardEngineCore } from '../engine';
 import { AttachmentGallery, galleryItemKind, galleryItemName } from './AttachmentGallery';
+import { parentGalleryHost, setGalleryHost, type GalleryHostEvents } from './galleryHost';
 import { ImageViewer } from './ImageViewer';
 
 const doc = dom.window.document;
@@ -115,23 +116,42 @@ test('ImageViewer: zoom keys, French words and an actions slot', async () => {
     <ImageViewer
       images={[{ src: 'https://cdn.test/a.png', alt: 'a' }]}
       onClose={() => { closed += 1; }}
-      actions={() => <button type="button" className="nui-viewer-btn" data-testid="share">Partager</button>}
+      actions={(_image, _index, say) => <button type="button" className="nui-viewer-btn" data-testid="share"
+        onClick={() => say('error', 'Partage impossible')}>Partager</button>}
     />,
     'fr',
   );
   const viewer = doc.querySelector('.nui-viewer')!;
   assert.equal(viewer.getAttribute('aria-label'), 'Visionneuse d’images');
   assert.ok(viewer.querySelector('.nui-viewer-bar [data-testid="share"]'));
+  await act(async () => { viewer.querySelector<HTMLElement>('[data-testid="share"]')!.click(); });
+  assert.equal(viewer.querySelector('.nui-viewer-notice')?.textContent, 'Partage impossible', 'said over the picture, where it can be read');
   assert.equal(viewer.querySelector('.nui-viewer-nav'), null, 'one image has no arrows');
   const zoom = viewer.querySelector('.nui-viewer-zoom')!;
   assert.equal(zoom.textContent, 'Ajuster');
   await press('+');
-  assert.equal(doc.querySelector('.nui-viewer-zoom')?.textContent, '125%');
+  assert.equal(doc.querySelector('.nui-viewer-zoom')?.textContent, '150%');
   await press('0');
   assert.equal(doc.querySelector('.nui-viewer-zoom')?.textContent, 'Ajuster');
   await press('Escape');
   assert.equal(closed, 1);
 });
+
+/** jsdom lays nothing out: a 400 by 300 stage, filled by its picture. */
+function sized() {
+  const proto = dom.window.HTMLElement.prototype;
+  Object.defineProperty(proto, 'clientWidth', { configurable: true, get: () => 400 });
+  Object.defineProperty(proto, 'clientHeight', { configurable: true, get: () => 300 });
+  return () => { Reflect.deleteProperty(proto, 'clientWidth'); Reflect.deleteProperty(proto, 'clientHeight'); };
+}
+
+async function pointer(target: Element, type: string, x: number, y: number, { id = 1, touch = false, at = 0 } = {}) {
+  await act(async () => {
+    const event = new dom.window.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y });
+    Object.defineProperties(event, { pointerType: { value: touch ? 'touch' : 'mouse' }, pointerId: { value: id }, ...(at ? { timeStamp: { value: at } } : null) });
+    target.dispatchEvent(event);
+  });
+}
 
 const twoImages = [{ src: 'https://cdn.test/a.png', alt: 'a' }, { src: 'https://cdn.test/b.png', alt: 'b' }];
 
@@ -158,11 +178,6 @@ test('ImageViewer: mounts on the page body, opens at fit, arrows and labelled bu
   assert.equal((doc.querySelector('.nui-viewer-next') as HTMLButtonElement).disabled, true);
   await act(async () => { (doc.querySelector('.nui-viewer-prev') as HTMLButtonElement).click(); });
   assert.equal(doc.querySelector('.nui-viewer-image')?.getAttribute('src'), 'https://cdn.test/a.png');
-
-  await act(async () => {
-    doc.querySelector('.nui-viewer-stage')!.dispatchEvent(new dom.window.WheelEvent('wheel', { bubbles: true, deltaY: -1 }));
-  });
-  assert.equal(doc.querySelector('.nui-viewer-zoom')?.textContent, '125%', 'the wheel zooms in');
 });
 
 test('ImageViewer in a Space shadow root: mounted empty, it opens in the Space layer once images arrive', async () => {
@@ -198,46 +213,33 @@ test('ImageViewer in a Space shadow root: mounted empty, it opens in the Space l
   assert.ok(viewer!.contains(shadow.activeElement), 'focus moves into the viewer');
 });
 
-test('ImageViewer: a drag (pan) past 3 px never closes; a plain backdrop click does', async () => {
-  let closed = 0;
-  await mount(<ImageViewer images={twoImages} onClose={() => { closed += 1; }} />);
-  const stage = doc.querySelector('.nui-viewer-stage')!;
-  await mouse(stage, 'mousedown', 100, 100);
-  await mouse(stage, 'mousemove', 140, 120);
-  assert.match((doc.querySelector('.nui-viewer-image') as HTMLElement).style.transform, /translate\(40px, 20px\)/);
-  await mouse(stage, 'mouseup', 140, 120);
-  await mouse(stage, 'click', 140, 120);
-  assert.equal(closed, 0, 'the click that ends a pan keeps the viewer open');
+test('ImageViewer: a drag past 3 px never closes; a click beside the picture does; one on it zooms in, then back', async () => {
+  const restore = sized();
+  try {
+    let closed = 0;
+    await mount(<ImageViewer images={twoImages} onClose={() => { closed += 1; }} />);
+    const stage = doc.querySelector('.nui-viewer-stage')!;
+    const image = () => doc.querySelector<HTMLElement>('.nui-viewer-image')!;
+    async function gesture(target: Element, dx: number, dy: number) {
+      await pointer(target, 'pointerdown', 50, 50);
+      await pointer(target, 'pointermove', 50 + dx, 50 + dy);
+      await pointer(target, 'pointerup', 50 + dx, 50 + dy);
+      await mouse(target, 'click', 50 + dx, 50 + dy);
+    }
+    await gesture(stage, 3, 3);
+    assert.equal(closed, 1, '3 px on both axes is under the gate: the click closes');
+    for (const [dx, dy] of [[4, 0], [0, 4], [-4, -1]]) await gesture(stage, dx, dy);
+    assert.equal(closed, 1, 'past the gate it is a drag');
 
-  await mouse(stage, 'mousedown', 10, 10);
-  await mouse(stage, 'mousemove', 12, 11);
-  await mouse(stage, 'mouseup', 12, 11);
-  await mouse(stage, 'click', 12, 11);
-  assert.equal(closed, 1, 'a jitter under the gate still closes');
-  await mouse(doc.querySelector('.nui-viewer-image')!, 'click');
-  assert.equal(closed, 1, 'a click on the image never closes');
-});
-
-test('ImageViewer: the drag gate is exactly 3 px on either axis on its own', async () => {
-  let closed = 0;
-  await mount(<ImageViewer images={twoImages} onClose={() => { closed += 1; }} />);
-  const stage = doc.querySelector('.nui-viewer-stage')!;
-  async function gesture(dx: number, dy: number) {
-    await mouse(stage, 'mousedown', 50, 50);
-    await mouse(stage, 'mousemove', 50 + dx, 50 + dy);
-    await mouse(stage, 'mouseup', 50 + dx, 50 + dy);
-    await mouse(stage, 'click', 50 + dx, 50 + dy);
-  }
-  await gesture(3, 3);
-  assert.equal(closed, 1, '3 px on both axes is under the gate: the click closes');
-  await gesture(-3, 0);
-  assert.equal(closed, 2, '3 px back on one axis is still under the gate');
-  await gesture(4, 0);
-  assert.equal(closed, 2, '4 px across alone is a drag: the click keeps the viewer open');
-  await gesture(0, 4);
-  assert.equal(closed, 2, '4 px down alone is a drag: the click keeps the viewer open');
-  await gesture(-4, -1);
-  assert.equal(closed, 2, '4 px left alone is a drag, whatever the other axis does');
+    await gesture(image(), 0, 0);
+    assert.match(image().style.transform, /scale\(2\)/);
+    assert.match(image().style.transform, /translate\(-50px, -50px\)/, 'the point pressed stays under the cursor');
+    await gesture(image(), 30, -500);
+    assert.match(image().style.transform, /translate\(-20px, -150px\) scale\(2\)/, 'a drag pans, and stops at the edge of the picture');
+    await gesture(image(), 0, 0);
+    assert.match(image().style.transform, /scale\(1\)/);
+    assert.equal(closed, 1);
+  } finally { restore(); }
 });
 
 test('ImageViewer: focus moves in, Tab stays inside, focus returns on close', async () => {
@@ -291,6 +293,7 @@ test('ImageViewer: copy shows a check and reports it; a failed download opens th
     assert.equal(copy.getAttribute('aria-label'), 'Link copied');
     assert.notEqual(copy.innerHTML, linkIcon, 'the link icon turns into a check');
     assert.deepEqual(notices, ['success:Link copied']);
+    assert.equal(doc.querySelector('.nui-viewer [role="status"]')?.textContent, 'Link copied', 'said over the picture, where a toast is hidden');
 
     await act(async () => { doc.querySelector<HTMLButtonElement>('button[aria-label="Download"]')!.click(); });
     assert.deepEqual(opened, [['https://cdn.test/a.png', '_blank', 'noopener']]);
@@ -313,19 +316,12 @@ function cssRule(selector: string): Record<string, string> {
     .filter(([name, value]) => name && value).map(([name, value]) => [name, value]));
 }
 
-test('ImageViewer: the image fits the viewport by default; minus key and zoom buttons; the copy check clears on its own', async () => {
+test('ImageViewer: covers the whole app and fits the picture in it; zoom keys and buttons; the copy check clears on its own', async () => {
   const viewer = cssRule('.nui-viewer');
-  assert.equal(viewer.container, 'nui-viewer / inline-size');
-  const image = cssRule('.nui-viewer-image');
-  assert.equal(image['max-width'], 'calc(100% - 32px)');
-  assert.equal(image['max-height'], 'calc(100% - 32px)');
-  assert.equal(image['object-fit'], 'contain');
-  assert.equal(image['user-select'], 'none');
+  assert.deepEqual([viewer.position, viewer.inset, viewer.width, viewer.height], ['fixed', '0', '100%', '100%']);
+  assert.equal(viewer['-webkit-app-region'], 'no-drag', 'the desktop app window bar under it takes no press');
   const stage = cssRule('.nui-viewer-stage');
-  assert.equal(stage['min-height'], '0', 'the stage can shrink so the image stays inside the viewer');
-  assert.equal(stage.flex, '1 1 0', 'the stage has a definite flex basis so percentage image caps resolve inside it');
-  assert.equal(stage.overflow, 'hidden');
-  assert.match(toolkitCss, /@container nui-viewer \(max-width: 575px\)/, 'narrow central spaces switch to the compact bar');
+  assert.deepEqual([stage.overflow, stage['touch-action']], ['hidden', 'none']);
 
   const copiedText: string[] = [];
   Object.defineProperty(dom.window.navigator, 'clipboard', {
@@ -340,18 +336,18 @@ test('ImageViewer: the image fits the viewport by default; minus key and zoom bu
     const zoom = () => doc.querySelector('.nui-viewer-zoom')?.textContent;
     const button = (label: string) => doc.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 
+    assert.equal(button('Zoom out').disabled, true, 'never smaller than the window allows');
     await press('-');
-    assert.equal(zoom(), '75%', 'the minus key zooms out');
-    await act(async () => { button('Zoom out').click(); });
-    await act(async () => { button('Zoom out').click(); });
-    assert.equal(zoom(), '25%');
-    assert.equal(button('Zoom out').disabled, true, 'zoom out stops at the smallest level');
+    assert.equal(zoom(), 'Fit');
+    await press('+');
+    assert.equal(zoom(), '150%');
     await act(async () => { doc.querySelector<HTMLButtonElement>('.nui-viewer-zoom')!.click(); });
     assert.equal(zoom(), 'Fit', 'the zoom label resets to fit');
-    for (let i = 0; i < 4; i += 1) await act(async () => { button('Zoom in').click(); });
-    assert.equal(zoom(), '300%');
+    for (let i = 0; i < 6; i += 1) await act(async () => { button('Zoom in').click(); });
+    assert.equal(zoom(), '800%');
     assert.equal(button('Zoom in').disabled, true, 'zoom in stops at the largest level');
-    assert.match(doc.querySelector<HTMLElement>('.nui-viewer-image')!.style.transform, /scale\(3\)/);
+    await press('-');
+    assert.equal(zoom(), '600%');
 
     await act(async () => { button('Copy link').click(); });
     assert.deepEqual(copiedText, ['https://cdn.test/a.png']);
@@ -373,227 +369,73 @@ test('ImageViewer: replacing the picture at the same index resets its zoom and p
     replace = setSrc;
     return <ImageViewer images={[{ src }]} onClose={() => {}} />;
   }
-  await mount(<Gallery />);
-  const stage = doc.querySelector<HTMLElement>('.nui-viewer-stage')!;
-  const image = () => doc.querySelector<HTMLImageElement>('.nui-viewer-image')!;
-  await press('+');
-  await mouse(stage, 'mousedown', 10, 40);
-  await mouse(stage, 'mousemove', 60, 10);
-  assert.equal(image().style.transform, 'translate(50px, -30px) scale(1.25)');
-  await act(() => replace(twoImages[1]!.src));
-  assert.equal(image().src, twoImages[1]!.src);
-  await mouse(stage, 'mousemove', 80, 20);
-  assert.equal(image().style.transform, 'translate(0px, 0px) scale(1)', 'the old drag ends with the old picture');
-  assert.equal(doc.querySelector('.nui-viewer-zoom')?.textContent, 'Fit');
+  const restore = sized();
+  try {
+    await mount(<Gallery />);
+    const stage = doc.querySelector<HTMLElement>('.nui-viewer-stage')!;
+    const image = () => doc.querySelector<HTMLImageElement>('.nui-viewer-image')!;
+    await press('+');
+    await pointer(stage, 'pointerdown', 10, 40);
+    await pointer(stage, 'pointermove', 60, 10);
+    assert.equal(image().style.transform, 'translate(50px, -30px) scale(1.5)');
+    await act(() => replace(twoImages[1]!.src));
+    assert.equal(image().src, twoImages[1]!.src);
+    await pointer(stage, 'pointermove', 80, 20);
+    assert.equal(image().style.transform, 'translate(0px, 0px) scale(1)', 'the old drag ends with the old picture');
+    assert.equal(doc.querySelector('.nui-viewer-zoom')?.textContent, 'Fit');
+  } finally { restore(); }
 });
 
-test('ImageViewer: a finger can pan a zoomed photo without closing it, then navigation resets it', async () => {
+test('ImageViewer: fingers pinch and pan, double tap zooms, one tap hides the controls, and none of it closes', async (t) => {
+  const restore = sized();
+  t.after(restore);
   let closed = 0;
   await mount(<ImageViewer images={twoImages} onClose={() => { closed += 1; }}
     actions={() => <button className="nui-viewer-btn">Partager</button>} />, 'fr');
-  const stage = doc.querySelector<HTMLElement>('.nui-viewer-stage')!;
-  const image = doc.querySelector<HTMLElement>('.nui-viewer-image')!;
-  const captured: number[] = [];
-  assert.ok(image.closest('[data-no-swipe][data-no-swipe-back]'), 'the viewer owns the pan');
-  image.setPointerCapture = id => { captured.push(id); };
-  const finger = async (type: string, x: number, id = 4) => act(async () => {
-    const event = new dom.window.MouseEvent(type, { bubbles: true, clientX: x, clientY: 23, cancelable: true });
-    Object.defineProperties(event, { pointerType: { value: 'touch' }, pointerId: { value: id }, isPrimary: { value: true } });
-    image.dispatchEvent(event);
-  });
-  await press('+');
-  await finger('pointerdown', 130);
-  assert.deepEqual(captured, [4], 'a tap on the picture must not be retargeted to the backdrop');
-  await finger('pointermove', 100, 8);
-  assert.match(image.style.transform, /translate\(0px, 0px\)/, 'a different finger cannot move the picture');
-  await finger('pointermove', 105);
-  await finger('pointercancel', 105);
-  await finger('pointermove', 40);
-  assert.match(image.style.transform, /translate\(-25px, 0px\)/, 'cancellation releases the drag');
-  await mouse(stage, 'click');
-  assert.equal(closed, 0);
-  await press('-');
-  assert.match(image.style.transform, /translate\(0px, 0px\) scale\(1\)/, 'returning to fit recentres the photo');
-  await press('+');
-  await finger('pointerdown', 100);
-  await finger('pointermove', 140);
-  await finger('pointerup', 140);
-  await mouse(stage, 'click');
-  assert.equal(closed, 0, 'a completed touch pan cannot close the viewer');
-  assert.match(image.style.transform, /translate\(40px, 0px\)/);
+  const viewer = doc.querySelector<HTMLElement>('.nui-viewer')!;
+  const image = () => doc.querySelector<HTMLElement>('.nui-viewer-image')!;
+  assert.ok(image().closest('[data-no-swipe][data-no-swipe-back]'), 'the viewer owns the gestures');
+  const finger = (type: string, x: number, y: number, id = 4) => pointer(image(), type, x, y, { id, touch: true });
+  // Two fingers 100 px apart around the middle of the stage move to 250 px: two and a half times as large.
+  await finger('pointerdown', -50, 0, 1);
+  await finger('pointerdown', 50, 0, 2);
+  await finger('pointermove', -125, 0, 1);
+  await finger('pointermove', 125, 0, 2);
+  assert.match(image().style.transform, /scale\(2\.5\)/);
+  await finger('pointerup', -125, 0, 1);
+  await finger('pointerup', 125, 0, 2);
+  await mouse(image(), 'click');
+  await finger('pointerdown', 100, 20);
+  await finger('pointermove', 10, 20, 8);
+  assert.match(image().style.transform, /translate\(200px, 0px\)|translate\(0px, 0px\)/, 'a finger that is not down moves nothing');
+  const before = image().style.transform;
+  await finger('pointermove', 60, 20);
+  assert.notEqual(image().style.transform, before);
+  await finger('pointercancel', 60, 20);
+  const panned = image().style.transform;
+  await finger('pointermove', 0, 20);
+  assert.equal(image().style.transform, panned, 'cancellation releases the drag');
+  await press('0');
+  const tap = async () => {
+    await finger('pointerdown', 0, 0);
+    await finger('pointerup', 0, 0);
+    await mouse(image(), 'click');
+  };
+  await tap();
+  await tap();
+  assert.match(image().style.transform, /scale\(2\)/, 'double tap');
+  await tap();
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+  assert.ok(viewer.classList.contains('nui-viewer-bare'), 'one tap leaves the picture alone');
+  await tap();
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+  assert.ok(!viewer.classList.contains('nui-viewer-bare'));
   await act(async () => { doc.querySelector<HTMLButtonElement>('.nui-viewer-next')!.click(); });
-  assert.match(image.style.transform, /translate\(0px, 0px\) scale\(1\)/);
-  assert.equal(doc.querySelector('.nui-viewer-count')?.textContent, '2 / 2');
-  await act(async () => { doc.querySelector<HTMLButtonElement>('.nui-viewer-close')!.click(); });
-  assert.equal(closed, 1);
+  assert.match(image().style.transform, /translate\(0px, 0px\) scale\(1\)/);
+  assert.equal(closed, 0);
 });
 
-function domRect(left: number, top: number, right: number, bottom: number): DOMRect {
-  return {
-    left, top, right, bottom,
-    width: Math.max(0, right - left),
-    height: Math.max(0, bottom - top),
-    x: left, y: top,
-    toJSON: () => ({}),
-  } as DOMRect;
-}
-
-test('ImageViewer: stays inside the Portal central space beside docked, overlapping and tablet slide-over panels, and follows toggles', async () => {
-  if (root) await act(async () => { root!.unmount(); });
-  root = null;
-  const savedWidth = Object.getOwnPropertyDescriptor(dom.window, 'innerWidth');
-  const savedHeight = Object.getOwnPropertyDescriptor(dom.window, 'innerHeight');
-  const savedMatchMedia = dom.window.matchMedia;
-  const savedRO = (dom.window as unknown as { ResizeObserver?: unknown }).ResizeObserver;
-  const resizeCallbacks: Array<() => void> = [];
-  class MockRO {
-    cb: () => void;
-    constructor(cb: () => void) { this.cb = cb; resizeCallbacks.push(cb); }
-    observe() {}
-    disconnect() {}
-  }
-  let winW = 1024;
-  let winH = 768;
-  let phone = false;
-  Object.defineProperty(dom.window, 'innerWidth', { configurable: true, get: () => winW });
-  Object.defineProperty(dom.window, 'innerHeight', { configurable: true, get: () => winH });
-  dom.window.matchMedia = ((q: string) => ({ matches: phone && q.includes('575') }) as MediaQueryList);
-  (dom.window as unknown as { ResizeObserver: unknown }).ResizeObserver = MockRO;
-
-  try {
-    doc.body.innerHTML = `
-      <div id="row">
-        <main id="vp" data-notis-view-viewport style="border-top-left-radius: 12px"><div id="space-host"></div></main>
-        <div id="panel" data-notis-chat-panel data-tablet-slideover="true"></div>
-      </div>
-    `;
-    const vp = doc.getElementById('vp')!;
-    const panel = doc.getElementById('panel')!;
-    let vpRect = domRect(48, 56, 1024, 768);
-    let panelRect = domRect(624, 64, 1024, 760);
-    vp.getBoundingClientRect = () => vpRect;
-    panel.getBoundingClientRect = () => panelRect;
-
-    const shadow = doc.getElementById('space-host')!.attachShadow({ mode: 'open' });
-    const app = doc.createElement('div');
-    app.setAttribute('data-notis-app-root', '');
-    shadow.appendChild(app);
-    const mountPoint = doc.createElement('div');
-    app.appendChild(mountPoint);
-    root = createRoot(mountPoint);
-
-    await act(async () => {
-      root!.render(
-        <KeyboardEngine host="preview" locale="en" platform="mac" engine={new KeyboardEngineCore()} document={doc} strict>
-          <ImageViewer images={twoImages} onClose={() => {}} />
-        </KeyboardEngine>,
-      );
-    });
-
-    const viewer = shadow.querySelector<HTMLElement>('.nui-viewer')!;
-    assert.ok(viewer, 'viewer mounts in the Space shadow root');
-    // iPad landscape tablet slide-over (1024x768, 48px sidebar, 56px top bar, 400px right slide-over):
-    assert.equal(viewer.style.top, '56px');
-    assert.equal(viewer.style.left, '48px');
-    assert.equal(viewer.style.right, '400px', 'stops at the left edge of the 400px slide-over panel');
-    assert.equal(viewer.style.bottom, '0px');
-    assert.equal(viewer.style.borderTopLeftRadius, '12px');
-
-    // Closing the side panel expands the viewer to fill the full central space.
-    panel.setAttribute('inert', '');
-    panel.setAttribute('aria-hidden', 'true');
-    await act(async () => { await Promise.resolve(); });
-    assert.equal(viewer.style.right, '0px', 'closing the side panel expands to the right edge of the central space');
-
-    // Reopening as a desktop docked panel with overlap (1440x900, 240px sidebar, viewport 240..1080, panel 1020..1440).
-    winW = 1440;
-    winH = 900;
-    vpRect = domRect(240, 48, 1080, 900);
-    panelRect = domRect(1020, 48, 1440, 900);
-    panel.removeAttribute('inert');
-    panel.removeAttribute('aria-hidden');
-    panel.removeAttribute('data-tablet-slideover');
-    await act(async () => { for (const cb of resizeCallbacks) cb(); });
-    assert.equal(viewer.style.top, '48px');
-    assert.equal(viewer.style.left, '240px');
-    assert.equal(viewer.style.right, '420px', 'clips at panelRect.left even when the docked panel overlaps the viewport');
-    assert.equal(viewer.style.bottom, '0px');
-
-    // Phone (< 576px): clears inline bounds for full-screen display and lifts the Space viewport above phone chrome.
-    phone = true;
-    winW = 390;
-    winH = 844;
-    await act(async () => { dom.window.dispatchEvent(new dom.window.Event('resize')); });
-    assert.equal(viewer.style.top, '');
-    assert.equal(viewer.style.right, '');
-    assert.equal(doc.documentElement.getAttribute('data-notis-phone-viewer-open'), 'viewport');
-
-    // Unmounting cleans up the phone elevation attribute.
-    await act(async () => { root!.unmount(); });
-    root = null;
-    assert.equal(doc.documentElement.getAttribute('data-notis-phone-viewer-open'), null);
-  } finally {
-    if (root) { await act(async () => { root!.unmount(); }); root = null; }
-    doc.documentElement.removeAttribute('data-notis-phone-viewer-open');
-    doc.documentElement.removeAttribute('data-duo-posture');
-    if (savedWidth) Object.defineProperty(dom.window, 'innerWidth', savedWidth);
-    if (savedHeight) Object.defineProperty(dom.window, 'innerHeight', savedHeight);
-    dom.window.matchMedia = savedMatchMedia;
-    (dom.window as unknown as { ResizeObserver?: unknown }).ResizeObserver = savedRO;
-  }
-});
-
-test('ImageViewer: light-DOM viewer covers full workspace when side panel leaves under 320 px, and respects iPhone Duo', async () => {
-  if (root) await act(async () => { root!.unmount(); });
-  root = null;
-  const savedWidth = Object.getOwnPropertyDescriptor(dom.window, 'innerWidth');
-  const savedHeight = Object.getOwnPropertyDescriptor(dom.window, 'innerHeight');
-  const savedMatchMedia = dom.window.matchMedia;
-  Object.defineProperty(dom.window, 'innerWidth', { configurable: true, get: () => 1000 });
-  Object.defineProperty(dom.window, 'innerHeight', { configurable: true, get: () => 800 });
-  dom.window.matchMedia = (() => ({ matches: false }) as MediaQueryList);
-
-  try {
-    doc.body.innerHTML = `
-      <div id="row">
-        <main id="vp" data-notis-view-viewport></main>
-        <div id="panel" data-notis-chat-panel><div id="chat-mount"></div></div>
-      </div>
-    `;
-    const vp = doc.getElementById('vp')!;
-    const panel = doc.getElementById('panel')!;
-    // Side panel leaves only 200px (< 320px) beside it.
-    vp.getBoundingClientRect = () => domRect(48, 52, 400, 800);
-    panel.getBoundingClientRect = () => domRect(248, 52, 1000, 800);
-
-    root = createRoot(doc.getElementById('chat-mount')!);
-    await act(async () => {
-      root!.render(
-        <KeyboardEngine host="preview" locale="en" platform="mac" engine={new KeyboardEngineCore()} document={doc} strict>
-          <ImageViewer images={twoImages} onClose={() => {}} />
-        </KeyboardEngine>,
-      );
-    });
-    const viewer = doc.body.querySelector<HTMLElement>('.nui-viewer')!;
-    assert.equal(viewer.style.top, '52px');
-    assert.equal(viewer.style.left, '48px');
-    assert.equal(viewer.style.right, '0px', 'falls back to covering the full workspace when central space is narrower than 320px');
-
-    // On iPhone Duo (data-duo-posture), duoDisplay.ts owns left/right pane bounds.
-    doc.documentElement.setAttribute('data-duo-posture', 'book');
-    await act(async () => { await Promise.resolve(); });
-    assert.equal(viewer.style.left, '', 'Duo mode clears inline horizontal bounds');
-    assert.equal(viewer.style.right, '');
-  } finally {
-    if (root) { await act(async () => { root!.unmount(); }); root = null; }
-    doc.documentElement.removeAttribute('data-duo-posture');
-    if (savedWidth) Object.defineProperty(dom.window, 'innerWidth', savedWidth);
-    if (savedHeight) Object.defineProperty(dom.window, 'innerHeight', savedHeight);
-    dom.window.matchMedia = savedMatchMedia;
-  }
-});
-
-test('ImageViewer: typing in a side-panel text field (including inside a shadow root) does not navigate, zoom, or close the viewer', async () => {
+test('ImageViewer: keys typed in a text field (including inside a shadow root) never reach the viewer', async () => {
   if (root) await act(async () => { root!.unmount(); });
   root = null;
   let closed = 0;
@@ -636,7 +478,259 @@ test('ImageViewer: typing in a side-panel text field (including inside a shadow 
   await act(async () => { dom.window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
   assert.equal(counter(), '2 / 2');
   await act(async () => { dom.window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: '+', bubbles: true })); });
-  assert.equal(zoomText(), '125%');
+  assert.equal(zoomText(), '150%');
   await act(async () => { dom.window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
   assert.equal(closed, 1);
+});
+
+const STEPS = [
+  { src: 'https://cdn.test/m1.png', caption: 'Open the menu', group: 'Mobile' },
+  { src: 'https://cdn.test/m2.png', caption: 'Pick one', group: 'Mobile' },
+  { src: 'https://cdn.test/d1.png', caption: 'Open the menu', group: 'Desktop' },
+  { src: 'https://cdn.test/d2.png', caption: 'Pick one', group: 'Desktop' },
+];
+const shown = () => doc.querySelector('.nui-viewer-image')?.getAttribute('src');
+const button = (text: string) => [...doc.querySelectorAll<HTMLButtonElement>('.nui-viewer button')]
+  .find((el) => el.textContent === text || el.getAttribute('aria-label') === text)!;
+
+test('ImageViewer: a switch between sets keeps the step, arrows stay in the set, and the strip jumps', async () => {
+  const seen: number[] = [];
+  await mount(<ImageViewer images={STEPS} initialIndex={1} onIndexChange={(at) => seen.push(at)} onClose={() => {}} />);
+  assert.equal(shown(), 'https://cdn.test/m2.png');
+  assert.equal(doc.querySelector('.nui-viewer-count')?.textContent, '2 / 2', 'counts the set on screen');
+  assert.equal(doc.querySelector('.nui-viewer-caption')?.textContent, 'Pick one');
+  await press('ArrowRight');
+  assert.equal(shown(), 'https://cdn.test/m2.png', 'the last of a set is the end');
+  await act(async () => { button('Desktop').click(); });
+  assert.equal(shown(), 'https://cdn.test/d2.png', 'the same step of the other set');
+  assert.equal(button('Desktop').getAttribute('aria-pressed'), 'true');
+  const strip = [...doc.querySelectorAll<HTMLButtonElement>('.nui-viewer-strip button')];
+  assert.deepEqual(strip.map((el) => el.querySelector('img')?.getAttribute('src')), ['https://cdn.test/d1.png', 'https://cdn.test/d2.png']);
+  assert.equal(strip[1].getAttribute('aria-current'), 'true');
+  await act(async () => { strip[0].click(); });
+  assert.equal(shown(), 'https://cdn.test/d1.png');
+  assert.deepEqual(seen, [1, 3, 2]);
+});
+
+test('ImageViewer: the current thumbnail stays in sight as thumbnails load, unless the person scrolls the strip', async () => {
+  const scrolled: string[] = [];
+  const proto = dom.window.HTMLElement.prototype as unknown as { scrollIntoView?: (this: HTMLElement) => void };
+  const was = proto.scrollIntoView;
+  proto.scrollIntoView = function scroll() { scrolled.push(this.getAttribute('aria-label') ?? ''); };
+  try {
+    await mount(<ImageViewer images={STEPS} onClose={() => {}} />);
+    const strip = () => doc.querySelector('.nui-viewer-strip')!;
+    const load = () => act(async () => { strip().querySelector('img')!.dispatchEvent(new dom.window.Event('load')); });
+    const opened = scrolled.length;
+    await load();
+    assert.deepEqual([opened > 0, scrolled.length], [true, opened + 1]);
+    await act(async () => { strip().dispatchEvent(new dom.window.Event('wheel', { bubbles: true })); });
+    await load();
+    assert.equal(scrolled.length, opened + 1);
+    await press('ArrowRight');
+    await load();
+    assert.equal(scrolled.length, opened + 3);
+  } finally { if (was) proto.scrollIntoView = was; else delete proto.scrollIntoView; }
+});
+
+test('ImageViewer: a key pressed over a picture never reaches the app under it', async () => {
+  const heard: string[] = [];
+  const app = (event: KeyboardEvent) => { heard.push(event.key); };
+  doc.addEventListener('keydown', app, true);
+  dom.window.addEventListener('keydown', app);
+  try {
+    await mount(<ImageViewer images={twoImages} onClose={() => {}} />);
+    for (const key of ['c', 'e', 'j', '/', 'Enter', 'ArrowRight', 'ArrowDown', 'Escape']) await press(key);
+    await act(async () => { doc.activeElement!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, composed: true })); });
+    assert.equal(heard.join(' '), '');
+    await mount(null);
+    await press('c');
+    assert.ok(heard.includes('c'), 'the app has its keys back');
+  } finally {
+    doc.removeEventListener('keydown', app, true);
+    dom.window.removeEventListener('keydown', app);
+  }
+});
+
+test('ImageViewer: opens in the top layer of the browser, above every bar and panel', async () => {
+  const proto = dom.window.HTMLElement.prototype as unknown as { showPopover?: () => void };
+  const shownOver: Element[] = [];
+  proto.showPopover = function show(this: Element) { shownOver.push(this); };
+  try {
+    await mount(<ImageViewer images={twoImages} onClose={() => {}} />);
+    assert.deepEqual(shownOver, [doc.querySelector('.nui-viewer')]);
+    assert.equal(doc.querySelector<HTMLElement>('.nui-viewer')!.popover ?? 'manual', 'manual', 'another popover never closes it');
+  } finally { delete proto.showPopover; }
+});
+
+test('ImageViewer: F takes the browser full screen; Escape leaves it first, then closes; closing leaves it too', async () => {
+  const page = doc.documentElement as unknown as { requestFullscreen?: () => Promise<void> };
+  let current: Element | null = null;
+  const change = (next: Element | null) => { current = next; doc.dispatchEvent(new dom.window.Event('fullscreenchange')); };
+  Object.defineProperties(doc, {
+    fullscreenEnabled: { configurable: true, value: true },
+    fullscreenElement: { configurable: true, get: () => current },
+    exitFullscreen: { configurable: true, value: async () => { change(null); } },
+  });
+  page.requestFullscreen = async () => { change(doc.documentElement); };
+  try {
+    let closed = 0;
+    await mount(<ImageViewer images={STEPS} onClose={() => { closed += 1; }} />);
+    assert.equal(current, null, 'never without being asked');
+    await press('f');
+    assert.equal(current, doc.documentElement);
+    assert.equal(button('Full screen').getAttribute('aria-pressed'), 'true');
+    await press('Escape');
+    assert.deepEqual([current, closed], [null, 0]);
+    await act(async () => { doc.activeElement!.dispatchEvent(new dom.window.KeyboardEvent('keyup', { key: 'Escape', bubbles: true, composed: true })); });
+    await press('Escape');
+    assert.equal(closed, 1);
+    await press('f');
+    await mount(null);
+    assert.equal(current, null);
+    let finish = () => {};
+    page.requestFullscreen = () => new Promise((resolve) => { finish = () => { change(doc.documentElement); resolve(); }; });
+    await mount(<ImageViewer images={STEPS} onClose={() => {}} />);
+    await press('f');
+    await mount(null);
+    await act(async () => { finish(); });
+    assert.equal(current, null, 'closed while the browser was still going full screen');
+  } finally {
+    delete page.requestFullscreen;
+    for (const name of ['fullscreenEnabled', 'fullscreenElement', 'exitFullscreen']) Reflect.deleteProperty(doc, name);
+  }
+  await mount(<ImageViewer images={STEPS} onClose={() => {}} />);
+  assert.equal(button('Full screen'), undefined, 'an iPhone has none to offer');
+});
+
+test('ImageViewer: a swipe follows the finger and changes the picture, a short one does not, and down closes', async (t) => {
+  const restore = sized();
+  t.after(restore);
+  let closed = 0;
+  await mount(<ImageViewer images={STEPS} onClose={() => { closed += 1; }} />);
+  let time = 1000;
+  const swipe = async (dx: number, dy: number, ms: number) => {
+    const picture = doc.querySelector('.nui-viewer-image')!;
+    const touch = { id: 7, touch: true };
+    await pointer(picture, 'pointerdown', 200, 150, { ...touch, at: time });
+    await pointer(picture, 'pointermove', 200 + dx, 150 + dy, { ...touch, at: time + ms / 2 });
+    const followed = picture.parentElement!.style.transform;
+    await pointer(picture, 'pointerup', 200 + dx, 150 + dy, { ...touch, at: time + ms });
+    time += 5000;
+    return followed;
+  };
+  assert.match(await swipe(-60, 10, 900), /\+ -60px\)\) translateY\(0px\)/, 'the picture moves with the finger');
+  assert.equal(shown(), 'https://cdn.test/m1.png', 'short and slow: it comes back');
+  await swipe(-60, 10, 90);
+  assert.equal(shown(), 'https://cdn.test/m2.png', 'a flick is enough');
+  await swipe(-200, 0, 300);
+  assert.equal(shown(), 'https://cdn.test/m2.png', 'the last one stays');
+  await swipe(100, 0, 900);
+  assert.equal(shown(), 'https://cdn.test/m1.png');
+  await swipe(0, 60, 900);
+  assert.equal(closed, 0);
+  await swipe(0, 140, 900);
+  assert.equal(closed, 1);
+});
+
+test('ImageViewer: a trackpad pinches at the pointer, pans a zoomed picture, and changes picture once per swipe', async (t) => {
+  const restore = sized();
+  t.after(restore);
+  await mount(<ImageViewer images={[...twoImages, { src: 'https://cdn.test/c.png' }]} onClose={() => {}} />);
+  const stage = doc.querySelector('.nui-viewer-stage')!;
+  const wheel = async (init: WheelEventInit, at: number) => {
+    const event = new dom.window.WheelEvent('wheel', { bubbles: true, cancelable: true, ...init });
+    Object.defineProperty(event, 'timeStamp', { value: at });
+    await act(async () => { stage.dispatchEvent(event); });
+    return event.defaultPrevented;
+  };
+  for (const at of [1000, 1016, 1032, 1048]) await wheel({ deltaX: 40 }, at);
+  assert.equal(shown(), 'https://cdn.test/b.png', 'one swipe, one picture');
+  await wheel({ deltaX: 70 }, 2000);
+  assert.equal(shown(), 'https://cdn.test/c.png');
+  await wheel({ deltaY: 300 }, 3000);
+  assert.equal(doc.querySelector('.nui-viewer-zoom')?.textContent, 'Fit', 'a plain scroll is not a zoom');
+  assert.equal(await wheel({ deltaY: -50, ctrlKey: true }, 4000), true, 'the page under it never zooms');
+  assert.equal(doc.querySelector('.nui-viewer-zoom')?.textContent, '165%');
+  await wheel({ deltaX: 10, deltaY: 20 }, 5000);
+  assert.match(doc.querySelector<HTMLElement>('.nui-viewer-image')!.style.transform, /translate\(-10px, -20px\)/);
+});
+
+test('ImageViewer: a picture already on the page shows at once, until its own copy has arrived', async (t) => {
+  const painted: unknown[] = [];
+  const canvas = dom.window.HTMLCanvasElement.prototype as unknown as { getContext: unknown };
+  t.mock.method(canvas as { getContext: () => unknown }, 'getContext', () => ({ drawImage: (image: unknown) => painted.push(image) }));
+  function Page() {
+    const ready = (node: HTMLImageElement | null) => { node && Object.defineProperties(node, { complete: { value: true }, naturalWidth: { value: 400 }, naturalHeight: { value: 300 } }); };
+    return <><img id="reply" ref={ready} src="https://cdn.test/a.png" alt="" /><ImageViewer images={twoImages} onClose={() => {}} /></>;
+  }
+  await mount(<Page />);
+  const copies = () => [...doc.querySelectorAll<HTMLCanvasElement>('.nui-viewer-pane canvas:not([hidden])')];
+  assert.deepEqual(painted, [doc.getElementById('reply')], 'only the picture the page has');
+  assert.deepEqual(copies().map((copy) => [copy.width, copy.height, copy.style.maxWidth]), [[400, 300, '800px']]);
+  await act(async () => { doc.querySelector('.nui-viewer-image')!.dispatchEvent(new dom.window.Event('load')); });
+  assert.equal(copies().length, 0);
+});
+
+test('ImageViewer: a picture that fails says so and can be tried again', async () => {
+  await mount(<ImageViewer images={twoImages} onClose={() => {}} />, 'fr');
+  await act(async () => { doc.querySelector('.nui-viewer-image')!.dispatchEvent(new dom.window.Event('error')); });
+  assert.equal(doc.querySelector('.nui-viewer [role="alert"] p')?.textContent, 'Impossible de charger cette image.');
+  assert.equal(doc.querySelector('.nui-viewer-zoom'), null);
+  await act(async () => { button('Réessayer').click(); });
+  assert.equal(shown(), 'https://cdn.test/a.png');
+});
+
+test('ImageViewer: a recording plays in place, without sound', async () => {
+  await mount(<ImageViewer images={[{ src: 'https://cdn.test/demo.mp4', alt: 'Demo', video: true }]} onClose={() => {}} />);
+  const video = doc.querySelector<HTMLVideoElement>('video.nui-viewer-image')!;
+  assert.equal(video.getAttribute('src'), 'https://cdn.test/demo.mp4');
+  assert.ok(video.controls && video.muted);
+});
+
+test('parentGalleryHost: pictures leave their frame only on a press in it', async (t) => {
+  const sent: Array<Record<string, unknown>> = [];
+  t.mock.method(dom.window, 'postMessage', (data: Record<string, unknown>) => { sent.push(data); });
+  const saved = Object.getOwnPropertyDescriptor(navigator, 'userActivation');
+  const press = { isActive: false };
+  Object.defineProperty(navigator, 'userActivation', { configurable: true, value: press });
+  try {
+    const host = parentGalleryHost('https://app.test');
+    let refused = 0;
+    const events = { onClose: () => {}, onRefused: () => { refused += 1; } };
+    host(STEPS, 1, events)();
+    assert.deepEqual([sent.length, refused], [0, 1], 'opened on its own: it stays in the frame');
+    press.isActive = true;
+    const take = host(STEPS, 1, events);
+    assert.deepEqual([sent[0].type, sent[0].index, (sent[0].images as unknown[]).length, refused], ['notis:gallery', 1, 4, 1]);
+    take();
+    assert.equal(sent[1].images, null);
+  } finally {
+    if (saved) Object.defineProperty(navigator, 'userActivation', saved);
+    else Reflect.deleteProperty(navigator, 'userActivation');
+  }
+});
+
+test('ImageViewer in a view with a gallery host: hands over the pictures, comes back on the last one, opens here when refused', async () => {
+  const asked: Array<{ count: number; index: number; events: GalleryHostEvents }> = [];
+  let taken = 0;
+  setGalleryHost((images, index, events) => { asked.push({ count: images.length, index, events }); return () => { taken += 1; }; });
+  try {
+    const log: string[] = [];
+    const viewer = <ImageViewer images={STEPS} initialIndex={2} onIndexChange={(at) => log.push(`at ${at}`)} onClose={() => log.push('closed')} />;
+    await mount(viewer);
+    assert.equal(doc.querySelector('.nui-viewer'), null);
+    assert.deepEqual([asked[0].count, asked[0].index], [4, 2]);
+    await act(async () => { asked[0].events.onClose(3); });
+    assert.deepEqual(log, ['at 3', 'closed']);
+    await act(async () => { asked[0].events.onRefused(); });
+    assert.equal(shown(), 'https://cdn.test/d1.png', 'refused: the page shows it itself');
+    assert.equal(taken, 1);
+    await mount(<ImageViewer images={STEPS} actions={() => <i />} onClose={() => {}} />);
+    assert.equal(asked.length, 1, 'extra buttons need this page');
+    await mount(<ImageViewer images={STEPS} actions={() => <i data-testid="share" />} sharedActions onClose={() => {}} />);
+    assert.equal(asked.length, 2, 'unless the page around has them too');
+    await act(async () => { asked[1].events.onRefused(); });
+    assert.ok(doc.querySelector('.nui-viewer [data-testid="share"]'), 'and they are here when it opens here');
+  } finally { setGalleryHost(null); }
 });

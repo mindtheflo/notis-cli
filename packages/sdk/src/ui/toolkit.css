@@ -2055,48 +2055,96 @@ button.nui-comment-agent:hover { background: hsl(var(--muted)); color: hsl(var(-
 .nui-gallery-fade { position: absolute; top: 0; bottom: 4px; width: 24px; pointer-events: none; }
 .nui-gallery-fade-start { left: 0; background: linear-gradient(to right, hsl(var(--background)), transparent); }
 .nui-gallery-fade-end { right: 0; background: linear-gradient(to left, hsl(var(--background)), transparent); }
-/* The image viewer: a lightbox with zoom, pan, arrows and a control bar. Confined to the Portal central space when open beside the side panel. */
-.nui-viewer { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; container: nui-viewer / inline-size; --viewer-top: 8px; background: rgb(0 0 0 / .9); color: #fff; outline: none; }
-.nui-viewer-stage { position: relative; flex: 1 1 0; display: flex; align-items: center; justify-content: center; min-height: 0; overflow: hidden; cursor: grab; }
-.nui-viewer-stage.nui-viewer-dragging { cursor: grabbing; }
-.nui-viewer-image { max-width: calc(100% - 32px); max-height: calc(100% - 32px); object-fit: contain; user-select: none; transition: transform .2s ease; }
-.nui-viewer-nav { position: absolute; top: 50%; z-index: 1; display: inline-flex; padding: 12px; border-radius: 999px; background: rgb(0 0 0 / .45); color: #fff; font-size: 24px; transform: translateY(-50%); cursor: pointer; }
-.nui-viewer-nav:hover:not(:disabled) { background: rgb(0 0 0 / .7); }
-.nui-viewer-nav:disabled { opacity: .3; cursor: default; }
+/* The image viewer: over the whole app, in the top layer, with the picture as large as the window allows. */
+.nui-viewer { --viewer-edge: 16px; position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column;
+  width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; overflow: hidden; outline: none; user-select: none;
+  padding: var(--notis-safe-area-top, env(safe-area-inset-top, 0px)) env(safe-area-inset-right, 0px) var(--notis-safe-area-bottom, env(safe-area-inset-bottom, 0px)) env(safe-area-inset-left, 0px);
+  background: #000; color: #fff; -webkit-app-region: no-drag; }
+.nui-viewer::backdrop { background: none; }
+/* Three columns keep the place in the set centred, and the left one empty: the desktop app has its window buttons there. */
+.nui-viewer-head { display: grid; flex: none; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; align-items: center; gap: 4px; min-height: 56px; padding: 6px 12px; }
+.nui-viewer-where { display: flex; grid-column: 2; align-items: center; gap: 12px; min-width: 0; }
+.nui-viewer-bar { display: flex; grid-column: 3; align-items: center; justify-content: flex-end; gap: 4px; }
+.nui-viewer-close { grid-column: 4; }
+.nui-viewer-zooms { display: inline-flex; align-items: center; margin-right: 8px; }
+.nui-viewer-btn { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; min-width: 40px; min-height: 40px; padding: 8px 10px; border-radius: 8px; color: rgb(255 255 255 / .85); font-size: 13px; line-height: 20px; white-space: nowrap; cursor: pointer; }
+.nui-viewer-btn > .nui-icon { font-size: 20px; }
+.nui-viewer-btn:hover:not(:disabled) { background: rgb(255 255 255 / .12); color: #fff; }
+.nui-viewer-btn:disabled { opacity: .3; cursor: default; }
+.nui-viewer :is(.nui-viewer-btn, .nui-viewer-nav, .nui-viewer-strip > button):focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.nui-viewer-btn[aria-pressed="true"] { background: rgb(255 255 255 / .18); color: #fff; }
+/* An answer given from the picture is the one thing to press here. */
+.nui-viewer-btn.nui-viewer-answer { padding-inline: 14px; margin-right: 8px; background: #fff; color: #000; font-weight: 500; }
+.nui-viewer-btn.nui-viewer-answer:hover:not(:disabled) { background: rgb(255 255 255 / .88); color: #000; }
+.nui-viewer-answer > .nui-icon { font-size: 16px; }
+.nui-viewer-zoom { min-width: 64px; font-variant-numeric: tabular-nums; }
+.nui-viewer-count { font-size: 14px; line-height: 20px; color: rgb(255 255 255 / .85); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nui-viewer-groups { display: flex; flex: none; gap: 2px; padding: 2px; border-radius: 10px; background: rgb(255 255 255 / .08); }
+.nui-viewer-groups > .nui-viewer-btn { min-height: 36px; padding-inline: 14px; }
+
+.nui-viewer-middle { position: relative; flex: 1 1 0; min-height: 0; }
+.nui-viewer-stage { position: absolute; inset: 0; overflow: hidden; cursor: zoom-out; touch-action: none; }
+.nui-viewer-stage img { cursor: zoom-in; }
+.nui-viewer-stage[data-zoomed] img { cursor: grab; }
+.nui-viewer-stage[data-zoomed][data-moving] img { cursor: grabbing; }
+.nui-viewer-pane { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0 var(--viewer-edge); transition: transform .24s cubic-bezier(.2, .8, .2, 1); }
+.nui-viewer-pane > :is(img, video) { width: 100%; height: 100%; min-width: 0; object-fit: contain; transition: transform .2s ease-out; }
+.nui-viewer-pane > img { max-width: 100%; max-height: 100%; }
+.nui-viewer-pane > canvas:not([hidden]) { position: absolute; inset: 0; margin: auto; width: calc(100% - 2 * var(--viewer-edge)); height: 100%; object-fit: contain; pointer-events: none; }
+.nui-viewer-pane:has(> canvas:not([hidden]))::after { display: none; }
+.nui-viewer-stage[data-moving] :is(.nui-viewer-pane, img) { transition: none; }
+/* A slow picture shows it is on its way; a quick one never flashes a spinner. */
+.nui-viewer-pane[data-loading]::after { content: ""; position: absolute; width: 28px; height: 28px; border-radius: 999px; border: 2px solid rgb(255 255 255 / .35); border-top-color: #fff; opacity: 0; animation: nui-spin .8s linear infinite, nui-viewer-wait 0s .4s forwards; }
+@keyframes nui-viewer-wait { to { opacity: 1; } }
+.nui-viewer-failed { display: flex; flex-direction: column; align-items: center; gap: 12px; color: rgb(255 255 255 / .85); font-size: 14px; line-height: 20px; cursor: default; }
+.nui-viewer-failed p { margin: 0; }
+.nui-viewer-failed .nui-viewer-btn { background: rgb(255 255 255 / .12); }
+.nui-viewer-nav { position: absolute; top: 50%; z-index: 1; display: inline-flex; padding: 12px; border-radius: 999px; background: rgb(0 0 0 / .55); color: #fff; font-size: 24px; transform: translateY(-50%); cursor: pointer; }
+.nui-viewer-nav:hover:not(:disabled) { background: rgb(60 60 60 / .9); }
+.nui-viewer-nav:disabled { opacity: 0; pointer-events: none; }
 .nui-viewer-prev { left: 16px; }
 .nui-viewer-next { right: 16px; }
-.nui-viewer-bar { display: flex; flex-shrink: 0; align-items: center; justify-content: center; gap: 4px; padding: 12px; background: rgb(0 0 0 / .6); }
-.nui-viewer-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px; border-radius: 8px; color: rgb(255 255 255 / .8); font-size: 13px; line-height: 20px; cursor: pointer; }
-.nui-viewer-btn > .nui-icon { font-size: 20px; }
-.nui-viewer-btn:hover:not(:disabled) { background: rgb(255 255 255 / .1); color: #fff; }
-.nui-viewer-btn:disabled { opacity: .3; cursor: default; }
-.nui-viewer-zoom { min-width: 60px; font-variant-numeric: tabular-nums; }
-.nui-viewer-count { min-width: 52px; text-align: center; font-size: 13px; color: rgb(255 255 255 / .8); font-variant-numeric: tabular-nums; }
-.nui-viewer-sep { width: 1px; height: 24px; margin: 0 8px; background: rgb(255 255 255 / .2); }
-/* Leave the bottom row for image actions whenever the viewer is narrow (phones or a tablet central space beside a side panel).
-   The counter and Close have room above the picture even at 320px with a host share action and a translated Fit label. */
-@container nui-viewer (max-width: 575px) {
-  .nui-viewer-stage { margin-top: calc(var(--viewer-top, 8px) + 52px); touch-action: pinch-zoom; }
-  .nui-viewer-image { max-height: 100%; }
-  .nui-viewer-bar { flex-wrap: wrap; gap: 2px; padding: 8px 6px; }
-  .nui-viewer-btn { min-width: 44px; min-height: 44px; flex-shrink: 0; border-radius: 100px; }
-  .nui-viewer-zoom { min-width: 60px; }
-  .nui-viewer-count { position: absolute; top: var(--viewer-top, 8px); left: 50%; transform: translateX(-50%); line-height: 44px; }
-  .nui-viewer-close { position: absolute; top: var(--viewer-top, 8px); right: 12px; background: rgb(255 255 255 / .12); }
-  .nui-viewer-sep { display: none; }
-}
+.nui-viewer-notice { position: absolute; bottom: 16px; left: 50%; z-index: 1; margin: 0; padding: 8px 14px; border-radius: 999px; background: rgb(50 50 50 / .95); font-size: 13px; line-height: 20px; white-space: nowrap; transform: translateX(-50%); pointer-events: none; }
+.nui-viewer-notice:empty { display: none; }
+
+.nui-viewer-foot { display: flex; flex: none; flex-direction: column; gap: 10px; min-width: 0; padding: 12px 0; }
+.nui-viewer-caption { max-width: 72ch; margin: 0 auto; padding: 0 16px; font-size: 15px; line-height: 22px; text-align: center; text-wrap: pretty; user-select: text; }
+/* Each thumbnail keeps its picture's shape, so a phone and a desktop screenshot are told apart at a glance. */
+.nui-viewer-strip { display: flex; justify-content: safe center; gap: 8px; min-width: 0; padding: 3px 16px; overflow-x: auto; scrollbar-width: none; }
+.nui-viewer-strip > button { flex: none; height: 56px; min-width: 32px; max-width: 120px; overflow: hidden; border-radius: 6px; background: rgb(255 255 255 / .1); opacity: .55; cursor: pointer; transition: opacity .15s ease; }
+.nui-viewer-strip > button:hover, .nui-viewer-strip > button[aria-current="true"] { opacity: 1; }
+.nui-viewer-strip > button[aria-current="true"] { box-shadow: 0 0 0 2px #000, 0 0 0 4px #fff; }
+.nui-viewer-strip :is(img, video) { pointer-events: none; display: block; width: auto; min-width: 100%; max-width: 120px; height: 100%; object-fit: cover; object-position: top; }
+
+/* On a phone swipes and pinches replace the arrows and the zoom buttons, the thumbnails share their row with what is
+   left of the bar, and a tap leaves the picture alone. */
 @media (max-width: 575px) {
-  .nui-viewer {
-    --viewer-top: max(8px, var(--notis-safe-area-top, env(safe-area-inset-top, 0px)));
-  }
-  .nui-viewer-stage { margin-top: calc(var(--viewer-top) + 52px); touch-action: pinch-zoom; }
-  .nui-viewer-image { max-height: 100%; }
-  .nui-viewer-bar { flex-wrap: wrap; gap: 2px; padding: 8px 6px max(8px, var(--notis-safe-area-bottom, env(safe-area-inset-bottom, 0px))); }
-  .nui-viewer-btn { min-width: 44px; min-height: 44px; flex-shrink: 0; border-radius: 100px; }
-  .nui-viewer-zoom { min-width: 60px; }
-  .nui-viewer-count { position: absolute; top: var(--viewer-top); left: 50%; transform: translateX(-50%); line-height: 44px; }
-  .nui-viewer-close { position: absolute; top: var(--viewer-top); right: 12px; background: rgb(255 255 255 / .12); }
-  .nui-viewer-sep { display: none; }
+  .nui-viewer { display: grid; grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr) auto; }
+  .nui-viewer-head, .nui-viewer-foot { display: contents; }
+  .nui-viewer-where { grid-area: 1 / 1; min-height: 56px; padding-left: 8px; }
+  .nui-viewer-close { grid-area: 1 / 2; align-self: center; justify-self: end; margin-right: 8px; background: rgb(255 255 255 / .14); }
+  .nui-viewer-middle { grid-area: 2 / 1 / auto / -1; }
+  .nui-viewer-caption { grid-area: 3 / 1 / auto / -1; padding: 10px 16px 0; font-size: 14px; line-height: 20px; }
+  .nui-viewer-strip { grid-area: 4 / 1; justify-content: safe start; padding: 10px 8px 10px 16px; }
+  .nui-viewer-bar { grid-area: 4 / 2; gap: 0; padding-right: 8px; }
+  .nui-viewer:not(:has(.nui-viewer-strip)) .nui-viewer-bar { grid-column: 1 / -1; justify-content: center; padding: 6px 8px; }
+  .nui-viewer-btn { min-width: 44px; min-height: 44px; border-radius: 999px; }
+  .nui-viewer-groups { border-radius: 999px; }
+  .nui-viewer-groups > .nui-viewer-btn { min-height: 44px; }
+  .nui-viewer-zooms, .nui-viewer-expand, .nui-viewer-nav { display: none; }
+  .nui-viewer-pane { padding: 0; }
+  .nui-viewer-pane > canvas:not([hidden]) { width: 100%; }
+  .nui-viewer-strip > button { height: 48px; }
+}
+/* Too low for everything (a phone on its side): the picture comes first. */
+@media (max-height: 480px) {
+  .nui-viewer-strip { display: none; }
+  .nui-viewer-foot { padding: 6px 0; }
+  .nui-viewer-foot:not(:has(.nui-viewer-caption)) { display: none; }
+}
+.nui-viewer-bare :is(.nui-viewer-head, .nui-viewer-foot, .nui-viewer-nav) { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .nui-viewer-pane, .nui-viewer-pane > :is(img, video) { transition: none; }
 }
 
 /* Unified comments (SPC-113 to SPC-133): filter, New comment, routing lines, edit and delete states, tool bar. */

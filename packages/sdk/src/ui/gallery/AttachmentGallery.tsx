@@ -9,7 +9,7 @@ import { fillWords, type Words } from '../../words';
 import { renderIcon } from '../icons';
 import { cx, useT } from '../util';
 import { GALLERY_WORDS } from './galleryWords';
-import { ImageViewer, type GalleryNoticeTone, type ImageViewerImage } from './ImageViewer';
+import { ImageViewer, type GalleryNoticeTone, type ImageViewerImage, type ImageViewerProps } from './ImageViewer';
 
 export type GalleryItemKind = 'image' | 'video' | 'audio' | 'pdf' | 'file';
 
@@ -50,7 +50,7 @@ export interface AttachmentGalleryProps<T extends GalleryItem = GalleryItem> {
   /** A small button in the card's top right corner (for example share). */
   itemAction?: (item: T, index: number) => ReactNode;
   /** Extra buttons in the image viewer's control bar. */
-  viewerActions?: (image: ImageViewerImage, index: number) => ReactNode;
+  viewerActions?: ImageViewerProps['actions'];
   /** Copy and download outcomes from the image viewer. */
   onNotice?: (tone: GalleryNoticeTone, text: string) => void;
 }

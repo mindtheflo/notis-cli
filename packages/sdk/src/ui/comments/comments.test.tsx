@@ -2555,7 +2555,7 @@ test('CommentPane: a choice is answered from under its picture or its larger vie
   assert.deepEqual(figures.map(figure => figure.querySelector('button.nui-btn')?.textContent), ['A', 'B']);
   assert.deepEqual(optionLabels(), ['Neither'], 'the rows keep only the options no picture names');
   await click(button('Open B larger')!);
-  assert.equal(doc.querySelector('.nui-viewer img')!.getAttribute('src'), AFTER);
+  assert.equal(doc.querySelector('.nui-viewer-image')!.getAttribute('src'), AFTER);
   await click([...doc.querySelectorAll('.nui-viewer-bar button')].find(el => el.textContent === 'B')!);
   assert.equal(doc.querySelector('.nui-viewer'), null, 'answering closes the viewer');
   await flushHeld();
