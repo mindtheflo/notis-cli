@@ -2070,12 +2070,12 @@ button.nui-comment-agent:hover { background: hsl(var(--muted)); color: hsl(var(-
 .nui-viewer-btn { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; min-width: 40px; min-height: 40px; padding: 8px 10px; border-radius: 8px; color: rgb(255 255 255 / .85); font-size: 13px; line-height: 20px; white-space: nowrap; cursor: pointer; }
 .nui-viewer-btn > .nui-icon { font-size: 20px; }
 .nui-viewer-btn:hover:not(:disabled) { background: rgb(255 255 255 / .12); color: #fff; }
+.nui-viewer-btn:focus-visible:not(:disabled) { background: rgb(255 255 255 / .28); color: #fff; }
 .nui-viewer-btn:disabled { opacity: .3; cursor: default; }
-.nui-viewer :is(.nui-viewer-btn, .nui-viewer-nav, .nui-viewer-strip > button):focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .nui-viewer-btn[aria-pressed="true"] { background: rgb(255 255 255 / .18); color: #fff; }
 /* An answer given from the picture is the one thing to press here. */
 .nui-viewer-btn.nui-viewer-answer { padding-inline: 14px; margin-right: 8px; background: #fff; color: #000; font-weight: 500; }
-.nui-viewer-btn.nui-viewer-answer:hover:not(:disabled) { background: rgb(255 255 255 / .88); color: #000; }
+.nui-viewer-btn.nui-viewer-answer:is(:hover, :focus-visible):not(:disabled) { background: rgb(255 255 255 / .8); color: #000; }
 .nui-viewer-answer > .nui-icon { font-size: 16px; }
 .nui-viewer-zoom { min-width: 64px; font-variant-numeric: tabular-nums; }
 .nui-viewer-count { font-size: 14px; line-height: 20px; color: rgb(255 255 255 / .85); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -2101,6 +2101,8 @@ button.nui-comment-agent:hover { background: hsl(var(--muted)); color: hsl(var(-
 .nui-viewer-failed .nui-viewer-btn { background: rgb(255 255 255 / .12); }
 .nui-viewer-nav { position: absolute; top: 50%; z-index: 1; display: inline-flex; padding: 12px; border-radius: 999px; background: rgb(0 0 0 / .55); color: #fff; font-size: 24px; transform: translateY(-50%); cursor: pointer; }
 .nui-viewer-nav:hover:not(:disabled) { background: rgb(60 60 60 / .9); }
+/* Turned around, so it shows on a white picture as on a black one. */
+.nui-viewer-nav:focus-visible:not(:disabled) { background: #fff; color: #000; }
 .nui-viewer-nav:disabled { opacity: 0; pointer-events: none; }
 .nui-viewer-prev { left: 16px; }
 .nui-viewer-next { right: 16px; }
@@ -2112,8 +2114,11 @@ button.nui-comment-agent:hover { background: hsl(var(--muted)); color: hsl(var(-
 /* Each thumbnail keeps its picture's shape, so a phone and a desktop screenshot are told apart at a glance. */
 .nui-viewer-strip { display: flex; justify-content: safe center; gap: 8px; min-width: 0; padding: 3px 16px; overflow-x: auto; scrollbar-width: none; }
 .nui-viewer-strip > button { flex: none; height: 56px; min-width: 32px; max-width: 120px; overflow: hidden; border-radius: 6px; background: rgb(255 255 255 / .1); opacity: .55; cursor: pointer; transition: opacity .15s ease; }
-.nui-viewer-strip > button:hover, .nui-viewer-strip > button[aria-current="true"] { opacity: 1; }
+.nui-viewer-strip > button:is(:hover, :focus-visible), .nui-viewer-strip > button[aria-current="true"] { opacity: 1; }
 .nui-viewer-strip > button[aria-current="true"] { box-shadow: 0 0 0 2px #000, 0 0 0 4px #fff; }
+/* Grey through the picture shows the keyboard's place on light and dark ones, the current one too. */
+.nui-viewer-strip > button:focus-visible { background: rgb(128 128 128); }
+.nui-viewer-strip > button:focus-visible :is(img, video) { opacity: .5; }
 .nui-viewer-strip :is(img, video) { pointer-events: none; display: block; width: auto; min-width: 100%; max-width: 120px; height: 100%; object-fit: cover; object-position: top; }
 
 /* On a phone swipes and pinches replace the arrows and the zoom buttons, the thumbnails share their row with what is
