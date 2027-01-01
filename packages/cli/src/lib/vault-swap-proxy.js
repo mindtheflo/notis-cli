@@ -158,8 +158,9 @@ function passHttp(req, res, relay, hosts, bypass) {
 
 // A policy refusal says what to use instead. Everything else stays opaque.
 const POLICY = {
-  provider_write_not_allowed: 'This key cannot make this change. Use `notis env` for settings, `notis render deploy` for an exact commit and `notis render job create` for a job.',
+  provider_write_not_allowed: 'This key cannot make this change. On Render, use `notis env` for settings, `notis render deploy` for an exact commit and `notis render job create` for a job.',
   provider_path_not_allowed: 'This key cannot open this address.',
+  provider_check_unavailable: 'Notis could not check this address. Try again in a minute.',
 };
 
 function refusal(body) {
