@@ -57,7 +57,7 @@ test('curl verifies the ephemeral chain and receives provider status, bytes and 
   assert.match(env.HTTPS_PROXY, /^http:\/\/notis:[0-9a-f]{48}@127\.0\.0\.1:\d+$/);
   for (const key of ['HTTP_PROXY', 'http_proxy', 'https_proxy', 'ALL_PROXY']) assert.equal(env[key], env.HTTPS_PROXY);
   assert.equal(env.NODE_USE_ENV_PROXY, '1');
-  for (const key of ['NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'REQUESTS_CA_BUNDLE']) assert.equal(env[key], env.CURL_CA_BUNDLE);
+  for (const key of ['NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'REQUESTS_CA_BUNDLE', 'BOAT_CA_CERTIFICATE']) assert.equal(env[key], env.CURL_CA_BUNDLE);
   assert.equal(statSync(dirname(env.SSL_CERT_FILE)).mode & 0o777, 0o700);
   assert.equal(statSync(join(dirname(env.SSL_CERT_FILE), 'ca.key')).mode & 0o777, 0o600);
   assert.ok(readFileSync(env.SSL_CERT_FILE, 'utf8').match(/BEGIN CERTIFICATE/g).length > 1);

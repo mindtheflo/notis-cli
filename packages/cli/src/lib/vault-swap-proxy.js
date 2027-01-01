@@ -156,6 +156,18 @@ function passHttp(req, res, relay, hosts, bypass) {
   req.pipe(upstream);
 }
 
+// A policy refusal says what to use instead. Everything else stays opaque.
+const POLICY = {
+  provider_write_not_allowed: 'This key cannot make this change. Use `notis env` for settings, `notis render deploy` for an exact commit and `notis render job create` for a job.',
+  provider_path_not_allowed: 'This key cannot open this address.',
+};
+
+function refusal(body) {
+  let code;
+  try { code = JSON.parse(body).error; } catch { /* Not a Notis refusal. */ }
+  return JSON.stringify(Object.hasOwn(POLICY, code ?? '') ? { error: code, message: POLICY[code] } : { error: 'vault_proxy_refused' });
+}
+
 async function forward(runtime, api, host, req, res) {
   if (normalizeHost((req.headers.host || '').replace(/:443$/, '')) !== host ||
       !req.url.startsWith('/') || req.url.startsWith('//') || req.url.includes('\\')) {
@@ -200,7 +212,7 @@ async function forward(runtime, api, host, req, res) {
   const metadata = response.headers.get('x-notis-vault-response-headers');
   const body = Buffer.from(await response.arrayBuffer());
   if (!metadata) {
-    res.writeHead(response.ok ? 502 : response.status, { 'content-type': 'application/json' }).end('{"error":"vault_proxy_refused"}');
+    res.writeHead(response.ok ? 502 : response.status, { 'content-type': 'application/json' }).end(refusal(body));
     return;
   }
   for (const [key, value] of JSON.parse(metadata)) {
@@ -335,6 +347,8 @@ export async function startVaultSwapProxy(runtime, payload) {
         HTTP_PROXY: url, HTTPS_PROXY: url, ALL_PROXY: url, http_proxy: url, https_proxy: url, all_proxy: url,
         NO_PROXY: noProxy, no_proxy: noProxy, NODE_USE_ENV_PROXY: '1',
         NODE_EXTRA_CA_CERTS: ca.bundle, SSL_CERT_FILE: ca.bundle, REQUESTS_CA_BUNDLE: ca.bundle, CURL_CA_BUNDLE: ca.bundle,
+        // The boat CLI trusts neither the system store nor SSL_CERT_FILE behind a proxy.
+        BOAT_CA_CERTIFICATE: ca.bundle,
       },
     };
   } catch (error) {

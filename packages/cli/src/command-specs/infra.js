@@ -138,7 +138,7 @@ export const infraCommandSpecs = [
   spec('cloudflare workers', 'list_workers', 'List allowed workers.', [], ['worker']),
   spec('cloudflare dns', 'list_dns_records', 'List DNS record metadata for an allowed zone.', ['zone_id']),
   spec('boat sandboxes', 'list_sandboxes', 'List scoped Boat sandboxes.'),
-  spec('boat get', 'get_sandbox', 'Inspect a sandbox.', ['sandbox_id']),
+  spec('boat get', 'get_sandbox', 'Inspect a sandbox: state, health, last snapshot and setup.', ['sandbox_id']),
   spec('boat snapshots', 'list_saved_snapshots', 'List saved snapshots.'),
   spec('boat stop', 'stop_sandbox', 'Stop a sandbox.', ['sandbox_id']),
   spec('boat delete', 'delete_sandbox', 'Permanently delete a sandbox.', ['sandbox_id'], ['confirm_sandbox_id']),
