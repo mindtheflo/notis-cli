@@ -139,10 +139,10 @@ function KeyedList({ ctx }: { ctx: Ctx }) {
   );
 }
 
-/** The legacy provider around the list. The book's keyboard engine is told to leave this area alone. */
+/** The legacy provider around the list. An area marked `data-notis-keys="off"` opts out of this provider too. */
 function KeyedPage({ ctx, note }: { ctx: Ctx; note: Words }) {
   return (
-    <div data-notis-keys="off">
+    <div>
       <ShortcutProvider>
         <KeyedList ctx={ctx} />
       </ShortcutProvider>
@@ -245,6 +245,7 @@ export const specimen = defineSpecimen({
           pressKey(surface, key, { code: `Key${key.toUpperCase()}` });
           await settle(1);
         }
+        await waitFor(root, '[data-ds-row]:nth-child(3) [style*="line-through"]');
         await settle();
       },
     },
