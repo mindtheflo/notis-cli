@@ -1149,6 +1149,7 @@ test('Grok Bot gets one notis skill in its workflows folder, only where it lives
   assert.match(text, /^---\nname: notis\ndescription: .+\n---\n/);
   assert.match(text, /@notis_ai\/cli@nightly/);
   assert.match(text, /notis login --mode link --json/);
+  assert.match(text, /authorize_url.*matching_code.*never ask.*back/i);
   assert.match(text, /notis login --approved/);
   assert.match(text, /### Memory capture \(this agent has no capture hook\)/);
   const again = installAgentSetup({ profileName: 'default', home, agents: ['grok-bot'], env: {}, channel: 'nightly' });

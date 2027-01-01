@@ -96,7 +96,7 @@ When to use: Run this once per account you want the CLI to reach. Pass --profile
 Options:
 - `--no-browser` — Print the authorization URL without opening a browser.
 - `--print-url` — Print the authorization URL even when opening a browser.
-- `--mode <mode>` — auto (default) hands the browser callback to a background listener when this command cannot wait; browser waits in-process; link (headless) hands the person only the link and `--approved` waits for their approval; code shows a one-time code to copy.
+- `--mode <mode>` — auto (default) hands the browser callback to a background listener when this command cannot wait; browser waits in-process; link (headless) gives the person a link and a code to compare, then `--approved` waits for their approval; code shows a one-time code to copy.
 - `--paste-code` — Alias for --mode code.
 - `--timeout-seconds <n>` — Authorization lifetime in seconds (default 300 while waiting in a terminal; 1800 for detached or code hand-offs).
 - `--scope <scope>` — OAuth permission to request (repeatable). Default: every permission Notis offers the CLI.

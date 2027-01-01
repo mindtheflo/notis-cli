@@ -46,6 +46,7 @@ import {
   browserOpenCommand,
   buildAuthorizeUrl,
   canOpenBrowser,
+  cliMatchingCode,
   openBrowserForAgent,
   createLoopbackReceiver,
   discoverCliOAuth,
@@ -5074,6 +5075,11 @@ test('OAuth sign-in and refresh send this computer id and name', async () => {
   }
 });
 
+test('CLI matching code uses the public challenge shared with the consent server', () => {
+  // RFC 7636 appendix B, shared with server/tests/test_mcp_oauth_cli_approval.py.
+  assert.equal(cliMatchingCode('E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM'), 'FBVY-PAJF');
+});
+
 test('a headless link sign-in hands over only the link and finishes once the person approves', async () => {
   const configFile = join(mkdtempSync(join(tmpdir(), 'notis-oauth-')), 'config.json');
   const tokenCalls = [];
@@ -5120,10 +5126,23 @@ test('a headless link sign-in hands over only the link and finishes once the per
   const started = await loginWithOAuth(runtime(), { mode: 'link' }, null, fetchImpl);
   assert.equal(started.agentAuthorization.hand_off, 'approval');
   assert.match(started.agentAuthorization.approval_command, /@notis_ai\/cli@nightly -- notis --profile 'default' login --approved$/);
-  // The Portal shows no code in link mode, so no redeem_command is returned.
+  // The comparison is visual. There is no code to redeem by hand.
   assert.equal(started.agentAuthorization.redeem_command, undefined);
   const challenge = new URL(started.agentAuthorization.authorize_url).searchParams.get('code_challenge');
-  // The Portal shows "approved, go back to your agent" and no code for this state.
+  const authorization = started.agentAuthorization;
+  assert.match(authorization.matching_code, /^[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$/);
+  assert.equal(authorization.matching_code, cliMatchingCode(challenge));
+  assert.equal(new URL(authorization.authorize_url).searchParams.has('matching_code'), false);
+  assert.doesNotMatch(JSON.stringify(authorization), /verifier/);
+  const presentation = loginAgentAuthorizationPresentation(authorization);
+  assert.ok(presentation.renderHuman().includes(authorization.authorize_url));
+  assert.ok(presentation.renderHuman().includes(authorization.matching_code));
+  assert.match(presentation.renderHuman(), /give the person both/i);
+  assert.match(presentation.humanSummary, /authorize_url.*matching_code.*never ask.*back/i);
+  const resumed = await loginWithOAuth(runtime(), { mode: 'link' }, null, fetchImpl);
+  assert.equal(resumed.agentAuthorization.authorize_url, authorization.authorize_url);
+  assert.equal(resumed.agentAuthorization.matching_code, authorization.matching_code);
+  // The Portal shows "approved, go back to your agent" after consent.
   assert.match(new URL(started.agentAuthorization.authorize_url).searchParams.get('state'), /^notis-link\./);
 
   const signedIn = await loginWithOAuth(runtime(), { approved: true, approvalIntervalMs: 5 }, null, fetchImpl);
@@ -5182,6 +5201,7 @@ test('a parked code-flow URL is not reused as a link sign-in, and degraded loopb
   advertiseApprovalGrant = true;
   const linkStart = await loginWithOAuth(runtime(), { mode: 'link' }, null, fetchImpl);
   assert.equal(linkStart.agentAuthorization.hand_off, 'approval');
+  assert.ok(linkStart.agentAuthorization.matching_code);
   assert.equal(linkStart.agentAuthorization.redeem_command, undefined);
   const linkState = new URL(linkStart.agentAuthorization.authorize_url).searchParams.get('state');
   assert.match(linkState, /^notis-link\./);
@@ -5198,6 +5218,7 @@ test('a parked code-flow URL is not reused as a link sign-in, and degraded loopb
     async () => null,
   );
   assert.equal(degradedStart.agentAuthorization.hand_off, 'approval');
+  assert.ok(degradedStart.agentAuthorization.matching_code);
   assert.equal(degradedStart.agentAuthorization.redeem_command, undefined);
   assert.match(new URL(degradedStart.agentAuthorization.authorize_url).searchParams.get('state'), /^notis-link\./);
 

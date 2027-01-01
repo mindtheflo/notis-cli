@@ -437,7 +437,7 @@ export async function discoverCliOAuth(apiBase, fetchImpl = fetch) {
     clientId: protectedResource.notis_cli_client_id || 'notis_cli',
     copyPasteRedirectUri: protectedResource.notis_cli_copy_paste_redirect_uri,
     // A deployment that can tell a waiting CLI the person approved: the agent
-    // then hands over only the link, and nobody reads a code back to it.
+    // shares the link and matching code. Nobody reads a code back to it.
     approvalGrantType: typeof protectedResource.notis_cli_approval_grant_type === 'string'
       ? protectedResource.notis_cli_approval_grant_type
       : null,
@@ -1989,7 +1989,7 @@ export function loopbackReachesTheUsersBrowser(
 }
 
 // `link` is the copy-paste flow named for what the agent hands over: the
-// authorization link only, then it waits for the approval (no code to read back).
+// link and a code to compare, then it waits for approval (no code to read back).
 const LOGIN_MODES = new Set(['auto', 'browser', 'code', 'link']);
 // Mirrored by the Portal (portal/src/lib/cliOAuthCodeCookie.ts).
 const LINK_SIGN_IN_STATE_PREFIX = 'notis-link.';
@@ -2095,16 +2095,23 @@ function approvalCommand(profileName, channel) {
   ].join(' ');
 }
 
-/**
- * The hand-off for a parked copy-paste authorization. When the server can
- * answer a waiting CLI, the person only opens the link and approves (the
- * Portal shows no code), and `approval_command` finishes the sign-in. Older
- * servers without the approval grant keep the copy-code flow (`redeem_command`).
- */
-function copyPasteHandOff(runtime, metadata, channel) {
+// The S256 challenge is public in the link and cannot redeem a grant. Hash
+// its ASCII spelling, never the secret verifier. Match _cli_matching_code
+// in server/lib/mcp_oauth.py (five bits per character, no 0/1/I/O).
+export function cliMatchingCode(challenge) {
+  const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const digest = createHash('sha256').update(challenge, 'ascii').digest();
+  const code = Array.from(digest.subarray(0, 8), byte => alphabet[byte & 31]).join('');
+  return `${code.slice(0, 4)}-${code.slice(4)}`;
+}
+
+// Only the approval hand-off has a matching code. Older servers keep the
+// copy-code flow, where a different, secret code is needed for redemption.
+function copyPasteHandOff(runtime, metadata, channel, challenge) {
   if (metadata?.approvalGrantType) {
     return {
       hand_off: 'approval',
+      matching_code: cliMatchingCode(challenge),
       approval_command: approvalCommand(runtime.profileName, channel),
     };
   }
@@ -2477,7 +2484,7 @@ function reusablePendingAuthorization(runtime, metadata, scopes, requestedTimeou
     )
     && JSON.stringify(pendingScopes) === JSON.stringify(scopes)
     && sameAgentParams(pending.agent_params, currentAgentParams)
-    // A link sign-in's page shows no code and vice versa: only reuse a parked
+    // A link sign-in has no code to redeem by hand. Only reuse a parked
     // authorization whose state prefix matches the server's current hand-off.
     && String(pending.state).startsWith(LINK_SIGN_IN_STATE_PREFIX) === Boolean(metadata.approvalGrantType),
   );
@@ -2495,7 +2502,7 @@ function reusablePendingAuthorization(runtime, metadata, scopes, requestedTimeou
         agentIdentity: runtime?.agentIdentity ?? null,
       }),
       expires_in: Math.max(0, Number(pending.expires_at) - Math.floor(Date.now() / 1000)),
-      ...copyPasteHandOff(runtime, metadata, authorizationChannel(metadata, runtime, pending)),
+      ...copyPasteHandOff(runtime, metadata, authorizationChannel(metadata, runtime, pending), challenge),
     },
   };
 }
@@ -2881,7 +2888,7 @@ export async function loginWithOAuth(
       agentAuthorization: {
         authorize_url: authorizeUrl,
         expires_in: Math.round(parkedAuthorizationTimeoutMs / 1000),
-        ...copyPasteHandOff(runtime, metadata, authorizationChannel(metadata, runtime)),
+        ...copyPasteHandOff(runtime, metadata, authorizationChannel(metadata, runtime), challenge),
       },
     };
   }
