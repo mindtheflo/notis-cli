@@ -46,6 +46,8 @@ async function fixture(t, { signedIn = true } = {}) {
         if (err) return reject(Object.assign(err, { stdout, stderr }));
         resolve(stdout);
       });
+      // git config exits without reading its input; the exit code still decides the result.
+      child.stdin.on('error', err => { if (err.code !== 'EPIPE') reject(err); });
       child.stdin.end(stdin);
     });
   }
